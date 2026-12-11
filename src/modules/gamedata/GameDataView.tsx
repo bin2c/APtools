@@ -33,6 +33,14 @@ function openExternal(url: string) {
   }
 }
 
+const HANGUL = /[\uAC00-\uD7A3]/;
+
+function sectionNeedsKoreanNames(section: ProbabilitySection): boolean {
+  return section.pages.some((page) =>
+    page.tables.some((table) => table.rows.some((row) => row.some((cell) => HANGUL.test(cell)))),
+  );
+}
+
 const SECTION_LABELS: Record<string, string> = {
   gacha: "1",
   starlink: "2",
@@ -97,29 +105,6 @@ export function GameDataView() {
 
   const pageRows = activePage?.tables[0]?.rows.length ?? 0;
   const showFilter = pageRows > 40;
-
-  // 该板块里是否还有韩文（= 奇波/回声等实体名，没有官方中文对照）
-  const hasKoreanNames = useMemo(() => {
-    if (!activeSection) return false;
-    const hangul = /[\uAC00-\uD7A3]/;
-    for (const table of activeSection.tables) {
-      for (const row of table.rows) {
-        for (const cell of row) {
-          if (hangul.test(cell)) return true;
-        }
-      }
-    }
-    for (const page of activeSection.pages) {
-      for (const table of page.tables) {
-        for (const row of table.rows) {
-          for (const cell of row) {
-            if (hangul.test(cell)) return true;
-          }
-        }
-      }
-    }
-    return false;
-  }, [activeSection]);
 
   return (
     <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5 gap-4">
@@ -225,9 +210,11 @@ export function GameDataView() {
                         <span className="min-w-0">
                           <span className="block text-[13px] font-semibold text-[var(--text-primary)] leading-snug">
                             {sectionTitle(section)}
-                          </span>
-                          <span className="block text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                            {section.titleKo}
+                            {sectionNeedsKoreanNames(section) && (
+                              <span className="ml-1.5 px-1 py-0.2 rounded text-[10px] font-medium align-middle text-[var(--text-muted)] bg-[var(--bg-elevated)]">
+                                韩服原表
+                              </span>
+                            )}
                           </span>
                           <span className="block text-[11px] text-[var(--text-secondary)] mt-1 tabular">
                             {section.pages.length} 个明细页 · {sectionRowCount(section)} 行
@@ -238,6 +225,7 @@ export function GameDataView() {
                     </button>
                   );
                 })}
+
               </div>
             </aside>
 
@@ -249,9 +237,6 @@ export function GameDataView() {
                     <h2 className="text-[15px] font-bold text-[var(--text-primary)] leading-snug">
                       {sectionTitle(activeSection)}
                     </h2>
-                    <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                      {activeSection.titleKo}
-                    </p>
                   </div>
                   <button
                     type="button"
@@ -263,7 +248,7 @@ export function GameDataView() {
                   </button>
                 </div>
 
-                {hasKoreanNames && (
+                {sectionNeedsKoreanNames(activeSection) && (
                   <div
                     className="rounded-lg border px-3 py-2 text-[11.5px] leading-relaxed"
                     style={{
@@ -275,10 +260,6 @@ export function GameDataView() {
                     表中<strong className="text-[var(--text-primary)]">实体名称（角色 / 灵子 / 奇波 / 回声 / 蛋）仍是韩服原名</strong>
                     ：国服官网只公示了观测卡池的图片，没有可抓取的中文表，客户端数据也拿不到官方中韩对照。为了不编造译名（音译会和游戏内叫法对不上），名称保留原文；表头、类型、条件、概率说明等文字已全部换成中文。
                   </div>
-                )}
-
-                {activeSection.tables.length > 0 && (
-                  <ProbabilityTableView table={activeSection.tables[0]} />
                 )}
 
                 {activeSection.pages.length > 0 && (
@@ -335,11 +316,6 @@ export function GameDataView() {
                       <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                         {pageTitle(activePage)}
                       </span>
-                      {activePage.titleZh && (
-                        <span className="text-[11.5px] text-[var(--text-muted)] ml-2">
-                          {activePage.titleKo}
-                        </span>
-                      )}
                       <span className="text-[11.5px] text-[var(--text-muted)] ml-2 tabular">
                         {activePage.rows} 行
                       </span>

@@ -32,7 +32,7 @@ export function ProbabilityTableView({ table, keyword = "" }: ProbabilityTableVi
   }
 
   return (
-    <div className="overflow-auto rounded-xl border border-[var(--border-subtle)]">
+    <div className="h-full min-h-0 overflow-auto rounded-xl border border-[var(--border-subtle)]">
       <table className="w-full border-collapse text-[12.5px]">
         <thead className="sticky top-0 z-10">
           {header.map((row, rowIndex) => {
@@ -99,7 +99,7 @@ export function ProbabilityTableView({ table, keyword = "" }: ProbabilityTableVi
                     <td
                       key={`r-${absoluteIndex}-${cell.startCol}`}
                       colSpan={cell.span}
-                      className={`px-2.5 py-1.5 align-middle whitespace-pre-wrap ${
+                      className={`px-3 py-2 align-middle whitespace-pre-wrap ${
                         percent
                           ? "text-right tabular text-[var(--text-primary)]"
                           : "text-left text-[var(--text-primary)]"
