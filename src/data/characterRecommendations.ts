@@ -181,7 +181,7 @@ export const CHARACTER_RECOMMENDATIONS: Record<string, CharacterRecommendation> 
     name: "星临者",
     main: "涂山小玉",
     supports: ["枫糖", "星临者"],
-    kibos: ["小芽狐", "炎晶甲", "音霸蛙"],
+    kibos: ["小芽狐", "炎晶甲", "音霸蛙", "加杜", "菜鸡", "霜灵偶", "水灵偶", "电音花", "晶晶萤", "星云伊欧"],
     spirit: "星之意志",
     charms: [],
   },

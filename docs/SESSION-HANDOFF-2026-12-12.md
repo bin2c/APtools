@@ -135,6 +135,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 - **当前已回退到手写攻略版**（2026-12-12 用户要求）：`src/modules/character/CharacterGuideView.tsx`（从 `d9b63f2^` 恢复）提供「角色图鉴 / 装备图鉴」双 tab，左侧角色列表 + 右侧材料汇总、毕业奇波与因子、套装掉落、武器、灵子、队友；**没有角色技能栏**。
 - promilia 版 `CharacterWikiView.tsx` 与 `src/data/characterWiki.ts` 保留但不再被引用；`App.tsx` 的「角色养成」指向旧版。`public/character-guides.json` 仍有数据，切回只需改 import。
 - 材料汇总仍取 azurpromiliawiki（`public/character-materials.json`）。
+- **毕业奇波**：`src/data/characterRecommendations.ts` 的 `kibos` 由 `tools/fetch_character_recommendations.py` 从 azurpromiliawiki 角色页「推荐奇波」同步（22 角色；星临者 10 只，夏儿不再插社区黄鸭修正）。队伍 / 灵子 / 定弦等其它字段保持原样。
 - 旧的手写数据 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与它们的单测继续使用（不再只是测试用）。
 
 
@@ -163,6 +164,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | `tools/fetch_mechanics.py` | `public/mechanics-core.json` | 读 `public/mounts.json` | `python tools\fetch_mechanics.py` |
 | `tools/fetch_characters.py` | `public/character-guides.json` | Python 标准库；缓存 `tools/.cache/promilia/heroes/` | `python tools\fetch_characters.py` |
 | `tools/fetch_character_materials.ps1` | `public/character-materials.json` | **pwsh 7** | `pwsh tools\fetch_character_materials.ps1` |
+| `tools/fetch_character_recommendations.py` | `src/data/characterRecommendations.ts`（只改 kibos） | azurpromiliawiki 角色页；缓存 `tools/.cache/apwiki/characters/` | `python tools\fetch_character_recommendations.py [--refresh]` |
 
 顺序：`probability → mounts → mechanics`；`homestead`、`characters` 独立。
 
