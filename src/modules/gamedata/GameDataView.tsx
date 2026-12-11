@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  Gauge,
   Home,
   Zap,
   Database,
@@ -26,6 +27,7 @@ import { isTauriRuntime } from "@/services/nativeBridge";
 import { ProbabilityTableView } from "@/modules/gamedata/ProbabilityTableView";
 import { HomesteadPanel } from "@/modules/gamedata/HomesteadPanel";
 import { MountPanel } from "@/modules/gamedata/MountPanel";
+import { MechanicsPanel } from "@/modules/gamedata/MechanicsPanel";
 
 function openExternal(url: string) {
   const trimmed = (url ?? "").trim();
@@ -57,7 +59,7 @@ export function GameDataView() {
   const [data, setData] = useState<ProbabilityData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [moduleTab, setModuleTab] = useState<"homestead" | "mount" | "probability">("homestead");
+  const [moduleTab, setModuleTab] = useState<"homestead" | "mount" | "mechanics" | "probability">("homestead");
   const [activeSectionId, setActiveSectionId] = useState<string>("gacha");
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
@@ -124,7 +126,7 @@ export function GameDataView() {
               游戏数据
             </h1>
             <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              家园奇波（9 工种热力表）+ 坐骑（速度档位与各奇波基础速度）+ 韩网官方概率公示
+              家园奇波 + 坐骑 + 数值底座（移速公式 / 理论极速排行）+ 韩网官方概率公示
             </p>
           </div>
         </div>
@@ -152,6 +154,7 @@ export function GameDataView() {
           [
             { id: "homestead", label: "家园奇波", icon: Home },
             { id: "mount", label: "坐骑", icon: Zap },
+            { id: "mechanics", label: "数值底座", icon: Gauge },
             { id: "probability", label: "概率公示", icon: Table2 },
           ] as const
         ).map((item) => {
@@ -177,6 +180,7 @@ export function GameDataView() {
 
       {moduleTab === "homestead" && <HomesteadPanel />}
       {moduleTab === "mount" && <MountPanel />}
+      {moduleTab === "mechanics" && <MechanicsPanel />}
 
       <div className={`flex-1 min-h-0 flex flex-col gap-3 ${moduleTab === "probability" ? "" : "hidden"}`}>
         {loading && (
