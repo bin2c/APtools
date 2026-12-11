@@ -1,6 +1,8 @@
 /** 韩网概率公示数据结构（数据由 tools/fetch_probability.py 抓取，运行时从 /probability.json 读取）。 */
 
 export interface ProbabilityTable {
+  /** 分段标题（官方一张表里叠了多段时用） */
+  title?: string;
   /** 前 N 行是表头 */
   headerRowCount: number;
   /** 表头对应的中文对照，缺失的格子为空串；整表都没翻出来时为 null */

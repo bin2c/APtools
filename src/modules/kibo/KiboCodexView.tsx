@@ -71,6 +71,17 @@ export function KiboCodexView() {
   const [elementFilter, setElementFilter] = useState<string>("all");
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
   const [searchText, setSearchText] = useState("");
+  /** 从其他模块跳进来时要定位的奇波（绕过滤，确保一定能看到） */
+  const [focusName, setFocusName] = useState<string | null>(null);
+  const kiboCodexFocus = useAppStore((s) => s.kiboCodexFocus);
+  const clearKiboCodexFocus = useAppStore((s) => s.clearKiboCodexFocus);
+
+  useEffect(() => {
+    if (!kiboCodexFocus) return;
+    setFocusName(kiboCodexFocus.name);
+    setSearchText(kiboCodexFocus.name);
+    clearKiboCodexFocus();
+  }, [kiboCodexFocus, clearKiboCodexFocus]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastRefreshMsRef = useRef<number>(0);
@@ -177,6 +188,9 @@ export function KiboCodexView() {
   );
 
   const filteredItems = useMemo(() => {
+    if (focusName) {
+      return mergedCatalog.filter((item) => item.name === focusName);
+    }
     const kw = searchText.trim().toLowerCase();
     const list = mergedCatalog.filter((item) => {
       const p = progressMap.get(item.id);
@@ -233,7 +247,7 @@ export function KiboCodexView() {
       if (sufA !== sufB) return sufA.localeCompare(sufB);
       return 0;
     });
-  }, [mergedCatalog, progressMap, progressFilter, elementFilter, regionFilter, searchText]);
+  }, [mergedCatalog, progressMap, progressFilter, elementFilter, regionFilter, searchText, focusName]);
 
   const updateItem = async (
     item: KiboCatalogItem,

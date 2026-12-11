@@ -7,6 +7,7 @@ import {
   Search,
   Zap,
 } from "lucide-react";
+import { KiboJumpButton } from "@/modules/gamedata/KiboJump";
 import {
   loadMountsData,
   MOVE_COLOR,
@@ -296,7 +297,12 @@ export function MountPanel() {
                       key={`${m.name}-${m.note ?? ""}`}
                       className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)]"
                     >
-                      <td className="px-3 py-1.5 text-[var(--text-primary)] font-medium">{m.name}</td>
+                      <td className="px-3 py-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[var(--text-primary)] font-medium">{m.name}</span>
+                          <KiboJumpButton name={m.name} />
+                        </div>
+                      </td>
                       <td className="px-2 py-1.5">
                         <div className="flex flex-wrap gap-1">
                           {m.moves.map((mv) => (

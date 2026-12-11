@@ -676,6 +676,77 @@ def build_table(table) -> dict:
     return build_table_from_grid(rows, single_span)
 
 
+LABEL_HINTS = (
+    "分类", "列表", "数量", "名称", "概率", "速度", "类型", "条件", "获取", "阶段", "等级", "工种",
+    "분류", "목록", "수량", "이름", "확률", "속도", "유형", "조건", "등급", "단계", "종류", "대상",
+)
+
+
+def _looks_like_label_row(row: list[str]) -> bool:
+    cells = [c for c in row if c.strip()]
+    return bool(cells) and all(len(c) <= 8 for c in cells) and any(
+        hint in " ".join(cells) for hint in LABEL_HINTS
+    )
+
+
+def split_into_blocks(rows: list[list[str]], single_span: list[bool] | None) -> list[dict]:
+    """官方一张 <table> 里常叠着好几段结构不同的表（如星链页：概率 / 数量 / 三份名单）。
+
+    在「一格撑满整行」的标题行处切开；标题行单独存成 title，不参与表头，
+    剩余行再按「有没有百分比 / 首行像不像表头」决定表头行数。
+    """
+    if not rows:
+        return []
+    flags = single_span or [False] * len(rows)
+    bounds = [0]
+    for i in range(1, len(rows)):
+        if flags[i] and any(not flags[j] for j in range(bounds[-1], i)):
+            bounds.append(i)
+    bounds.append(len(rows))
+
+    blocks: list[dict] = []
+    for start, end in zip(bounds, bounds[1:]):
+        chunk = rows[start:end]
+        chunk_flags = flags[start:end]
+        titles: list[str] = []
+        idx = 0
+        while idx < len(chunk) and chunk_flags[idx]:
+            values = [c.strip() for c in chunk[idx] if c.strip()]
+            if values:
+                titles.append(max(set(values), key=values.count))
+            idx += 1
+        body = chunk[idx:]
+        if not body:
+            if titles:
+                blocks.append(
+                    {"title": " · ".join(titles), "headerRowCount": 0, "headerZh": None, "dividerRows": [], "rows": []}
+                )
+            continue
+        body_flags = chunk_flags[idx:]
+        if any(PERCENT_RE.search(c) for row in body for c in row):
+            head_n = header_row_count(body)
+        else:
+            head_n = 1 if _looks_like_label_row(body[0]) else 0
+        table = build_table_from_grid(body, body_flags)
+        if head_n != table["headerRowCount"]:
+            table = build_table_from_grid(body, body_flags)
+            table["headerRowCount"] = head_n
+            table["headerZh"] = [[translate(c) or "" for c in r] for r in body[:head_n]] or None
+            table["dividerRows"] = [
+                i for i, flag in enumerate(body_flags[: len(body)]) if flag and i >= head_n
+            ]
+        if titles:
+            merged = " · ".join(titles)
+            table["title"] = translate_cell(merged) if translate_cell(merged) else merged
+        blocks.append(table)
+    return blocks
+
+
+def build_tables(table) -> list[dict]:
+    rows, single_span = table_to_grid(table)
+    return split_into_blocks(rows, single_span)
+
+
 # --------------------------------------------------------------------------- HTTP
 
 
@@ -841,7 +912,7 @@ def parse_detail_page(page_id: str, refresh: bool = False) -> dict:
     notes: list[dict] = []
     tables: list[dict] = []
     for table in container.find_all("table"):
-        tables.append(build_table(table))
+        tables.extend(build_tables(table))
     # 去掉嵌套在表格里的说明重复：说明取表格外的文本行
     for table in container.find_all("table"):
         table.decompose()
@@ -873,7 +944,7 @@ def extract_thread(thread_id: str, title: str, payload: dict) -> dict:
         for table in soup.find_all("table"):
             grid, single_span = table_to_grid(table)
             if len(grid) >= 2:
-                tables.append(build_table_from_grid(grid, single_span))
+                tables.extend(split_into_blocks(grid, single_span))
 
     # 明细链接：按顺序去重，标签用链接文字（바로가기 / 见文末附件）
     detail_links: list[dict] = []

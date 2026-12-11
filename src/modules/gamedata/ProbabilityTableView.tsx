@@ -12,13 +12,15 @@ interface ProbabilityTableViewProps {
   table: ProbabilityTable;
   /** 行过滤关键词（只过滤表体，表头不动） */
   keyword?: string;
+  /** 由外层统一滚动时使用：不自己撑满高度、不使用 sticky 表头 */
+  embedded?: boolean;
 }
 
 /**
  * 官方概率表是 Excel 直接粘出来的宽表：表头多行、colspan 重复、还夹着分组标题行。
  * 这里统一按「多行表头 + 表体（含分组行）」渲染，避免每张表写一套。
  */
-export function ProbabilityTableView({ table, keyword = "" }: ProbabilityTableViewProps) {
+export function ProbabilityTableView({ table, keyword = "", embedded = false }: ProbabilityTableViewProps) {
   const { header, body } = useMemo(() => splitTable(table), [table]);
   const dividerRows = useMemo(() => dividerRowSet(table, header.length), [table, header.length]);
   const visibleBody = useMemo(() => filterRowEntries(body, keyword), [body, keyword]);
@@ -32,9 +34,23 @@ export function ProbabilityTableView({ table, keyword = "" }: ProbabilityTableVi
   }
 
   return (
-    <div className="h-full min-h-0 overflow-auto rounded-xl border border-[var(--border-subtle)]">
+    <div
+      className={`rounded-xl border border-[var(--border-subtle)] ${
+        embedded ? "overflow-visible" : "h-full min-h-0 overflow-auto"
+      }`}
+    >
+      {table.title && (
+        <div
+          className={`${
+            embedded ? "" : "sticky top-0 z-20"
+          } px-2.5 py-1.5 text-[12px] font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)]`}
+          style={{ backgroundColor: "var(--bg-active)" }}
+        >
+          {table.title}
+        </div>
+      )}
       <table className="w-full border-collapse text-[12.5px]">
-        <thead className="sticky top-0 z-10">
+        <thead className={embedded ? "" : "sticky top-0 z-10"}>
           {header.map((row, rowIndex) => {
             const merged = mergeRepeatedCells(row);
             const above = rowIndex > 0 ? mergeRepeatedCells(header[rowIndex - 1]) : [];

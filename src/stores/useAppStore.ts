@@ -55,6 +55,10 @@ interface AppStoreState {
   appendLog: (category: AppLogCategory, message: string, level?: AppLogLevel) => void;
   clearLogs: () => void;
   focusKiboOnMap: (target: MapKiboHighlight) => void;
+  /** 跳到奇波图鉴并定位到某只奇波 */
+  kiboCodexFocus: { id: string; name: string } | null;
+  focusKiboInCodex: (target: { id: string; name: string }) => void;
+  clearKiboCodexFocus: () => void;
   clearMapHighlightKibo: () => void;
   toggleSidebar: () => void;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
@@ -296,6 +300,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ appLogs: [], unreadErrorCount: 0 });
   },
 
+  kiboCodexFocus: null,
+  focusKiboInCodex(target) {
+    set({ kiboCodexFocus: target, activeModule: "kibo" });
+  },
+  clearKiboCodexFocus() {
+    set({ kiboCodexFocus: null });
+  },
   focusKiboOnMap(target) {
     set({ mapHighlightKibo: target, activeModule: "map" });
     get().notify(`已在地图高亮「${target.name}」的 ${target.spawns.length} 个刷新点`);

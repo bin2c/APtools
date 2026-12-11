@@ -382,8 +382,10 @@ export function GameDataView() {
                   </div>
 
                   <div className="flex-1 min-h-0 overflow-hidden px-4 py-3 flex flex-col gap-2.5">
-                    <div className="flex-1 min-h-0 overflow-hidden">
-                      <ProbabilityTableView table={activePage.tables[0]} keyword={keyword} />
+                    <div className="flex-1 min-h-0 overflow-auto space-y-2 pr-1">
+                      {activePage.tables.map((table, index) => (
+                        <ProbabilityTableView key={`page-${index}`} table={table} keyword={keyword} embedded />
+                      ))}
                     </div>
 
                   </div>

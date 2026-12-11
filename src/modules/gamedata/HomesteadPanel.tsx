@@ -15,6 +15,7 @@ import {
   Sprout,
   Wrench,
 } from "lucide-react";
+import { KiboJumpButton } from "@/modules/gamedata/KiboJump";
 import {
   loadHomesteadData,
   scoreTone,
@@ -340,6 +341,7 @@ export function HomesteadPanel() {
                                 {k.element}
                               </span>
                             )}
+                            <KiboJumpButton name={k.name} />
                             {k.jobCount === 1 && (
                               <span
                                 className="text-[10px] px-1 rounded"
