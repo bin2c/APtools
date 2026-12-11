@@ -424,13 +424,25 @@ export function CharacterGuideView() {
                           {CHARACTER_MATERIALS_SOURCE} · {CHARACTER_MATERIALS_UPDATED_AT}
                         </span>
                       </div>
+                      <div className="text-[12.5px] text-[var(--text-primary)]">
+                        <span className="text-[var(--text-secondary)]">往厄残影（周本）素材：</span>
+                        <strong>
+                          {mat.weekly.item} ×{mat.weekly.count}
+                        </strong>
+                        <span className="text-[var(--text-muted)]">
+                          （{mat.weekly.boss}，Ⅰ~Ⅵ 均掉落，每周可领奖 3 次）
+                        </span>
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
+                        <span className="text-[12px] text-[var(--text-secondary)] self-center">
+                          升满 12 阶总计：
+                        </span>
                         {mat.totals.map((t) => (
                           <span
                             key={t.name}
                             className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)] tabular"
                           >
-                            {t.name} <strong>×{t.count}</strong>
+                            {t.name} <strong>×{t.count.toLocaleString("zh-CN")}</strong>
                           </span>
                         ))}
                       </div>
