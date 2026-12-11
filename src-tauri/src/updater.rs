@@ -660,6 +660,20 @@ mod tests {
     }
 
     #[test]
+    fn install_script_covers_replace_and_restart() {
+        let script = build_install_script(
+            Path::new(r"C:\Temp\aptools.zip"),
+            Path::new(r"C:\Apps\APtools"),
+            Path::new(r"C:\Apps\APtools\APtools.exe"),
+            Path::new(r"C:\Temp\apply_update.log"),
+        );
+        assert!(script.contains("Expand-Archive"));
+        assert!(script.contains("robocopy $src $install"));
+        assert!(script.contains("Start-Process -FilePath $exe"));
+        assert!(script.contains(r"C:\Apps\APtools\APtools.exe"));
+    }
+
+    #[test]
     fn only_allows_https_and_known_hosts() {
         assert!(validate_download_url("https://github.com/bin2c/APtools/releases/download/v1/a.zip").is_ok());
         assert!(validate_download_url("https://cnb.cool/ao1sora/APtools/-/releases/1/a.zip").is_ok());

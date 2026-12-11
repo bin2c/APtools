@@ -35,12 +35,17 @@ param(
   [string]$DataPackVersion = "",
   [switch]$SkipBuild,
   [switch]$SkipPortable,
+  [switch]$SkipZip,
+  [switch]$SkipManifest,
   [switch]$SkipPush,
   [switch]$SkipGithubRelease,
   [switch]$SkipCnbRelease
 )
 
 $ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 默认可能仍用 TLS 1.0，GitHub / CNB API 会直接挂起。
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$ProgressPreference = "SilentlyContinue"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
 
@@ -103,8 +108,10 @@ function Invoke-JsonRequest {
     ErrorAction = "Stop"
   }
   if ($null -ne $Body) {
-    $params.ContentType = "application/json"
-    $params.Body = ($Body | ConvertTo-Json -Depth 6)
+    # PS 5.1 直接把字符串当 body 会按 ANSI 编码，中文会破坏 JSON；显式发 UTF-8 字节。
+    $json = $Body | ConvertTo-Json -Depth 6
+    $params.ContentType = "application/json; charset=utf-8"
+    $params.Body = [System.Text.Encoding]::UTF8.GetBytes($json)
   }
   return Invoke-RestMethod @params
 }
@@ -117,12 +124,13 @@ Write-Step "Bump version to $Version"
 if ($LASTEXITCODE -ne 0) { throw "npm version failed" }
 
 $cargoPath = Join-Path $RepoRoot "src-tauri\Cargo.toml"
-$cargo = Get-Content $cargoPath -Raw
+$cargo = Get-Content $cargoPath -Raw -Encoding UTF8
 $cargo = [regex]::Replace($cargo, '(?m)^version = "[^"]+"', "version = `"$Version`"", 1)
 Write-Utf8NoBom $cargoPath $cargo
 
 $tauriPath = Join-Path $RepoRoot "src-tauri\tauri.conf.json"
-$tauri = Get-Content $tauriPath -Raw
+# 必须显式 UTF8：PS 5.1 的默认 Get-Content 会把中文文件名按 ANSI 解码，写回后资源路径就坏了。
+$tauri = Get-Content $tauriPath -Raw -Encoding UTF8
 $tauri = [regex]::Replace($tauri, '"version": "[^"]+"', "`"version`": `"$Version`"", 1)
 Write-Utf8NoBom $tauriPath $tauri
 
@@ -166,15 +174,20 @@ foreach ($required in @("APtools.exe", "python\python.exe", "engine\live_tracker
 # ---------------------------------------------------------------------------
 # 3. zip + hash
 # ---------------------------------------------------------------------------
-Write-Step "Create $ZipName"
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-[System.IO.Compression.ZipFile]::CreateFromDirectory(
-  $PortableDir,
-  $ZipPath,
-  [System.IO.Compression.CompressionLevel]::Optimal,
-  $true
-)
+if (-not $SkipZip) {
+  Write-Step "Create $ZipName"
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+  [System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $PortableDir,
+    $ZipPath,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $true
+  )
+} else {
+  Write-Step "Reuse existing $ZipName"
+  if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath (run without -SkipZip first)" }
+}
 $zipSize = (Get-Item $ZipPath).Length
 $zipSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath).Hash.ToLower()
 Write-Host ("    size: {0:N1} MB" -f ($zipSize / 1MB))
@@ -183,21 +196,26 @@ Write-Host "    sha256: $zipSha"
 # ---------------------------------------------------------------------------
 # 4. version.json
 # ---------------------------------------------------------------------------
-Write-Step "Write version.json"
-$manifest = [ordered]@{
-  version          = $Version
-  channel          = $Channel
-  notes            = $Notes
-  url              = $DownloadUrl
-  size             = $zipSize
-  sha256           = $zipSha
-  minVersion       = $MinVersion
-  publishedAt      = (Get-Date).ToString("o")
-  dataPackVersion  = $DataPackVersion
+if (-not $SkipManifest) {
+  Write-Step "Write version.json"
+  $manifest = [ordered]@{
+    version          = $Version
+    channel          = $Channel
+    notes            = $Notes
+    url              = $DownloadUrl
+    size             = $zipSize
+    sha256           = $zipSha
+    minVersion       = $MinVersion
+    publishedAt      = (Get-Date).ToString("o")
+    dataPackVersion  = $DataPackVersion
+  }
+  $manifestJson = $manifest | ConvertTo-Json -Depth 4
+  Write-Utf8NoBom $ManifestPath $manifestJson
+  Get-Content $ManifestPath
+} else {
+  Write-Step "Reuse existing version.json"
+  if (-not (Test-Path $ManifestPath)) { throw "Manifest not found: $ManifestPath" }
 }
-$manifestJson = $manifest | ConvertTo-Json -Depth 4
-Write-Utf8NoBom $ManifestPath $manifestJson
-Get-Content $ManifestPath
 
 # ---------------------------------------------------------------------------
 # 5. commit + tag + push
