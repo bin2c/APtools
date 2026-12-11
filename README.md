@@ -40,3 +40,14 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version 0.2.
 
 `version.json` 字段：`version` / `notes` / `url` / `size` / `sha256` / `minVersion` / `publishedAt` / `dataPackVersion`。
 应用按「自动（CNB → GitHub）/ CNB / GitHub / 自定义清单」四档选源；CNB 首次推送前需把访问令牌存进 Git 凭据（用户名固定 `cnb`）。
+
+### 便携包目录约定（重要）
+
+便携包必须是**扁平 zip**：解压后 `APtools.exe`、`engine\`、`python\`、`启动APtools.bat` 直接位于**同一个目录**，不能再套一层 `APtools\`，也不能让 `engine` / `python` 落到别的目录。
+
+`tools\publish_release.ps1` 会用 `includeBaseDirectory=false` 打包，并在上传前检查：
+
+- 根目录必须存在 `APtools.exe`、`engine/live_tracker.py`、`python/python.exe`、`启动APtools.bat`、`检查运行环境.bat`；
+- 出现嵌套 `APtools/` 根目录会直接拒绝发布。
+
+内置更新器的安装脚本同时兼容扁平包和旧的 `APtools/` 子目录包。

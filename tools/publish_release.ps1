@@ -167,6 +167,12 @@ if (-not $SkipPortable) {
   # 用仓库里的 engine 覆盖，确保脚本与模板是最新的
   $null = robocopy (Join-Path $RepoRoot "engine") (Join-Path $PortableDir "engine") /E /XD __pycache__ /XF "*.log" /NFL /NDL /NJH /NJS /R:2 /W:1
   if ($LASTEXITCODE -ge 8) { throw "robocopy engine failed: $LASTEXITCODE" }
+
+  # 启动器 / 环境自检 / 使用说明固定从 tools\packaging 取，保证每次打包一致
+  $packagingDir = Join-Path $RepoRoot "tools\packaging"
+  if (Test-Path $packagingDir) {
+    Copy-Item -Path (Join-Path $packagingDir "*") -Destination $PortableDir -Force
+  }
 }
 
 $exePath = Join-Path $PortableDir "APtools.exe"
@@ -182,19 +188,38 @@ foreach ($required in @("APtools.exe", "python\python.exe", "engine\live_tracker
 # ---------------------------------------------------------------------------
 # 3. zip + hash
 # ---------------------------------------------------------------------------
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
 if (-not $SkipZip) {
-  Write-Step "Create $ZipName"
-  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  Write-Step "Create flat $ZipName (解压后即一个目录)"
   if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+  # 关键：includeBaseDirectory=false。zip 根目录直接是 APtools.exe / engine / python，
+  # 用户解压到任意空文件夹后，这一层就是完整的运行目录，不会再出现嵌套或两个根目录。
   [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $PortableDir,
     $ZipPath,
     [System.IO.Compression.CompressionLevel]::Optimal,
-    $true
+    $false
   )
 } else {
   Write-Step "Reuse existing $ZipName"
   if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath (run without -SkipZip first)" }
+}
+
+# 防止回归：必须是扁平包，且必需文件都在根目录
+$zipCheck = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+try {
+  $zipNames = @($zipCheck.Entries | ForEach-Object { ($_.FullName -replace '\\', '/') })
+  foreach ($requiredEntry in @("APtools.exe", "engine/live_tracker.py", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
+    if (-not ($zipNames -contains $requiredEntry)) {
+      throw "Zip root is missing '$requiredEntry'. The package would not run after extraction."
+    }
+  }
+  if ($zipNames | Where-Object { $_ -like 'APtools/*' }) {
+    throw "Zip still has a nested 'APtools/' root. Refusing to publish a two-folder package."
+  }
+} finally {
+  $zipCheck.Dispose()
 }
 $zipSize = (Get-Item $ZipPath).Length
 $zipSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $ZipPath).Hash.ToLower()

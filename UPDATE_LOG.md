@@ -2,6 +2,22 @@
 
 ## 更新历史
 
+### [2026-12-11] 便携包改为扁平结构，修复解压后目录分离（v0.2.2）
+
+- **类型**：打包修复
+- **背景**：用户反馈下载 zip 解压后出现两个文件夹不在同一目录，`APtools.exe` 与 `engine` / `python` 分离，导致地图、图鉴、自动任务等功能全部失效。
+- **改动范围**：
+  - `tools/publish_release.ps1`：打包改为 `includeBaseDirectory=false`，zip 根目录直接是 `APtools.exe`、`engine/`、`python/` 与启动脚本；上传前校验必需根条目，并拒绝任何嵌套 `APtools/` 根目录。
+  - 新增 `tools/packaging/启动APtools.bat`、`检查运行环境.bat`、`使用说明.txt`；打包时固定复制到包根目录。
+  - `README.md`：补充便携包目录约定。
+- **目录约定**：解压后同一目录内必须直接看到 `APtools.exe`、`engine\`、`python\`、`启动APtools.bat`；不允许 `engine` / `python` 落在上一级或子目录。
+- **兼容性**：内置更新器的安装脚本同时兼容扁平包（根目录即 exe）与旧版 `APtools/` 子目录包。
+- **测试情况**：
+  - 独立扁平 zip 验证 ✅ 1758 条目，根条目含 `APtools.exe` / `engine/live_tracker.py` / `python/python.exe` / `启动APtools.bat` / `检查运行环境.bat`，无嵌套 `APtools/`。
+  - `检查运行环境.bat` 实测 ✅ 三项全 `[OK]`。
+  - `npm run lint` ✅；`npm test` ✅ 9 files / 38 tests；`npm run tauri build -- --no-bundle` ✅（v0.2.2）。
+- **后续待办**：让用户用 v0.2.2 的包重新解压验证一次；CNB 推送仍等访问令牌。
+
 ### [2026-12-11] 角色装备攻略按 B 站/Wiki/NGA 频率重做（v0.2.1）
 
 - **类型**：数据修订 / 功能改版

@@ -1,0 +1,20 @@
+APtools 便携版（免安装，内置 Python 视觉引擎）
+
+【正确用法】
+1. 把下载的 zip 完整解压到一个空文件夹，例如 D:\APtools。
+2. 解压后这个文件夹里应该直接看到：APtools.exe、engine 文件夹、python 文件夹、启动APtools.bat。
+3. 双击“启动APtools.bat”（或 APtools.exe）启动。
+4. 换电脑时复制整个文件夹，不要只复制 APtools.exe。
+
+【不要这样做】
+- 不要只把 APtools.exe 拖出来单独运行：地图、图鉴、自动任务会找不到 engine 和 python。
+- 不要在压缩包里直接双击运行。
+- 不要把 engine 或 python 放到上一级或其他目录。
+
+【环境要求】
+- Windows 10 1903+ / Windows 11 64 位。
+- 游戏窗口保持非最小化，实时坐标、奇波识别、自动任务才能工作。
+- 功能异常时，先双击“检查运行环境.bat”确认三个必需项都在（该窗口输出为英文，[OK] 即正常）。
+
+【更新】
+- 关闭 APtools 后运行“更新并启动.bat”，或直接在设置页使用内置更新器。

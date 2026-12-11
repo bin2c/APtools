@@ -1,11 +1,11 @@
 {
-    "version":  "0.2.1",
+    "version":  "0.2.2",
     "channel":  "stable",
-    "notes":  "v0.2.1 角色装备攻略按 B 站/Wiki/NGA 频率重做\n\n- 结论：出场票数前 8 = 涂山小玉 33 / 红宝石 18 / 米砂 13 / 夏儿 13 / 末音 12 / 璐璐卡 12 / 阿比 11 / 星临者 8。\n- 每个角色拆成「套装 / 武器 / 灵子」三类，附毕业、过渡与掉落副本。\n- 修正 v0.2.0 的错误口径：武器和灵子是两类装备，各占 1 格；毕业是 1 武器 + 4 件套 + 1 灵子，2+2 仅开荒过渡。\n- 角色标题新增 B 站出场票数；辅助位缺武器来源的标「待确认」，不臆测。\n- 新增藏锋破势、愈伤的慈悲、隙间锐影、摧锋、行旅磨锋、陷阵勇志六个套装的正式数据。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.1/APtools-v0.2.1-win64-portable.zip",
-    "size":  115927940,
-    "sha256":  "23e8cd6400e3edfbaabc77ebadfdf933975f8f9027ef311ede91398919640326",
+    "notes":  "v0.2.2 便携包改为扁平结构（解压即一个目录）\n\n- 修复：之前 zip 解压后可能出现 APtools 与 engine/python 不在同一层，导致地图、图鉴、自动任务找不到运行文件。\n- 现在 zip 根目录直接是 APtools.exe、engine、python、启动APtools.bat、检查运行环境.bat；解压到任意空文件夹，这一层就是完整运行目录。\n- 新增 启动APtools.bat（双击启动）和 检查运行环境.bat（检查 exe / engine / python 是否齐全）。\n- 发布脚本增加扁平包校验：根目录缺文件或出现嵌套 APtools/ 会拒绝上传。\n- 内置更新器的安装逻辑兼容扁平包与旧包。\n- 角色攻略内容与 v0.2.1 相同（套装 / 武器 / 灵子三类）。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.2/APtools-v0.2.2-win64-portable.zip",
+    "size":  115900813,
+    "sha256":  "01632558c7fa9e42028319794119a224e638ee44cac669c1da905387066123d6",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T18:58:44.3803714+08:00",
+    "publishedAt":  "2026-12-11T19:08:50.4651338+08:00",
     "dataPackVersion":  "2026.12.11"
 }
