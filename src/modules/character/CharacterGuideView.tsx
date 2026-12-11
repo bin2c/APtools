@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   CheckSquare,
   ExternalLink,
+  Gem,
   Layers,
   MapPin,
   Search,
@@ -18,6 +19,7 @@ import {
   type CharacterRole,
   type SetDropInfo,
 } from "@/data/characterGuides";
+import { EQUIPMENT_WEAPONS } from "@/data/equipmentCodex";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import { ELEMENT_COLORS, type KiboCatalogFile, type KiboCatalogItem } from "@/types/kibo";
@@ -35,46 +37,13 @@ function openExternalWiki(url: string) {
 }
 
 /**
- * 本作武器即「灵子」：1 把武器 + 4 个防具部位。
+ * 本作武器和灵子是两类装备：武器占 1 格，灵子另占 1 格，防具 4 格。
  * 毕业用 4 件套；开荒可用两套各 2 件（2+2）过渡。
  */
 const GEARING_FORMULA =
-  "1 武器（灵子）+ 4 件套（毕业）／2+2 两套两件（过渡）+ 部位词条";
+  "1 武器 + 4 件套（毕业）+ 1 灵子；开荒可用 2+2 两套两件过渡，毕业仍以 4 件套为主。";
 
-const ROLE_GEARING_NOTES: Record<CharacterRole, { slot: string; text: string }[]> = {
-  猛攻: [
-    { slot: "武器（灵子）", text: "对应属性伤害 / 攻击力" },
-    { slot: "上衣", text: "暴击伤害 ＞ 暴击率" },
-    { slot: "下装", text: "攻击力%" },
-    { slot: "耳环", text: "对应属性伤害" },
-    { slot: "戒指", text: "暴击伤害" },
-    { slot: "副词条", text: "暴击伤害 ＞ 暴击率 ＞ 攻击力%" },
-  ],
-  破坏: [
-    { slot: "武器（灵子）", text: "破韧效率" },
-    { slot: "上衣", text: "生命值" },
-    { slot: "下装", text: "速度" },
-    { slot: "耳环", text: "破韧效果" },
-    { slot: "戒指", text: "效果命中" },
-    { slot: "副词条", text: "破韧效率 ＞ 速度 ＞ 生命" },
-  ],
-  增幅: [
-    { slot: "上衣", text: "生命值" },
-    { slot: "下装", text: "速度" },
-    { slot: "副词条", text: "效果命中 / 速度" },
-  ],
-  赋予: [
-    { slot: "武器（灵子）", text: "治疗加成" },
-    { slot: "上衣", text: "生命值" },
-    { slot: "下装", text: "充能效率" },
-    { slot: "耳环", text: "生命值%" },
-    { slot: "戒指", text: "生命值%" },
-    { slot: "副词条", text: "充能 ＞ 生命" },
-  ],
-};
-
-const GEARING_SOURCE =
-  "通用部位参考：第一手游网《蓝色星原旅谣装备怎么选》(2026-08-17)；具体角色以本页角色数据为准";
+const WEAPON_BY_NAME = new Map(EQUIPMENT_WEAPONS.map((weapon) => [weapon.name, weapon]));
 
 export function CharacterGuideView() {
   const notify = useAppStore((s) => s.notify);
@@ -147,6 +116,8 @@ export function CharacterGuideView() {
     () => CHARACTER_GUIDES.find((c) => c.id === selectedId) ?? CHARACTER_GUIDES[0],
     [selectedId],
   );
+
+  const weaponInfo = current.weapon ? WEAPON_BY_NAME.get(current.weapon.name) : undefined;
 
   const currentChecks = checkMap[current.id] ?? {};
   const currentStageId = stageMap[current.id] ?? "40-60";
@@ -255,7 +226,7 @@ export function CharacterGuideView() {
               角色养成助手
             </h1>
             <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              综合参考 B站数据拉表 (BV1gBCgzgECG)、NGA 机制导论与 Wiki 实装资料：武器（灵子 1）+ 套装（4 件套 / 2+2 过渡）+ 部位词条，附副本掉落与毕业奇波因子
+              综合 B站配队配装视频、BWIKI 装备/灵子图鉴与 NGA 讨论：逐个角色给出套装、武器、灵子三类推荐，按出场/提及频率排序，附掉落副本与过渡方案
             </p>
           </div>
         </div>
@@ -452,6 +423,11 @@ export function CharacterGuideView() {
                   <span className="px-2 py-0.5 rounded-full text-[12px] font-semibold bg-[var(--star-soft)] text-[var(--star)]">
                     {current.rarity}★ {current.role}
                   </span>
+                  {current.popularity ? (
+                    <span className="px-2 py-0.5 rounded-full text-[12px] font-semibold bg-[var(--bg-active)] text-[var(--accent)]">
+                      B站出场 {current.popularity} 票
+                    </span>
+                  ) : null}
                   <span
                     className={`px-2 py-0.5 rounded-full text-[12px] font-semibold ${
                       current.damageType === "超限爆发"
@@ -623,46 +599,68 @@ export function CharacterGuideView() {
                 {renderSetBlock("过渡替代", current.fallbackSet, "#64748b")}
               </section>
 
-              {/* Gearing Formula: weapon (sigil) + 4-piece / 2+2 + slot stats */}
+              {/* Weapon: separate slot from sigil (灵子) */}
               <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-3.5">
                 <div className="flex items-center gap-2">
                   <Sword className="w-4.5 h-4.5 text-[var(--accent)]" />
                   <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
-                    装备公式与部位词条（2+2+1）
+                    武器（毕业与过渡）
                   </h3>
                 </div>
 
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-3.5 py-2.5 text-[12.5px] text-[var(--text-primary)]">
-                  <span className="font-semibold text-[var(--accent)]">公式：</span>
-                  {current.gearing?.formula ?? GEARING_FORMULA}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {(current.gearing?.slotNotes ?? ROLE_GEARING_NOTES[current.role]).map(
-                    (item) => (
-                      <div
-                        key={item.slot}
-                        className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-3 py-2"
+                {current.weapon ? (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-4 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="px-2 py-0.5 rounded text-[11.5px] font-semibold"
+                        style={{ backgroundColor: "var(--accent)", color: "#fff" }}
                       >
-                        <div className="text-[11.5px] text-[var(--text-muted)]">
-                          {item.slot}
-                        </div>
-                        <div className="text-[13px] text-[var(--text-primary)] mt-0.5">
-                          {item.text}
-                        </div>
+                        毕业
+                      </span>
+                      <span className="text-[17px] font-bold text-[var(--text-primary)]">
+                        {current.weapon.name}
+                      </span>
+                      <span className="text-[12px] font-semibold text-[var(--star)]">
+                        {current.weapon.rarity}★
+                      </span>
+                      {weaponInfo && (
+                        <span className="text-[12px] text-[var(--text-secondary)]">
+                          {weaponInfo.element}属性 · 副词条 {weaponInfo.subStat}
+                        </span>
+                      )}
+                    </div>
+                    {weaponInfo && (
+                      <div className="text-[12px] text-[var(--text-secondary)]">
+                        掉落：{weaponInfo.dungeon}
+                        {weaponInfo.skills.length > 0
+                          ? ` · 技能：${weaponInfo.skills.join(" / ")}`
+                          : ""}
                       </div>
-                    ),
-                  )}
-                </div>
+                    )}
+                    <p className="text-[13px] text-[var(--text-primary)]">
+                      {current.weapon.note}
+                    </p>
+                    {current.weapon.fallback && (
+                      <div className="text-[12px] text-[var(--text-muted)]">
+                        过渡武器：{current.weapon.fallback}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 px-4 py-3 text-[12.5px] text-[var(--text-secondary)]">
+                    暂无可靠武器来源（B站 / Wiki / NGA 都只给了套装与灵子）。辅助位先用同属性或充能武器过渡，标为待确认。
+                  </div>
+                )}
 
-                <p className="text-[12.5px] text-[var(--text-secondary)]">
-                  <span className="font-semibold text-[var(--text-primary)]">2+2 过渡：</span>
-                  {current.gearing?.twoByTwo ??
-                    "两套各 2 件（如两套攻击/属性 2 件套）用于开荒过渡，不必强刷四件套；毕业仍优先 4 件套效果。"}
-                </p>
-                <p className="text-[11.5px] text-[var(--text-muted)]">
-                  来源：{current.gearing?.source ?? GEARING_SOURCE}
-                </p>
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]">
+                  <span className="font-semibold text-[var(--accent)]">配装公式：</span>
+                  {GEARING_FORMULA}
+                </div>
+                {current.gearSource && (
+                  <p className="text-[11.5px] text-[var(--text-muted)]">
+                    来源：{current.gearSource}
+                  </p>
+                )}
               </section>
 
               {/* Recommended Graduation Kibos */}
@@ -736,13 +734,13 @@ export function CharacterGuideView() {
             <div className="xl:col-span-5 space-y-4">
               <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-3">
                 <div className="flex items-center gap-2">
-                  <Sword className="w-4.5 h-4.5 text-[var(--accent)]" />
+                  <Gem className="w-4.5 h-4.5 text-[var(--star)]" />
                   <div>
                     <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
-                      武器 / 灵子（毕业与下位）
+                      灵子（毕业与下位）
                     </h3>
                     <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                      本作武器即灵子，只占 1 个部位；套装占其余 4 个防具部位
+                      灵子与武器是两类装备：武器占 1 格，灵子另占 1 格，防具 4 格
                     </p>
                   </div>
                 </div>

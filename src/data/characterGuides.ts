@@ -51,14 +51,13 @@ export interface RecommendedTeammate {
   kiboLoadout: TeammateKiboLoadout[];
 }
 
-/** 装备公式与部位词条。武器即灵子：1 把武器 + 4 件套（或 2+2 过渡）+ 5 部位词条。 */
-export interface GearingGuidance {
-  /** 一句话公式，例如「1 武器（灵子）+ 4 件套 + 部位词条」 */
-  formula: string;
-  slotNotes: { slot: string; text: string }[];
-  /** 2+2 过渡方案说明 */
-  twoByTwo: string;
-  source: string;
+/** 武器推荐。武器与灵子是两类装备：武器占 1 格，灵子另占 1 格。 */
+export interface WeaponRecommendation {
+  name: string;
+  rarity: 5 | 4;
+  note: string;
+  /** 没有毕业武器时的过渡选择 */
+  fallback?: string;
 }
 
 export interface CharacterGuide {
@@ -80,8 +79,12 @@ export interface CharacterGuide {
   teamExample: string;
   dpsTierNote: string;
   teammates: RecommendedTeammate[];
-  /** 可选：该角色的装备公式与部位词条（没有则用角色定位的通用参考） */
-  gearing?: GearingGuidance;
+  /** 可选：毕业武器；没有可靠来源时留空，UI 显示「待确认」 */
+  weapon?: WeaponRecommendation;
+  /** B站配队/配装视频出场票数（2026-12-11，157 条去重视频统计） */
+  popularity?: number;
+  /** 套装 / 武器 / 灵子的来源说明 */
+  gearSource?: string;
 }
 
 const SET_LIBRARY: Record<string, SetDropInfo> = {
@@ -158,6 +161,48 @@ const SET_LIBRARY: Record<string, SetDropInfo> = {
     ],
     recommendedStats: "暴击率 / 暴击伤害 / 攻击力%",
   },
+  藏锋破势: {
+    setName: "藏锋破势",
+    twoPieceEffect: "暴击率提高 8%",
+    fourPieceEffect: "造成暴击伤害时，自身暴击伤害提高 3.5%，持续 15 秒，可叠 10 层。",
+    domains: ["委托-苍雷之卫（上装）", "委托-常青之庇（下装）"],
+    recommendedStats: "暴击率 / 暴击伤害 / 攻击力%（直伤主 C）",
+  },
+  愈伤的慈悲: {
+    setName: "愈伤的慈悲",
+    twoPieceEffect: "治疗加成提高 20%",
+    fourPieceEffect: "进行治疗时，受治疗角色攻击力提高 15%，持续 30 秒。",
+    domains: ["委托-烈炎之佑（上装）", "委托-厚岩之盾（下装）"],
+    recommendedStats: "生命值% / 治疗加成 / 充能效率",
+  },
+  隙间锐影: {
+    setName: "隙间锐影",
+    twoPieceEffect: "架势破坏效率提高 15%",
+    fourPieceEffect: "星鸣技和重击命中时，使敌方架势被破坏效率提高 35%，持续 30 秒。",
+    domains: ["委托-日月之捍（上装）", "委托-长风之护（下装）"],
+    recommendedStats: "破韧效率 / 速度 / 效果命中",
+  },
+  摧锋: {
+    setName: "摧锋",
+    twoPieceEffect: "架势破坏效率提高 15%",
+    fourPieceEffect: "普攻或重击时，全队造成的伤害提高 2.5%，持续 30 秒，可叠 6 层。",
+    domains: ["委托-常青之庇（上装）", "委托-苍雷之卫（下装）"],
+    recommendedStats: "破韧效率 / 生命值 / 速度",
+  },
+  行旅磨锋: {
+    setName: "行旅磨锋",
+    twoPieceEffect: "攻击力提高 10%",
+    fourPieceEffect: "施放星鸣技后，全队全属性伤害提高 25%，持续 30 秒。",
+    domains: ["委托-丘壑之睡（上装）", "委托-急炽之御（下装）"],
+    recommendedStats: "生命值% / 充能效率 / 效果命中（辅助位）",
+  },
+  陷阵勇志: {
+    setName: "陷阵勇志",
+    twoPieceEffect: "超限强度提高 120 点",
+    fourPieceEffect: "施放星决技后，全队超限伤害提高 20%，持续 30 秒。",
+    domains: ["委托-急炽之御（上装）", "委托-丘壑之睡（下装）"],
+    recommendedStats: "生命值% / 充能效率 / 超限强度（辅助位）",
+  },
 };
 
 export const CHARACTER_GUIDES: CharacterGuide[] = [
@@ -172,11 +217,18 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     mechanismNote: "超限机制警告：纯超限伤害【不吃常规暴击率/暴伤】，依赖超限强度、防御穿透、印记次数与森彩灵蝶的 1500 超限阈值辅助。",
     primarySet: SET_LIBRARY["长空协奏"],
     fallbackSet: SET_LIBRARY["出征者的决意"],
+    weapon: {
+      name: "云啸风吟",
+      rarity: 5,
+      note: "风系超限毕业武器；上装星云同声、下装心之回响、戒指琉璃卷云、耳环翠华响，正好长空协奏 4 件套。",
+      fallback: "逐风惊岚",
+    },
     sigils: [
-      { name: "花之舞", rarity: 5, iconId: "10122", note: "当期专武级毕业灵子，大幅补强超限循环与上限" },
-      { name: "今日风平浪静", rarity: 4, note: "「花会缘结之约」免费满星特典灵子，平民过渡首选" },
-      { name: "林间舞会", rarity: 5, iconId: "10240", note: "高白值风向泛用五星备选" },
+      { name: "花之舞", rarity: 5, iconId: "10122", note: "毕业灵子：大幅补强超限循环与上限" },
+      { name: "折纸寄情", rarity: 4, note: "缺花之舞时的过渡灵子，先保证风/光印记循环" },
     ],
+    popularity: 33,
+    gearSource: "游侠网 2026-11-26 涂山小玉配队 / BWIKI 装备页；B站配队配装 33 票（最高）",
     kibos: [
       { name: "森彩灵蝶", tier: "毕业主推", reason: "T0 毕业绑定：提供风伤与超限强度加成（需堆至 1500 阈值）+ 聚怪降抗 + 风/光印记" },
       { name: "幻蝶", tier: "优质替代", reason: "大世界必刷闪光个体（小浮蝶/幻蝶），稳定补齐风/光双球" },
@@ -233,12 +285,20 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "直伤爆发",
     summary: "BV1gBCgzgECG 拉表推荐的常驻直伤核心大C之一，靠大招补弹叠「红温」打高频强化射击直伤，实战手感极稳。",
     mechanismNote: "纯正直伤乘区角色：全力堆双暴、攻击与易伤/减防区；搭配高因子毕业火龙/火牛奇波协同爆发伤害极高。",
-    primarySet: SET_LIBRARY["星息之光"],
+    primarySet: SET_LIBRARY["藏锋破势"],
     fallbackSet: SET_LIBRARY["出征者的决意"],
+    weapon: {
+      name: "旷野烈阳",
+      rarity: 5,
+      note: "火系直伤毕业武器，走强化普攻暴击；缺专武用燃铁之响、承启黎明过渡。",
+      fallback: "燃铁之响",
+    },
     sigils: [
-      { name: "热火朝天", rarity: 5, iconId: "10196", note: "火系直伤猛攻核心五星，完美适配射击频率" },
-      { name: "猛攻对决", rarity: 5, iconId: "10239", note: "高暴击/直伤通用猛攻五星备选" },
+      { name: "月下秘仪", rarity: 5, note: "游侠网推荐毕业灵子：消耗火印记后提升普攻暴击收益；B站有实测认为五星专武灵子只吃 1–2 层，可先用高火伤 3★ 过渡" },
+      { name: "恶作剧前奏", rarity: 4, note: "缺月下秘仪时的过渡灵子" },
     ],
+    popularity: 18,
+    gearSource: "游侠网 2026-11-26 红宝石配队 / BWIKI 装备页；B站配队配装 18 票",
     kibos: [
       { name: "燎焰炽龙", tier: "毕业主推", reason: "T0 火队拉表首选输出奇波：大范围三段高倍技能 + 为搭档提供高额暴率与暴伤" },
       { name: "炎灼角牛", tier: "优质替代", reason: "兼具高倍率火伤协同与架势破韧能力" },
@@ -298,10 +358,18 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     mechanismNote: "超限/混伤占比高，配装时优先保证超限强度与雷伤；若走双暴直伤散搭需注意团队破韧与降抗覆盖。",
     primarySet: SET_LIBRARY["长空协奏"],
     fallbackSet: SET_LIBRARY["乘风巡空"],
+    weapon: {
+      name: "雷殛",
+      rarity: 5,
+      note: "雷系超限毕业武器；缺专武用迅霆断岳，前期可用裂空之击。",
+      fallback: "迅霆断岳",
+    },
     sigils: [
-      { name: "羽夜的思念", rarity: 5, iconId: "10071", note: "雷暗猛攻向高白值五星首选" },
-      { name: "夜栖鸮语", rarity: 5, iconId: "10241", note: "雷向输出优质五星备选" },
+      { name: "厨房的秘密", rarity: 5, note: "毕业灵子：星鸣技后提升超限强度，贴合末音超限循环" },
+      { name: "星晚的追忆", rarity: 4, note: "缺厨房的秘密时过渡，攒够 2 枚雷印记再放星鸣技/星决技" },
     ],
+    popularity: 12,
+    gearSource: "游侠网 2026-11-26 末音配队 + 第一手游网 2026-11-23 / BWIKI 装备页；B站配装 12 票",
     kibos: [
       { name: "电锯螳", tier: "毕业主推", reason: "T0 雷光猛袭毕业奇波：超高连击总倍率 + 挂触电麻痹 + 雷伤/破韧增益" },
       { name: "雷雷云", tier: "优质替代", reason: "大世界Boss级雷伤与产球辅助搭档" },
@@ -316,18 +384,6 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     },
     teamExample: "末音 + 姬瑟贝露 + 兰香子 + 电锯螳",
     dpsTierNote: "雷暗双核爆发体系：依靠姬瑟贝露高速破韧触发虚弱易伤，再由兰香子高额攻击拐与多段雷暗协同收割。",
-    gearing: {
-      formula: "1 武器（灵子）+ 4 件套长空协奏 + 部位词条",
-      slotNotes: [
-        { slot: "武器（灵子）", text: "超限伤害 ＞ 攻击力 ＞ 雷属性伤害 ＞ 暴击 / 爆伤" },
-        { slot: "上衣", text: "攻击力%" },
-        { slot: "下装", text: "攻击力% / 调谐恢复" },
-        { slot: "耳环", text: "超限伤害（最优）＞ 雷属性伤害" },
-        { slot: "戒指", text: "攻击力%，缺暴击可补暴击词条" },
-      ],
-      twoByTwo: "开荒可用 2+2 攻击散件过渡，不必硬刷完整四件套；毕业仍以长空协奏 4 件套为主。",
-      source: "第一手游网《蓝色星原旅谣末音装备怎么选》(2026-11-23)；部位收益口径以超限伤害为第一优先",
-    },
     teammates: [
       {
         characterId: "112001",
@@ -360,12 +416,20 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "破势直伤",
     summary: "BV1gBCgzgECG 数据拉表上限第一梯队的「打桩真神」，擅长在破架势瞬间靠蓄力投枪打出巨额单轮直伤爆发。",
     mechanismNote: "实战与拉表差异提示：极度依赖【打破白色架势条】后的直伤窗口及投枪命中率；散搭极品双暴单件往往优于强凑低词条4件套。",
-    primarySet: SET_LIBRARY["星息之光"],
+    primarySet: SET_LIBRARY["藏锋破势"],
     fallbackSet: SET_LIBRARY["出征者的决意"],
+    weapon: {
+      name: "破晓之光",
+      rarity: 5,
+      note: "光系蓄力重击毕业武器；缺专武用辉光裂痕，前期燃铁之响/承启黎明过渡。",
+      fallback: "辉光裂痕",
+    },
     sigils: [
-      { name: "碧水激浪", rarity: 5, iconId: "10237", note: "水属性高伤核心五星，显著放大爆发投枪上限" },
-      { name: "碧空之下", rarity: 5, iconId: "10076", note: "高暴击/泛用直伤五星备选" },
+      { name: "羽夜的思念", rarity: 5, iconId: "10071", note: "毕业灵子：配合 2 枚水/光印记放大蓄力投枪爆发" },
+      { name: "陪伴", rarity: 4, note: "缺羽夜的思念时过渡，先放星鸣技再打蓄力" },
     ],
+    popularity: 13,
+    gearSource: "游侠网 2026-11-26 夏儿配队 / BWIKI 装备页；B站配队配装 13 票",
     kibos: [
       { name: "电锯螳", tier: "毕业主推", reason: "补足全队破韧速度与高倍协同爆发，助力打出满额破防窗口" },
       { name: "汐灵偶", tier: "优质替代", reason: "水系稳定产球，保障蓄力投枪的水/光印记循环" },
@@ -543,12 +607,14 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "生存赋予",
     summary: "直伤队铁三角的核心五星辅助/奶妈，提供全队减防、双暴增幅与高额续航，拉表出场率极高。",
     mechanismNote: "既要保证全队生存续航，又要稳定续上减防与双暴 buff；后排切位奇波注意补生命/防御防暴毙。",
-    primarySet: SET_LIBRARY["圣辉恩祝"],
-    fallbackSet: SET_LIBRARY["古木之谕"],
+    primarySet: SET_LIBRARY["愈伤的慈悲"],
+    fallbackSet: SET_LIBRARY["行旅磨锋"],
     sigils: [
-      { name: "厨房的秘密", rarity: 5, iconId: "10037", note: "强化治疗效率与全队续航收益" },
-      { name: "点滴积累", rarity: 5, iconId: "10218", note: "稳健提升生命上限与治疗回转" },
+      { name: "林间舞会", rarity: 5, iconId: "10240", note: "B站神辅攻略首选：全队暴击/暴伤增益，契合璐璐卡减防+暴击辅助定位" },
+      { name: "药草大丰收", rarity: 5, iconId: "10218", note: "平替：星鸣技同时实现治疗与暴伤增益" },
     ],
+    popularity: 12,
+    gearSource: "B站《公测常驻三大五星神辅全解》/ 游侠网 2026-11-26 夏儿队 / BWIKI；B站配队配装 12 票",
     kibos: [
       { name: "菜鸡", tier: "毕业主推", reason: "提供治疗/生命百分比与木系生存光环" },
       { name: "水灵仔", tier: "优质替代", reason: "协助水系产球与团队回复衔接" },
@@ -696,12 +762,14 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "破势直伤",
     summary: "直伤 36 队最常见泛用破韧搭档（夏儿+阿比+璐璐卡铁三角），清白条效率极高且护盾期压制极稳。",
     mechanismNote: "配合夏儿/佩佩时，阿比负责第一时间击破 Boss 架势白条，让主C 吃到满额破防爆发增伤。",
-    primarySet: SET_LIBRARY["乘风巡空"],
-    fallbackSet: SET_LIBRARY["古木之谕"],
+    primarySet: SET_LIBRARY["隙间锐影"],
+    fallbackSet: SET_LIBRARY["摧锋"],
     sigils: [
-      { name: "碧水激浪", rarity: 5, iconId: "10237", note: "水属性爆发与破韧提升明显" },
-      { name: "捕捉「闪亮」", rarity: 5, iconId: "10220", note: "五星泛用破势/生存灵子" },
+      { name: "洪流之怒", rarity: 5, note: "毕业灵子：直接提升破韧效率，破韧手核心" },
+      { name: "可以吃吗", rarity: 4, note: "未凑齐隙间锐影时的过渡灵子" },
     ],
+    popularity: 11,
+    gearSource: "游侠网 2026-11-26 夏儿队 / BWIKI 装备页；B站配队配装 11 票；武器暂无可靠来源，标待确认",
     kibos: [
       { name: "菜鸡", tier: "毕业主推", reason: "木水相辅产出印记并增强团队压制" },
       { name: "水灵偶", tier: "优质替代", reason: "水系高频辅助破防" },
@@ -748,12 +816,14 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "增幅辅助",
     summary: "团队润滑型风木功能增幅位，提供属性覆盖、印记衔接与流畅技能轮转。",
     mechanismNote: "优先保证自身充能循环与辅助覆盖率，可无缝替代或补位小玉/风系队。",
-    primarySet: SET_LIBRARY["归律之诗"],
-    fallbackSet: SET_LIBRARY["古木之谕"],
+    primarySet: SET_LIBRARY["愈伤的慈悲"],
+    fallbackSet: SET_LIBRARY["行旅磨锋"],
     sigils: [
-      { name: "一梦千约", rarity: 5, iconId: "10083", note: "全队协同增益与回能首选" },
-      { name: "新生", rarity: 5, iconId: "10146", note: "提高开荒期辅助容错与机动" },
+      { name: "新生", rarity: 5, iconId: "10146", note: "专武灵子：消耗木/风印记后接重击触发，兼顾治疗与增益" },
+      { name: "林间舞会", rarity: 5, iconId: "10240", note: "平替：群体暴击增益；也可用「暗中观察」过渡" },
     ],
+    popularity: 13,
+    gearSource: "B站《公测常驻三大五星神辅全解》/ 游侠网 2026-11-26 末音队 / BWIKI；B站配队配装 13 票",
     kibos: [
       { name: "幻蝶", tier: "毕业主推", reason: "补充风系印记球并契合风伤队伍" },
       { name: "蒜鸟", tier: "优质替代", reason: "木系均衡辅助与异常覆盖" },
@@ -850,12 +920,20 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "增幅辅助",
     summary: "开服极强力四星增幅拐，通过星响/星极快速产出光系印记，为涂山小玉等主C 充能增伤。",
     mechanismNote: "风光超限队最核心的产光球辅助，对自身输出面板要求低，优先堆充能与保命。",
-    primarySet: SET_LIBRARY["归律之诗"],
-    fallbackSet: SET_LIBRARY["圣辉恩祝"],
+    primarySet: SET_LIBRARY["陷阵勇志"],
+    fallbackSet: SET_LIBRARY["行旅磨锋"],
+    weapon: {
+      name: "深庭箴言",
+      rarity: 5,
+      note: "辅助向武器；上装先驱之旗、下装决战之心、戒指云霞涌、耳环朝雾蒸，正好陷阵勇志 4 件套。",
+      fallback: "承启黎明",
+    },
     sigils: [
-      { name: "迫不及待", rarity: 5, iconId: "10219", note: "加快星极循环与能量获取" },
+      { name: "未来之星", rarity: 5, note: "游侠网推荐：光系辅助毕业灵子" },
       { name: "充能时间", rarity: 5, iconId: "10147", note: "稳定团队节奏的通用充能备选" },
     ],
+    popularity: 4,
+    gearSource: "游侠网 2026-11-26 涂山小玉队 / BWIKI 装备页；B站配队配装 4 票（样本较少）",
     kibos: [
       { name: "耶罗达", tier: "毕业主推", reason: "配合自身光印记机制双倍产球" },
       { name: "苗鸡", tier: "优质替代", reason: "木属性亲民增幅与日常过渡" },
@@ -1286,11 +1364,20 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     damageType: "增幅辅助",
     summary: "玩家主角，经社区机制实测为【T0.5 万能拼图位】——可跨属性复制队友所需元素印记，并提供防御穿透与增伤。",
     mechanismNote: "不抢主C 资源且养成极便宜，在涂山小玉超限队和缺少双C 拼图的直伤队中出场率极高。",
-    primarySet: SET_LIBRARY["归律之诗"],
+    primarySet: SET_LIBRARY["行旅磨锋"],
     fallbackSet: SET_LIBRARY["出征者的决意"],
+    weapon: {
+      name: "深庭箴言",
+      rarity: 5,
+      note: "辅助向武器：上装未竟的征途、下装未尽的荒路、戒指汹潮、耳环激流，正好行旅磨锋 4 件套。",
+      fallback: "承启黎明",
+    },
     sigils: [
-      { name: "新生", rarity: 5, iconId: "10146", note: "主线推进直接获取，泛用稳定" },
+      { name: "星之意志", rarity: 5, note: "游侠网推荐：给全队提供增伤，适配万能辅助定位" },
+      { name: "今日风平浪静", rarity: 4, note: "缺星之意志时的四星过渡灵子" },
     ],
+    popularity: 8,
+    gearSource: "游侠网 2026-11-26 涂山小玉/红宝石队 / BWIKI 装备页；B站配队配装 8 票",
     kibos: [
       { name: "小芽狐", tier: "毕业主推", reason: "主线高星同伴，万能协战与印记辅助" },
       { name: "森彩灵蝶", tier: "优质替代", reason: "配队里缺人背森彩灵蝶时可由星临者携带吃满辅助光环" },

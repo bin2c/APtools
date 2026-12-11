@@ -37,19 +37,24 @@ describe("characterGuides data integrity", () => {
     }
   });
 
-  it("keeps gearing guidance structurally valid when provided", () => {
-    const withGearing = CHARACTER_GUIDES.filter((ch) => ch.gearing);
-    expect(withGearing.length).toBeGreaterThan(0);
-    for (const ch of withGearing) {
-      const gearing = ch.gearing!;
-      expect(gearing.formula.trim().length).toBeGreaterThan(0);
-      expect(gearing.source.trim().length).toBeGreaterThan(0);
-      expect(gearing.twoByTwo.trim().length).toBeGreaterThan(0);
-      expect(gearing.slotNotes.length).toBeGreaterThanOrEqual(3);
-      for (const note of gearing.slotNotes) {
-        expect(note.slot.trim().length).toBeGreaterThan(0);
-        expect(note.text.trim().length).toBeGreaterThan(0);
+  it("keeps sourced weapon and popularity data valid when provided", () => {
+    const withWeapon = CHARACTER_GUIDES.filter((ch) => ch.weapon);
+    expect(withWeapon.length).toBeGreaterThanOrEqual(6);
+    for (const ch of withWeapon) {
+      const weapon = ch.weapon!;
+      expect(weapon.name.trim().length).toBeGreaterThan(0);
+      expect(weapon.note.trim().length).toBeGreaterThan(0);
+      expect([4, 5]).toContain(weapon.rarity);
+      if (weapon.fallback) {
+        expect(weapon.fallback.trim().length).toBeGreaterThan(0);
       }
     }
+
+    const ranked = CHARACTER_GUIDES.filter((ch) => (ch.popularity ?? 0) > 0).sort(
+      (a, b) => (b.popularity ?? 0) - (a.popularity ?? 0),
+    );
+    expect(ranked.length).toBeGreaterThanOrEqual(8);
+    expect(ranked[0].name).toBe("涂山小玉");
+    expect(ranked.every((ch) => (ch.gearSource ?? "").trim().length > 0)).toBe(true);
   });
 });
