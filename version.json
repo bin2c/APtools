@@ -1,17 +1,17 @@
 {
-    "version":  "0.2.8",
+    "version":  "0.2.9",
     "channel":  "stable",
-    "notes":  "v0.2.8 关闭窗口行为二选一\n\n- 设置 → 常规新增「点击右上角关闭按钮时」选项：直接退出 / 最小化到托盘，点一下立即生效并记住。\n- 选「直接退出」：关闭窗口即结束程序，后台监控、自动任务与画面识别一并停止。\n- 选「最小化到托盘」：体力倒计时、闹钟提醒与特殊奇波监控继续驻留，点托盘图标恢复窗口。\n- 托盘菜单里的「完全退出」不受这个设置影响，任何时候都能彻底结束程序。\n- 沿用原有配置字段，升级后会保留你之前的选择；本版支持增量更新（约 29 MB 补丁）。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.8/APtools-v0.2.8-win64-portable.zip",
-    "size":  115898832,
-    "sha256":  "fd0da4c431cba570e9446253eef0ca0889ca1bbdbdb018f430dcf6cae813cd24",
+    "notes":  "v0.2.9 角色升级/突破材料汇总（数据源：azurpromiliawiki.net）\n\n- 角色图鉴删除旧的「升级与突破材料规划（银币/灵子）」面板，改为在角色头部卡片下方直接显示材料汇总。\n- 新增「往厄残影（周本）素材」：每位角色第 6～11 阶升阶共需 24 个，例如佩佩是「悖论的利爪 ×24」，对应周本首领暗焰兽；Ⅰ～Ⅵ 均掉落，每周可领奖 3 次。\n- 新增「升满 12 阶总计」：尤尼 ×584,000 + 周本素材 ×24（不含元素微粒，天赋书与角色经验另计）。\n- 数据随包发布、离线可查；后续 wiki 更新可运行 tools/fetch_character_materials.ps1 重新生成。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.9/APtools-v0.2.9-win64-portable.zip",
+    "size":  115899456,
+    "sha256":  "2cb008379a11cdf94d9c7164b67f9a4a95256573bfeffa703b229a63f06f1b5a",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T23:33:44.7377028+08:00",
-    "dataPackVersion":  "2026.12.11",
+    "publishedAt":  "2026-12-12T00:30:10.8072630+08:00",
+    "dataPackVersion":  "2026.12.12",
     "patch":  {
-                  "fromVersion":  "0.2.7",
-                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.8/APtools-v0.2.8-patch-from-v0.2.7.zip",
-                  "size":  30223990,
-                  "sha256":  "b1e4fd369cd2013513c3ca6606c6dd28b054dc183115aeedfa50d65d60f801dc"
+                  "fromVersion":  "0.2.8",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.9/APtools-v0.2.9-patch-from-v0.2.8.zip",
+                  "size":  30224614,
+                  "sha256":  "ee6e23264cf6983145a1582ff6b772a1e149a58afb2e7e967ca853b92f65fc4c"
               }
 }
