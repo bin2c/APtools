@@ -6,8 +6,10 @@ import {
   FileWarning,
   FolderOpen,
   Keyboard,
+  Minimize2,
   Moon,
   Plus,
+  Power,
   RefreshCw,
   Sliders,
   Sun,
@@ -269,19 +271,59 @@ export function SettingsView() {
                 />
               </div>
 
-              <div className="p-4 flex items-center justify-between gap-4">
+              <div className="p-4 space-y-3">
                 <div>
                   <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    点击关闭按钮时最小化到系统托盘
+                    点击右上角关闭按钮时
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    保持体力倒计时、闹钟提醒与后台特殊奇波监控持续驻留
+                    {settings.closeToTray
+                      ? "最小化到系统托盘：体力倒计时、闹钟提醒与特殊奇波监控继续驻留，点托盘图标恢复窗口"
+                      : "直接退出程序：后台监控、自动任务与画面识别会立即停止"}
                   </div>
                 </div>
-                <ToggleSwitch
-                  checked={settings.closeToTray}
-                  onChange={(v) => void updateSettings({ closeToTray: v })}
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void updateSettings({ closeToTray: false })}
+                    className="h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        !settings.closeToTray ? "var(--bg-active)" : "transparent",
+                      borderColor: !settings.closeToTray
+                        ? "var(--accent)"
+                        : "var(--border-subtle)",
+                      color: !settings.closeToTray
+                        ? "var(--accent)"
+                        : "var(--text-secondary)",
+                    }}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>直接退出</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void updateSettings({ closeToTray: true })}
+                    className="h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor: settings.closeToTray
+                        ? "var(--bg-active)"
+                        : "transparent",
+                      borderColor: settings.closeToTray
+                        ? "var(--accent)"
+                        : "var(--border-subtle)",
+                      color: settings.closeToTray
+                        ? "var(--accent)"
+                        : "var(--text-secondary)",
+                    }}
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span>最小化到托盘</span>
+                  </button>
+                </div>
+                <div className="text-[11.5px] text-[var(--text-muted)]">
+                  最小化后程序仍在任务栏右下角的系统托盘里（可能收在 ^ 中）；托盘菜单的「完全退出」不受此设置影响，随时可以彻底结束程序。
+                </div>
               </div>
             </section>
           </div>
