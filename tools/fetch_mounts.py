@@ -27,6 +27,7 @@ SRC = ROOT / "public" / "probability.json"
 OUT = ROOT / "public" / "mounts.json"
 
 NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
+CATALOG_NAMES: list[str] = []
 
 
 def to_number(text: str | None) -> float | None:
@@ -36,30 +37,72 @@ def to_number(text: str | None) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def split_names(cell: str) -> list[dict]:
-    """把「霜刃狼 , 乌尔 [ 固定 ], 萝冠灵狐」这类合并格拆成单只 + 固定标记 + 备注。"""
+def load_catalog_names() -> list[str]:
+    """用奇波图鉴名做切分词典（官方名单里有名字不带逗号，靠最长匹配才切得开）。"""
+    path = ROOT / "public" / "kibo-assets" / "kibo-catalog.json"
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    names = {str(item.get("name", "")).strip() for item in data.get("items", [])}
+    return sorted((n for n in names if n), key=len, reverse=True)
+
+
+OPEN_CLOSE = {"（": "）", "(": ")", "[": "]", "【": "】"}
+PREFIX_RE = re.compile(r"的$")
+
+
+def split_names(cell: str, catalog: list[str]) -> list[dict]:
+    """把「恶喙龙 , 加杜（普通获取）, 浮浮丁 加杜（旅程任务）[固定] 星光的 加杜（初始场景）[固定]」
+
+    这类合并格拆成单只：名字用图鉴名表最长匹配，括号是备注、方括号是固定获取，
+    「星光的」「闪耀的」这类前缀并到后一只名字里。
+    """
     out: list[dict] = []
-    raw = cell.replace("，", ",")
-    parts = re.split(r"[,、]", raw)
-    pending_note: list[str] = []
-    for part in parts:
-        name = part.strip()
-        if not name:
+    text = cell.replace("，", "，")
+    i = 0
+    prefix = ""
+    while i < len(text):
+        ch = text[i]
+        if ch in " ,，、;；":
+            i += 1
             continue
-        fixed = "[ 固定 ]" in name or "[固定]" in name
-        note_match = re.search(r"[（(]\s*([^）)]*)\s*[）)]", name)
-        note = note_match.group(1).strip() if note_match else None
-        clean = re.sub(r"[（(][^）)]*[）)]", "", name)
-        clean = clean.replace("[ 固定 ]", "").replace("[固定]", "").strip()
-        # 形如「浮浮丁 加杜 ( 旅程任务 ) [ 固定 ]」：前一段没有括号，备注属于后一只
-        if not clean:
-            pending_note = []
+        if ch in OPEN_CLOSE:
+            close = OPEN_CLOSE[ch]
+            j = text.find(close, i + 1)
+            ann = text[i + 1 : j].strip() if j > 0 else ""
+            if out:
+                if ch in "[【":
+                    out[-1]["fixed"] = True
+                    if ann and not out[-1].get("note"):
+                        out[-1]["note"] = ann
+                elif ann:
+                    out[-1]["note"] = ann
+            i = (j + 1) if j > 0 else len(text)
             continue
-        out.append({"name": clean, "fixed": fixed, "note": note or (pending_note.pop(0) if pending_note else None)})
+        hit = next((name for name in catalog if text.startswith(name, i)), None)
+        if hit:
+            out.append({"name": prefix + hit, "fixed": False, "note": None})
+            prefix = ""
+            i += len(hit)
+            continue
+        j = i
+        while j < len(text) and text[j] not in " ,，、;；（([【":
+            j += 1
+        chunk = text[i:j].strip()
+        i = j
+        if not chunk:
+            continue
+        if PREFIX_RE.search(chunk):
+            prefix = chunk
+        else:
+            out.append({"name": chunk, "fixed": False, "note": None})
     return out
 
 
 def main() -> int:
+    catalog = load_catalog_names()
+    global CATALOG_NAMES
+    CATALOG_NAMES = catalog
     data = json.loads(SRC.read_text(encoding="utf-8"))
     section = next((s for s in data["sections"] if s["id"] == "stats"), None)
     if section is None:
@@ -70,7 +113,8 @@ def main() -> int:
     if page is None:
         raise SystemExit("找不到坐骑速度明细页")
 
-    rows = page["tables"][0]["rows"]
+    # 拆分后一页可能有多张表：拼起来找「速度档位」与「各奇波基础速度」两段
+    rows = [row for table in page["tables"] for row in table["rows"]]
 
     # ① 速度档位：表头是「速度修正范围 / 区间抽取概率 / 基础速度 800 的计算区间」
     tiers = []
@@ -119,7 +163,7 @@ def main() -> int:
             )
             moves = [m.strip() for m in re.split(r"[,，/、]", get("移动方式")) if m.strip()]
             run, fly, swim = to_number(get("奔跑速度")), to_number(get("飞行速度")), to_number(get("游泳速度"))
-            for entry in split_names(cells[0]):
+            for entry in split_names(cells[0], CATALOG_NAMES):
                 mounts.append(
                     {
                         **entry,

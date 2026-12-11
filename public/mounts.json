@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-12 03:07",
+ "generatedAt": "2026-12-12 03:21",
  "source": "官方概率公示 · 坐骑奇波速度",
  "pageTitle": "坐骑奇波速度概率",
  "pageUrl": "https://m.nexon.com/probability/7970?client_id=MTU0NTc4Ng&language=ko",
@@ -231,7 +231,7 @@
   {
    "name": "乌尔",
    "fixed": true,
-   "note": null,
+   "note": "固定",
    "moves": [
     "陆行"
    ],
@@ -320,7 +320,7 @@
   {
    "name": "帕莫拉",
    "fixed": true,
-   "note": null,
+   "note": "固定",
    "moves": [
     "飞行"
    ],
@@ -464,7 +464,7 @@
   {
    "name": "莱朵斯",
    "fixed": true,
-   "note": null,
+   "note": "固定",
    "moves": [
     "陆行"
    ],
@@ -540,9 +540,20 @@
    "swim": null
   },
   {
-   "name": "浮浮丁 加杜   星光的 加杜",
+   "name": "浮浮丁",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 550.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "星光的加杜",
    "fixed": true,
-   "note": "旅程任务",
+   "note": "初始场景",
    "moves": [
     "陆行"
    ],
@@ -640,7 +651,18 @@
    "swim": null
   },
   {
-   "name": "盖娅  星光的 浮云",
+   "name": "盖娅",
+   "fixed": true,
+   "note": "固定",
+   "moves": [
+    "陆行"
+   ],
+   "run": 600.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "星光的浮云",
    "fixed": true,
    "note": "活动奖励",
    "moves": [
@@ -755,7 +777,7 @@
   {
    "name": "洛伊莱",
    "fixed": true,
-   "note": null,
+   "note": "固定",
    "moves": [
     "陆行",
     "飞行"

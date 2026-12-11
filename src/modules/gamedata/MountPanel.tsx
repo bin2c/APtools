@@ -127,6 +127,25 @@ export function MountPanel() {
 
       {!loading && !error && data && (
         <>
+          {/* 口径说明 */}
+          <div
+            className="shrink-0 rounded-xl border px-3.5 py-2.5 text-[11.5px] leading-relaxed"
+            style={{
+              borderColor: "var(--border-strong)",
+              backgroundColor: "var(--bg-elevated)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <div className="font-semibold text-[var(--text-primary)] mb-0.5">
+              速度均为<strong className="text-[var(--star)]">基础值</strong>，没有计入骑术等级带来的加成
+            </div>
+            <div>
+              本表只含官方概率公示里列出的 <strong className="text-[var(--text-primary)]">{data.mounts.length}</strong>{" "}
+              只坐骑奇波；图鉴里其他奇波（例如森彩灵蝶）官方没有给出移动速度，因此不在本表——不是漏抓。
+              抓到手的速度 = 基础速度 × 下面那 30 档随机修正。
+            </div>
+          </div>
+
           {/* 三大类最快 */}
           <div className="shrink-0 grid grid-cols-2 md:grid-cols-4 gap-2">
             {(["陆行", "飞行", "游泳"] as const).map((kind) => {
@@ -342,9 +361,11 @@ export function MountPanel() {
                       })}
                       <td className="px-2 py-1.5 text-center text-[11.5px]">
                         {m.fixed ? (
-                          <span className="text-[var(--star)]">固定{m.note ? `·${m.note}` : ""}</span>
+                          <span className="text-[var(--star)]">固定{m.note && m.note !== "固定" ? `·${m.note}` : ""}</span>
                         ) : (
-                          <span className="text-[var(--text-muted)]">随机</span>
+                          <span className="text-[var(--text-muted)]">
+                            随机{m.note ? `·${m.note}` : ""}
+                          </span>
                         )}
                       </td>
                     </tr>
