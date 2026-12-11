@@ -137,13 +137,25 @@ describe("gachaAnalyzer (lsxy-gacha & UIGF dual compatibility)", () => {
   });
 
   it("evaluates expected pity and luck titles accurately across tiers", () => {
-    expect(evaluateGachaLuckTitle(24, 62.5).title).toBe("究极欧皇");
-    expect(evaluateGachaLuckTitle(39, 62.5).title).toBe("大欧皇");
-    expect(evaluateGachaLuckTitle(52, 62.5).title).toBe("欧皇");
-    expect(evaluateGachaLuckTitle(61, 62.5).title).toBe("稳健旅者");
-    expect(evaluateGachaLuckTitle(69, 62.5).title).toBe("略非旅者");
-    expect(evaluateGachaLuckTitle(74, 62.5).title).toBe("非酋");
-    expect(evaluateGachaLuckTitle(78, 62.5).title).toBe("大非酋");
-    expect(evaluateGachaLuckTitle(null, 62.5, 72, 80).title).toBe("蓄力待爆");
+    const expected = 58.3;
+    expect(evaluateGachaLuckTitle(24, expected).title).toBe("究极欧皇");
+    expect(evaluateGachaLuckTitle(35, expected).title).toBe("大欧皇");
+    expect(evaluateGachaLuckTitle(48, expected).title).toBe("欧皇");
+    expect(evaluateGachaLuckTitle(58, expected).title).toBe("稳健旅者");
+    expect(evaluateGachaLuckTitle(65, expected).title).toBe("略非旅者");
+    expect(evaluateGachaLuckTitle(70, expected).title).toBe("非酋");
+    expect(evaluateGachaLuckTitle(78, expected).title).toBe("大非酋");
+    expect(evaluateGachaLuckTitle(null, expected, 72, 80).title).toBe("蓄力待爆");
+  });
+
+  it("uses the 58.3 expected pity for every 80-pull pool", () => {
+    const analysis = analyzeGachaRecords([]);
+    for (const pool of analysis.pools) {
+      if (pool.category.pityLimit === 80) {
+        expect(pool.expectedFiveStarPity).toBe(58.3);
+      }
+    }
+    expect(analysis.overallExpectedFiveStarPity).toBe(58.3);
+    expect(analysis.overallExpectedFiveStarCount).toBe(0);
   });
 });

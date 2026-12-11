@@ -388,7 +388,7 @@ export function analyzeGachaRecords(records: GachaRecord[]): GachaOverviewAnalys
   const overallExpectedFiveStarPity =
     fiveStarCount > 0
       ? Math.round((totalWeightedExpectedPity / fiveStarCount) * 10) / 10
-      : 62.5;
+      : 58.3;
   const overallExpectedFiveStarCount =
     Math.round(
       pools.reduce((sum, p) => sum + p.totalPulls / Math.max(1, p.expectedFiveStarPity), 0) * 10,

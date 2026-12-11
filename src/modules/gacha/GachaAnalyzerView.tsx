@@ -162,7 +162,7 @@ export function GachaAnalyzerView() {
     [activePoolObj],
   );
 
-  const activeExpectedPity = activePoolObj?.expectedFiveStarPity ?? 62.5;
+  const activeExpectedPity = activePoolObj?.expectedFiveStarPity ?? 58.3;
   const activeLuckTitle = activePoolObj?.luckTitle ?? analysis.overallLuckTitle;
 
   const filteredRecords = useMemo(() => {
@@ -461,7 +461,9 @@ export function GachaAnalyzerView() {
               <MetricTile
                 label="五星总数 / 综合概率"
                 value={`${analysis.fiveStarCount} 金`}
-                sub={`实测 ${analysis.overallFiveStarRate.toFixed(2)}% · 期望 1.60%`}
+                sub={`实测 ${analysis.overallFiveStarRate.toFixed(2)}% · 期望 ${(
+                  100 / Math.max(1, analysis.overallExpectedFiveStarPity)
+                ).toFixed(2)}%`}
                 accent="star"
               />
               <MetricTile

@@ -10,10 +10,10 @@ export interface GachaCategoryMeta {
 }
 
 export const GACHA_CATEGORIES: GachaCategoryMeta[] = [
-  { code: 1, name: "弦定观测", shortName: "角色限定", pityLimit: 80, expectedPity: 62.5, kindLabel: "角色 UP" },
-  { code: 2, name: "羁点观测", shortName: "灵子限定", pityLimit: 80, expectedPity: 62.5, kindLabel: "灵子 UP" },
-  { code: 9, name: "角色常驻", shortName: "角色常驻", pityLimit: 80, expectedPity: 62.5, kindLabel: "常驻池" },
-  { code: 10, name: "灵子常驻", shortName: "灵子常驻", pityLimit: 80, expectedPity: 62.5, kindLabel: "常驻池" },
+  { code: 1, name: "弦定观测", shortName: "角色限定", pityLimit: 80, expectedPity: 58.3, kindLabel: "角色 UP" },
+  { code: 2, name: "羁点观测", shortName: "灵子限定", pityLimit: 80, expectedPity: 58.3, kindLabel: "灵子 UP" },
+  { code: 9, name: "角色常驻", shortName: "角色常驻", pityLimit: 80, expectedPity: 58.3, kindLabel: "常驻池" },
+  { code: 10, name: "灵子常驻", shortName: "灵子常驻", pityLimit: 80, expectedPity: 58.3, kindLabel: "常驻池" },
   { code: 8, name: "新手观测", shortName: "新手池", pityLimit: 50, expectedPity: 25, kindLabel: "新手优惠" },
 ];
 
