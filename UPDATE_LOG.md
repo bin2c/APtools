@@ -2,6 +2,19 @@
 
 ## 更新历史
 
+### [2026-12-11] 新增便携包自检脚本，实测下载与安装复制链路
+
+- **类型**：测试 / 发布工具
+- **背景**：v0.2.2 修了扁平包，但需要可重复的校验手段，避免以后打包回归；同时要用更新器实际使用的下载命令验证 GitHub 资产可用。
+- **改动范围**：
+  - 新增 `tools/verify_package.ps1`：检查根目录必需文件、是否出现嵌套 `APtools/`、SHA256/大小是否与 `version.json` 一致；失败返回非 0。
+  - `README.md`：补自检用法。
+- **实测结果**：
+  - `verify_package.ps1` 对 v0.2.2 zip ✅ PASS：1760 条目、根目录齐全、无嵌套 `APtools/`、SHA256 与清单一致。
+  - 用 PS 5.1 `Invoke-WebRequest -UseBasicParsing -OutFile`（与更新器同一条命令）下载 115,900,813 字节 ✅，SHA256 `01632558...` 与 `version.json` 一致。
+  - 模拟安装脚本的根目录检测：扁平包没有 `APtools/` 子目录时正确回退到解压根目录；`robocopy` 复制 1760 个文件成功，`APtools.exe` / `engine` / `python` / 启动与自检 bat 全部到位。
+- **后续待办**：CNB 令牌到位后跑 `publish_cnb.ps1`，完成 CNB Release 与 CNB `version.json`。
+
 ### [2026-12-11] 补 CNB 一键发布脚本
 
 - **类型**：发布工具

@@ -52,6 +52,16 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version 0.2.
 
 内置更新器的安装脚本同时兼容扁平包和旧的 `APtools/` 子目录包。
 
+发布后或拿到别人的 zip 时，可以单独跑一次结构自检：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\verify_package.ps1
+# 或指定文件
+powershell -ExecutionPolicy Bypass -File tools\verify_package.ps1 -ZipPath D:\APtools-v0.2.2-win64-portable.zip
+```
+
+自检会确认根目录必需文件、是否出现嵌套 `APtools/`，并把 SHA256 与 `version.json` 对比。
+
 ### CNB 发布
 
 CNB 使用访问令牌（用户名固定 `cnb`）认证 Git 和 OpenAPI。首次需要存一次令牌：
