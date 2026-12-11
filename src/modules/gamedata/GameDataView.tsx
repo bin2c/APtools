@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  ChevronDown,
   Database,
   ExternalLink,
   FileSpreadsheet,
@@ -49,7 +48,6 @@ export function GameDataView() {
   const [activeSectionId, setActiveSectionId] = useState<string>("gacha");
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
-  const [notesOpen, setNotesOpen] = useState(false);
 
   const load = useMemo(
     () => async () => {
@@ -90,17 +88,38 @@ export function GameDataView() {
     setActiveSectionId(id);
     setActivePageId(null);
     setKeyword("");
-    setNotesOpen(false);
   };
 
   const handleSelectPage = (id: string) => {
     setActivePageId(id);
     setKeyword("");
-    setNotesOpen(false);
   };
 
   const pageRows = activePage?.tables[0]?.rows.length ?? 0;
   const showFilter = pageRows > 40;
+
+  // 该板块里是否还有韩文（= 奇波/回声等实体名，没有官方中文对照）
+  const hasKoreanNames = useMemo(() => {
+    if (!activeSection) return false;
+    const hangul = /[\uAC00-\uD7A3]/;
+    for (const table of activeSection.tables) {
+      for (const row of table.rows) {
+        for (const cell of row) {
+          if (hangul.test(cell)) return true;
+        }
+      }
+    }
+    for (const page of activeSection.pages) {
+      for (const table of page.tables) {
+        for (const row of table.rows) {
+          for (const cell of row) {
+            if (hangul.test(cell)) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }, [activeSection]);
 
   return (
     <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5 gap-4">
@@ -244,6 +263,20 @@ export function GameDataView() {
                   </button>
                 </div>
 
+                {hasKoreanNames && (
+                  <div
+                    className="rounded-lg border px-3 py-2 text-[11.5px] leading-relaxed"
+                    style={{
+                      borderColor: "var(--warning)",
+                      backgroundColor: "var(--warning-soft)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    表中<strong className="text-[var(--text-primary)]">实体名称（角色 / 灵子 / 奇波 / 回声 / 蛋）仍是韩服原名</strong>
+                    ：国服官网只公示了观测卡池的图片，没有可抓取的中文表，客户端数据也拿不到官方中韩对照。为了不编造译名（音译会和游戏内叫法对不上），名称保留原文；表头、类型、条件、概率说明等文字已全部换成中文。
+                  </div>
+                )}
+
                 {activeSection.tables.length > 0 && (
                   <ProbabilityTableView table={activeSection.tables[0]} />
                 )}
@@ -340,36 +373,6 @@ export function GameDataView() {
                       <ProbabilityTableView table={activePage.tables[0]} keyword={keyword} />
                     </div>
 
-                    {activePage.notes.length > 0 && (
-                      <div className="shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setNotesOpen((prev) => !prev)}
-                          className="h-7 px-2 rounded-md text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <ChevronDown
-                            size={13}
-                            className={notesOpen ? "rotate-180 transition-transform" : "transition-transform"}
-                          />
-                          官方说明（韩文原文，{activePage.notes.length} 条）
-                        </button>
-                        {notesOpen && (
-                          <ul className="mt-1 max-h-[150px] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 space-y-1.5 text-[11.5px] text-[var(--text-secondary)] leading-relaxed select-text">
-                            {activePage.notes.map((note, index) => (
-                              <li key={`${index}-${note.ko.slice(0, 12)}`} className="flex gap-1.5">
-                                <span className="text-[var(--text-muted)] shrink-0">{index + 1}.</span>
-                                <span className="min-w-0">
-                                  {note.zh && (
-                                    <span className="block text-[var(--text-primary)]">{note.zh}</span>
-                                  )}
-                                  <span className="block">{note.ko}</span>
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
                   </div>
                 </>
               ) : (

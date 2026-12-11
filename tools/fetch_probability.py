@@ -178,6 +178,54 @@ TERMS: dict[str, str] = {
     "회색": "灰色",
     "반짝": "闪光",
     "일반형": "普通型",
+    # 表体标签（高频）
+    "미적용": "不适用",
+    "적용": "适用",
+    "천장 적용형": "保底型",
+    "연속 5 회 미획득 후 확정 획득": "连续 5 次未获得后必定获得",
+    "일반 키보": "普通奇波",
+    "알 부화": "蛋孵化",
+    "키보 포획": "奇波捕获",
+    "보라색": "紫色",
+    "금색": "金色",
+    "파란색": "蓝色",
+    "점화": "点火",
+    "경작": "耕种",
+    "벌목": "伐木",
+    "채굴": "采矿",
+    "시터": "看护",
+    "물주기": "浇水",
+    "원소": "元素",
+    "새싹 골짜기": "新芽山谷",
+    "하울링 평원": "呼啸平原",
+    "플로톤": "普隆",
+    "일반": "普通",
+    "희귀": "稀有",
+    "건강한": "健康的",
+    "평범한": "普通的",
+    "희귀한": "稀有的",
+    "별빛 보장": "星光保底",
+    "선택": "选择",
+    "보상": "奖励",
+    "확정": "必定",
+    "미획득": "未获得",
+    "후": "后",
+    "회": "次",
+    "누적": "累计",
+    "이후": "之后",
+    "마다": "每次",
+    "최고": "最高",
+    "레벨": "等级",
+    "해제한": "已解锁的",
+    "월드": "世界",
+    "기본 속도": "基础速度",
+    "보정": "修正",
+    "배": "倍",
+    "점수": "分数",
+    "구역": "区域",
+    "지역": "地区",
+    "조건": "条件",
+    "종": "种",
 }
 
 # 明细页标题整句（抓到后补全；未命中的保留韩文）
@@ -338,8 +386,38 @@ def header_row_count(rows: list[list[str]]) -> int:
     return 1 if rows else 0
 
 
+UNIT_RE = re.compile(r"^(\d+)\s*개$")
+SCORE_RE = re.compile(r"^(\d+)\s*~\s*(\d+)\s*점$")
+MULT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*~\s*(\d+(?:\.\d+)?)\s*배$")
+STAR_CELL_RE = re.compile(r"^(\d+)\s*성$")
+
+
+def translate_cell(cell: str) -> str:
+    """表体逐格翻译：术语翻成中文，奇波/回声/蛋等实体名保持韩文原文。"""
+    c = norm(cell)
+    if not c:
+        return cell
+    hit = translate(c)
+    if hit:
+        return hit
+    m = UNIT_RE.match(c)
+    if m:
+        return f"{m.group(1)} 个"
+    m = SCORE_RE.match(c)
+    if m:
+        return f"{m.group(1)}~{m.group(2)} 分"
+    m = MULT_RE.match(c)
+    if m:
+        return f"{m.group(1)}~{m.group(2)} 倍"
+    m = STAR_CELL_RE.match(c)
+    if m:
+        return f"{m.group(1)}星"
+    return cell
+
+
 def build_table_from_grid(rows: list[list[str]], single_span: list[bool] | None = None) -> dict:
     head_n = header_row_count(rows)
+    translated = [[translate_cell(cell) for cell in row] for row in rows]
     header_zh = [[translate(cell) or "" for cell in row] for row in rows[:head_n]]
     if not any(cell for row in header_zh for cell in row):
         header_zh = None
@@ -350,7 +428,7 @@ def build_table_from_grid(rows: list[list[str]], single_span: list[bool] | None 
         "headerRowCount": head_n,
         "headerZh": header_zh,
         "dividerRows": divider_rows,
-        "rows": rows,
+        "rows": translated,
     }
 
 
@@ -534,6 +612,8 @@ def parse_detail_page(page_id: str, refresh: bool = False) -> dict:
         text = norm(chunk.get_text(" ", strip=True))
         if len(text) >= 6 and all(n["ko"] != text for n in notes):
             notes.append({"ko": text, "zh": translate_note(text)})
+    # 韩文规则原文不再进数据：界面上只保留「官方公告」入口，避免整屏韩文
+    notes = [n for n in notes if n["zh"]]
 
     print(f"    - 明细 {page_id}：{title[:40]} / {len(tables)} 表 / {len(notes)} 条说明")
     return {

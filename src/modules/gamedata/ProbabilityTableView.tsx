@@ -3,7 +3,6 @@ import type { ProbabilityTable } from "@/data/probability";
 import {
   dividerRowSet,
   filterRowEntries,
-  headerZhAt,
   isPercentCell,
   mergeRepeatedCells,
   splitTable,
@@ -42,7 +41,6 @@ export function ProbabilityTableView({ table, keyword = "" }: ProbabilityTableVi
             return (
               <tr key={`h-${rowIndex}`} style={{ backgroundColor: "var(--bg-elevated)" }}>
                 {merged.map((cell) => {
-                  const zh = headerZhAt(table, rowIndex, cell.startCol);
                   // rowspan 展开会让上一行的表头在本行重复，重复的不再写字
                   const repeated = above.some(
                     (prev) => prev.startCol === cell.startCol && prev.text === cell.text,
@@ -51,18 +49,9 @@ export function ProbabilityTableView({ table, keyword = "" }: ProbabilityTableVi
                     <th
                       key={`h-${rowIndex}-${cell.startCol}`}
                       colSpan={cell.span}
-                      className="px-2.5 py-2 text-center align-middle font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)] whitespace-pre-wrap"
+                      className="px-2.5 py-2 text-center align-middle font-semibold text-[var(--text-primary)] border-b border-[var(--border-subtle)] whitespace-pre-wrap"
                     >
-                      {repeated ? null : zh ? (
-                        <>
-                          <span className="block text-[var(--text-primary)]">{zh}</span>
-                          <span className="block text-[10.5px] font-normal text-[var(--text-muted)]">
-                            {cell.text}
-                          </span>
-                        </>
-                      ) : (
-                        <span>{cell.text}</span>
-                      )}
+                      {repeated ? null : cell.text}
                     </th>
                   );
                 })}
