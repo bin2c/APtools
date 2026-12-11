@@ -51,3 +51,22 @@ powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version 0.2.
 - 出现嵌套 `APtools/` 根目录会直接拒绝发布。
 
 内置更新器的安装脚本同时兼容扁平包和旧的 `APtools/` 子目录包。
+
+### CNB 发布
+
+CNB 使用访问令牌（用户名固定 `cnb`）认证 Git 和 OpenAPI。首次需要存一次令牌：
+
+```powershell
+# 只存令牌
+powershell -ExecutionPolicy Bypass -File tools\set_cnb_token.ps1
+
+# 存完立刻推送 main + tag、建 CNB Release、上传 zip、校验 CNB version.json
+powershell -ExecutionPolicy Bypass -File tools\set_cnb_token.ps1 -Publish
+
+# 令牌已存好时，单独重发
+powershell -ExecutionPolicy Bypass -File tools\publish_cnb.ps1
+```
+
+也可以双击 `tools\发布CNB.bat`。脚本会在最后请求
+`https://cnb.cool/ao1sora/APtools/-/raw/main/version.json`，确认返回的 `version` 与本地一致。
+CNB 不可用时应用会自动回退 GitHub，所以 CNB 发布失败不会阻塞 GitHub 侧的更新。

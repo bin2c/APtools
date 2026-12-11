@@ -9,7 +9,15 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\set_cnb_token.ps1
+
+.EXAMPLE
+  # Store the token and immediately push/publish the current version to CNB
+  powershell -ExecutionPolicy Bypass -File tools\set_cnb_token.ps1 -Publish
 #>
+param(
+  [switch]$Publish
+)
+
 $ErrorActionPreference = "Stop"
 
 Write-Host "CNB access token -> https://cnb.cool/profile/token" -ForegroundColor Cyan
@@ -38,3 +46,9 @@ if ($check -match "(?m)^password=.+") {
 }
 
 Remove-Variable token, payload, check -ErrorAction SilentlyContinue
+
+if ($Publish) {
+  Write-Host "Starting CNB publish..." -ForegroundColor Cyan
+  & (Join-Path $PSScriptRoot "publish_cnb.ps1")
+  exit $LASTEXITCODE
+}

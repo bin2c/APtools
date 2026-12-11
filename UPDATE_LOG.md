@@ -2,6 +2,22 @@
 
 ## 更新历史
 
+### [2026-12-11] 补 CNB 一键发布脚本
+
+- **类型**：发布工具
+- **背景**：CNB 仓库仍未初始化；此前只有 `set_cnb_token.ps1`，存完令牌后还需要手工推送、建 Release、上传 zip。用户不在时无法完成 CNB 侧发布。
+- **改动范围**：
+  - 新增 `tools/publish_cnb.ps1`：读取 `version.json` 的版本/说明 → `git push cnb main` + tag → 创建/复用 CNB Release → 上传便携 zip（curl 直连）→ 轮询 CNB `version.json` 校验版本。
+  - 新增 `tools/发布CNB.bat`（双击入口）。
+  - `tools/set_cnb_token.ps1` 增加 `-Publish`：存完令牌直接调用发布脚本。
+  - `README.md`：补 CNB 发布流程。
+- **关键决策**：CNB 只作为镜像与国内清单源；`version.json` 的下载地址仍指向 GitHub Release。CNB 失败不阻塞 GitHub 更新。
+- **测试情况**：
+  - PowerShell 5.1 语法解析 ✅ 两个脚本均 0 错误。
+  - 无 token 路径 ✅ 1.7 秒内明确提示并退出，不再挂起等待凭据。
+  - 实际 CNB 推送/上传未执行（本机没有 CNB 访问令牌）。
+- **后续待办**：运行 `tools\set_cnb_token.ps1 -Publish`（或双击 `发布CNB.bat`）完成首次 CNB 发布，并确认 `https://cnb.cool/ao1sora/APtools/-/raw/main/version.json` 返回 v0.2.2。
+
 ### [2026-12-11] 便携包改为扁平结构，修复解压后目录分离（v0.2.2）
 
 - **类型**：打包修复
