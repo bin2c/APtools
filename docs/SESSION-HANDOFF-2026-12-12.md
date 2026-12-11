@@ -103,10 +103,12 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 #### 坐骑
 
-- 数据：官方概率公示「坐骑奇波速度」明细页，脚本抽成 `mounts.json`：30 档速度修正区间（0.920~1.100 倍，概率合计 100%）+ 52 只奇波基础速度（移动方式 / 奔跑 / 飞行 / 游泳 + 固定获取标注）。
-- 界面：三大类最快卡（陆行 900 炎豹 / 飞行 850 炽煌龙 / 游泳 910 霸王鲨）、30 档分布柱状图（覆盖基准 800 的档位高亮）、搜索 / 移动方式 / 只看固定获取、四种排序。
-- **口径**：顶部标明「速度均为基础值，未计入骑术加成」；只含官方公示的 52 只，森彩灵蝶等不在官方名单（不是漏抓）。
-- 名单切分：官方名单存在名字之间不带逗号（`둥실딩 가두（旅程任务）`），用**图鉴名最长匹配**扫描，保留 序章 / 旅程任务 / 初始场景 / 活动奖励 备注与「星彩的」前缀。
+- 数据：**promilia.wiki 奇波详情**（`https://promilia.wiki/pet` 图鉴 RSC 的「骑乘类型」+ `/content/v2/details/pet/{id}.json` 的 `petEcology.mount`）。脚本 `tools/fetch_mounts.py` → `public/mounts.json`（76KB，**50 个可骑乘形态 / 48 只奇波**，客户端 3217420）。
+- 每只含：图鉴编号 / 属性 / 种族 / 阶段 / 体型 / 定位 / 身高 / 家园工种 / 特性 / 骑乘方式 / 各模式「基准 + 抓到区间 0.92~1.10」/ 固定速度 / 骑乘技能 / 进化链 / 获取方式（来源 / 地图 / 进化前置）。
+- 界面：三大类最快卡（陆行 900 烈豹·霆羽兽 / 飞行 850 碧羽灵龙·燎焰炽龙 / 游泳 910 猎燃狂鲨）、搜索（支持旧名，如「炎豹」→「烈豹」）/ 移动方式（含滑翔）/ 只看固定速度、7 列数据表，点行展开特性与进化链。**30 档柱状图已删除**（用户反馈意义不明）。
+- **口径**：速度取 Lv.1 / 饱腹充足面板基准，抓到后 = 基准 × 0.92~1.10（30 档），不计骑术加成；固定速度 6 个（乌尔 / 帕莫拉 / 洛伊莱 / 盖娅 / 苗鸡 / 菜鸡的剧情或牵绊形态）。
+- **数据源说明**：官方概率公示只有 52 行旧译名，漏了森彩灵蝶等客户端可骑形态；azurpromiliawiki 的 207 只奇波页没有骑乘 / 速度字段（`骑` 出现 0 次），不能用。promilia 的数值与官方公示一致（星鳐游泳 872.7、洛伊莱 850/750.04）。
+
 
 #### 数值底座
 
@@ -158,7 +160,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 |---|---|---|---|
 | `tools/fetch_probability.py` | `public/probability.json` | Python + `websockets` / `bs4` / `lxml` + Edge | `python tools\fetch_probability.py`（`--no-browser` 复用 `tools/.cache/probability` 渲染结果；`--probe` 只看统计） |
 | `tools/fetch_homestead_kibos.py` | `public/homestead-kibos.json` | Python + `openpyxl`；附件缓存 `tools/.cache/nga/homestead.zip` | `python tools\fetch_homestead_kibos.py [--refresh]` |
-| `tools/fetch_mounts.py` | `public/mounts.json` | 读 `public/probability.json` | `python tools\fetch_mounts.py` |
+| `tools/fetch_mounts.py` | `public/mounts.json` | promilia.wiki 图鉴页 + 详情 JSON；缓存 `tools/.cache/promilia/` | `python tools\fetch_mounts.py [--refresh]` |
 | `tools/fetch_mechanics.py` | `public/mechanics-core.json` | 读 `public/mounts.json` | `python tools\fetch_mechanics.py` |
 | `tools/fetch_characters.py` | `public/character-guides.json` | Python 标准库；缓存 `tools/.cache/promilia/heroes/` | `python tools\fetch_characters.py` |
 | `tools/fetch_character_materials.ps1` | `public/character-materials.json` | **pwsh 7** | `pwsh tools\fetch_character_materials.ps1` |
@@ -209,7 +211,7 @@ cargo test --lib --manifest-path src-tauri\Cargo.toml   # 15 passed / 2 ignored�
 1. **发版**：用户说「发版」时把这 21 个提交一起发 0.3.0（`version.json`、`package.json`、`Cargo.toml`、`tauri.conf.json` 四处版本一致）。
 2. 概率公示：附件 xlsx（星链 / 综合 / 详细能力值）目前只给下载入口，没解析；表里「바로가기」仍是纯文字。
 3. 角色页：清理已无引用的 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与对应单测；材料块是否也换 promilia 口径待用户决定。
-4. 坐骑：森彩灵蝶等未列入官方名单的奇波，若用户实测可骑，可手动补一条并标「官方未公示」。
+4. 坐骑：已改为 promilia 客户端全量（50 个可骑乘形态），后续若客户端新增坐骑，重跑 `tools/fetch_mounts.py --refresh` 即可。
 5. 版本活动动态拉取仍未实现（旧方案见 git 历史里的第一版交接文档）。
 6. 奇波多源核对（B 站 / NGA）仍受限于字幕与限流。
 

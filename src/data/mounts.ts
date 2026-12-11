@@ -1,33 +1,78 @@
-/** 坐骑数据（来源：官方概率公示「坐骑奇波速度」，经 tools/fetch_mounts.py 抽取）。 */
+/**
+ * 坐骑数据（来源：promilia.wiki 星原档案室 · 奇波详情，客户端 3217420）。
+ *
+ * 名单口径：奇波图鉴 215 只里「骑乘类型」不是「不可骑乘」的 50 个形态；
+ * 速度取 Lv.1 / 饱腹充足面板值，抓到后再 ×0.92~1.10（30 档）。
+ */
 
-export interface SpeedTier {
-  multLow: number | null;
-  multHigh: number | null;
-  /** 基础速度 800 时的实际速度区间 */
-  speedLow: number | null;
-  speedHigh: number | null;
-  prob: number | null;
+export interface MountModeSpeed {
+  min: number | null;
+  max: number | null;
+  /** 基准速度（未随机） */
+  base: number | null;
+}
+
+export interface MountTrait {
+  name: string;
+  desc: string;
+}
+
+export interface MountSource {
+  kind: string;
+  title: string;
+}
+
+export interface MountEvolutionNode {
+  id: string;
+  name: string;
+  stage: string;
 }
 
 export interface MountEntry {
+  id: string;
   name: string;
-  /** 陆行 / 飞行 / 游泳 */
+  no: number | null;
+  element: string[];
+  race: string;
+  stage: string;
+  size: string;
+  role: string;
+  height: string;
+  homestead: string[];
+  traits: MountTrait[];
+  /** 陆行 / 飞行 / 游泳 / 滑翔 */
   moves: string[];
+  modes: Record<string, MountModeSpeed>;
   run: number | null;
   fly: number | null;
   swim: number | null;
-  /** 固定获取（剧情 / 任务 / 活动赠送，速度不可随机） */
+  glide: number | null;
+  speedMin: number | null;
+  speedMax: number | null;
+  /** 固定速度（剧情 / 牵绊奖励，不随机） */
   fixed: boolean;
-  note: string | null;
+  skill: { name: string; desc: string } | null;
+  acquisition: {
+    catchable: boolean;
+    maps: string[];
+    sources: MountSource[];
+    evolvesFrom: { name: string; level: number | null }[];
+  };
+  evolution: MountEvolutionNode[];
+  /** 进化链上的曾用名，搜索时也能命中 */
+  aliases: string[];
 }
 
 export interface MountsData {
   generatedAt: string;
   source: string;
-  pageTitle: string;
-  pageUrl: string;
+  sourceUrl: string;
+  clientVersion: string;
+  speedNote: string;
+  ratioMin: number;
+  ratioMax: number;
+  bands: number;
   baseSpeed: number;
-  speedTiers: SpeedTier[];
   mounts: MountEntry[];
 }
 
@@ -51,11 +96,12 @@ export const MOVE_COLOR: Record<string, string> = {
   陆行: "var(--success)",
   飞行: "var(--accent)",
   游泳: "var(--warning)",
+  滑翔: "var(--text-secondary)",
 };
 
-/** 该奇波最快的移动速度（用于排序/亮点） */
+/** 该坐骑的最高面板速度（用于排序/亮点） */
 export function topSpeed(mount: MountEntry): number {
-  return Math.max(mount.run ?? 0, mount.fly ?? 0, mount.swim ?? 0);
+  return mount.speedMax ?? Math.max(mount.run ?? 0, mount.fly ?? 0, mount.swim ?? 0);
 }
 
 /** 速度分档配色：900+ 金、800+ 绿、700+ 蓝、其余灰 */
@@ -64,4 +110,21 @@ export function speedTone(speed: number): { bg: string; fg: string } {
   if (speed >= 800) return { bg: "rgba(52, 211, 153, 0.28)", fg: "var(--text-primary)" };
   if (speed >= 700) return { bg: "rgba(110, 168, 254, 0.22)", fg: "var(--text-primary)" };
   return { bg: "transparent", fg: "var(--text-secondary)" };
+}
+
+const ELEMENT_COLOR: Record<string, string> = {
+  火: "#F97362",
+  水: "#4FB6E8",
+  风: "#5FD3A6",
+  地: "#C9A15E",
+  冰: "#7FD8F0",
+  雷: "#B79CFF",
+  木: "#84C96A",
+  光: "#F2D072",
+  暗: "#A98BD6",
+  无: "#9AA4B2",
+};
+
+export function elementColor(element: string): string {
+  return ELEMENT_COLOR[element] ?? "#9AA4B2";
 }

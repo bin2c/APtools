@@ -1,802 +1,4119 @@
 {
- "generatedAt": "2026-12-12 03:32",
- "source": "官方概率公示 · 坐骑奇波速度",
- "pageTitle": "坐骑奇波速度概率",
- "pageUrl": "https://m.nexon.com/probability/7970?client_id=MTU0NTc4Ng&language=ko",
+ "generatedAt": "2026-12-12 05:00",
+ "source": "promilia.wiki 星原档案室 · 奇波详情（客户端 3217420）",
+ "sourceUrl": "https://promilia.wiki/pet",
+ "clientVersion": "3217420",
+ "speedNote": "速度取 Lv.1 / 饱腹充足的面板值；抓到后 = 基准 × 0.92~1.10（30 档），未计骑术加成",
+ "ratioMin": 0.92,
+ "ratioMax": 1.1,
+ "bands": 30,
  "baseSpeed": 800,
- "speedTiers": [
-  {
-   "multLow": 0.92,
-   "multHigh": 0.926,
-   "speedLow": 736.0,
-   "speedHigh": 740.8,
-   "prob": 0.079422
-  },
-  {
-   "multLow": 0.926,
-   "multHigh": 0.932,
-   "speedLow": 740.8,
-   "speedHigh": 745.6,
-   "prob": 0.166786
-  },
-  {
-   "multLow": 0.932,
-   "multHigh": 0.938,
-   "speedLow": 745.6,
-   "speedHigh": 750.4,
-   "prob": 0.341514
-  },
-  {
-   "multLow": 0.938,
-   "multHigh": 0.944,
-   "speedLow": 750.4,
-   "speedHigh": 755.2,
-   "prob": 0.706854
-  },
-  {
-   "multLow": 0.944,
-   "multHigh": 0.95,
-   "speedLow": 755.2,
-   "speedHigh": 760.0,
-   "prob": 1.461361
-  },
-  {
-   "multLow": 0.95,
-   "multHigh": 0.956,
-   "speedLow": 760.0,
-   "speedHigh": 764.8,
-   "prob": 3.018029
-  },
-  {
-   "multLow": 0.956,
-   "multHigh": 0.962,
-   "speedLow": 764.8,
-   "speedHigh": 769.6,
-   "prob": 6.250496
-  },
-  {
-   "multLow": 0.962,
-   "multHigh": 0.968,
-   "speedLow": 769.6,
-   "speedHigh": 774.4,
-   "prob": 7.227385
-  },
-  {
-   "multLow": 0.968,
-   "multHigh": 0.974,
-   "speedLow": 774.4,
-   "speedHigh": 779.2,
-   "prob": 7.664205
-  },
-  {
-   "multLow": 0.974,
-   "multHigh": 0.98,
-   "speedLow": 779.2,
-   "speedHigh": 784.0,
-   "prob": 7.90247
-  },
-  {
-   "multLow": 0.98,
-   "multHigh": 0.986,
-   "speedLow": 784.0,
-   "speedHigh": 788.8,
-   "prob": 7.942181
-  },
-  {
-   "multLow": 0.986,
-   "multHigh": 0.992,
-   "speedLow": 788.8,
-   "speedHigh": 793.6,
-   "prob": 7.068541
-  },
-  {
-   "multLow": 0.992,
-   "multHigh": 0.998,
-   "speedLow": 793.6,
-   "speedHigh": 798.4,
-   "prob": 6.290207
-  },
-  {
-   "multLow": 0.998,
-   "multHigh": 1.004,
-   "speedLow": 798.4,
-   "speedHigh": 803.2,
-   "prob": 5.599238
-  },
-  {
-   "multLow": 1.004,
-   "multHigh": 1.01,
-   "speedLow": 803.2,
-   "speedHigh": 808.0,
-   "prob": 4.979747
-  },
-  {
-   "multLow": 1.01,
-   "multHigh": 1.016,
-   "speedLow": 808.0,
-   "speedHigh": 812.8,
-   "prob": 4.431737
-  },
-  {
-   "multLow": 1.016,
-   "multHigh": 1.022,
-   "speedLow": 812.8,
-   "speedHigh": 817.6,
-   "prob": 3.947264
-  },
-  {
-   "multLow": 1.022,
-   "multHigh": 1.028,
-   "speedLow": 817.6,
-   "speedHigh": 822.4,
-   "prob": 3.510444
-  },
-  {
-   "multLow": 1.028,
-   "multHigh": 1.034,
-   "speedLow": 822.4,
-   "speedHigh": 827.2,
-   "prob": 3.129219
-  },
-  {
-   "multLow": 1.034,
-   "multHigh": 1.04,
-   "speedLow": 827.2,
-   "speedHigh": 832.0,
-   "prob": 2.779763
-  },
-  {
-   "multLow": 1.04,
-   "multHigh": 1.046,
-   "speedLow": 832.0,
-   "speedHigh": 836.8,
-   "prob": 2.47796
-  },
-  {
-   "multLow": 1.046,
-   "multHigh": 1.052,
-   "speedLow": 836.8,
-   "speedHigh": 841.6,
-   "prob": 2.207926
-  },
-  {
-   "multLow": 1.052,
-   "multHigh": 1.058,
-   "speedLow": 841.6,
-   "speedHigh": 846.4,
-   "prob": 1.961719
-  },
-  {
-   "multLow": 1.058,
-   "multHigh": 1.064,
-   "speedLow": 846.4,
-   "speedHigh": 851.2,
-   "prob": 1.74728
-  },
-  {
-   "multLow": 1.064,
-   "multHigh": 1.07,
-   "speedLow": 851.2,
-   "speedHigh": 856.0,
-   "prob": 1.556667
-  },
-  {
-   "multLow": 1.07,
-   "multHigh": 1.076,
-   "speedLow": 856.0,
-   "speedHigh": 860.8,
-   "prob": 1.381939
-  },
-  {
-   "multLow": 1.076,
-   "multHigh": 1.082,
-   "speedLow": 860.8,
-   "speedHigh": 865.6,
-   "prob": 1.231038
-  },
-  {
-   "multLow": 1.082,
-   "multHigh": 1.088,
-   "speedLow": 865.6,
-   "speedHigh": 870.4,
-   "prob": 1.096021
-  },
-  {
-   "multLow": 1.088,
-   "multHigh": 1.094,
-   "speedLow": 870.4,
-   "speedHigh": 875.2,
-   "prob": 0.976888
-  },
-  {
-   "multLow": 1.094,
-   "multHigh": 1.1,
-   "speedLow": 875.2,
-   "speedHigh": 880.0,
-   "prob": 0.865698
-  }
- ],
  "mounts": [
   {
-   "name": "霜刃狼",
+   "id": "500295",
+   "name": "猎燃狂鲨",
+   "no": 156,
+   "element": [
+    "水",
+    "火"
+   ],
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "200cm",
+   "homestead": [
+    "浇水",
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "蓄力燃烧",
+     "desc": "战斗开始后20秒，自身进入「低热」状态，暴击率提高5%。战斗开始后40秒，自身进入「高热」状态，暴击率进一步提高至10%。"
+    }
+   ],
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    },
+    "游泳": {
+     "min": 837,
+     "max": 1000,
+     "base": 910.0
+    }
+   },
+   "run": 650.0,
+   "fly": null,
+   "swim": 910.0,
+   "glide": null,
+   "speedMin": 598,
+   "speedMax": 1000,
    "fixed": false,
-   "note": null,
+   "skill": {
+    "name": "炽热横行",
+    "desc": "全身红热，期间对被命中的敌方造成1221.6%攻击力的火属性伤害，并使自身的水中移动速度提高20%，持续20秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "烈猛鲨进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "猎燃狂鲨 · 弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "烈猛鲨",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500293",
+     "name": "爆爆鲨",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500294",
+     "name": "烈猛鲨",
+     "stage": "成长期"
+    },
+    {
+     "id": "500295",
+     "name": "猎燃狂鲨",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "爆爆鲨",
+    "烈猛鲨"
+   ]
+  },
+  {
+   "id": "500216",
+   "name": "烈豹",
+   "no": 126,
+   "element": [
+    "火"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "155cm",
+   "homestead": [
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "引火体质",
+     "desc": "自身造成伤害时，有10%概率额外赋予敌方「燃烧」效果，每秒造成4%攻击力的火属性伤害，持续16秒。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 800.0,
+   "modes": {
+    "陆行": {
+     "min": 828,
+     "max": 990,
+     "base": 900.0
+    }
+   },
+   "run": 900.0,
    "fly": null,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 828,
+   "speedMax": 990,
+   "fixed": false,
+   "skill": {
+    "name": "爆发奔袭",
+    "desc": "迅猛冲刺，使自身移动速度提高15%，持续5秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "炎豹进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "炎豹",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500214",
+     "name": "燃喵",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500215",
+     "name": "炎豹",
+     "stage": "成长期"
+    },
+    {
+     "id": "500216",
+     "name": "烈豹",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "燃喵",
+    "炎豹"
+   ]
   },
   {
-   "name": "乌尔",
-   "fixed": true,
-   "note": "固定",
+   "id": "500168",
+   "name": "霆羽兽",
+   "no": 167,
+   "element": [
+    "雷"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "170cm",
+   "homestead": [
+    "元素",
+    "采矿"
+   ],
+   "traits": [
+    {
+     "name": "元素亲和",
+     "desc": "自身受到的全属性伤害降低7%，造成的全属性伤害提高7%。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 800.0,
+   "modes": {
+    "陆行": {
+     "min": 828,
+     "max": 990,
+     "base": 900.0
+    }
+   },
+   "run": 900.0,
    "fly": null,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 828,
+   "speedMax": 990,
+   "fixed": false,
+   "skill": {
+    "name": "雷光穿行",
+    "desc": "向前穿梭，至多对敌方造成651.6%攻击力的雷属性伤害，并赋予敌方「受雷属性伤害提高·大」效果，使敌方受到的雷属性伤害提高9%，持续16秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "幼雷爪翼进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "幼雷爪翼",
+      "level": 40
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500167",
+     "name": "幼雷爪翼",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500168",
+     "name": "霆羽兽",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "幼雷爪翼"
+   ]
   },
   {
-   "name": "萝冠灵狐",
+   "id": "500068",
+   "name": "星鳐",
+   "no": 114,
+   "element": [
+    "水"
+   ],
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "150cm",
+   "homestead": [
+    "浇水"
+   ],
+   "traits": [
+    {
+     "name": "蓄水喉",
+     "desc": "自身造成的水属性伤害提高14%。"
+    }
+   ],
+   "moves": [
+    "飞行",
+    "游泳"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 552,
+     "max": 660,
+     "base": 600.0
+    },
+    "游泳": {
+     "min": 802,
+     "max": 959,
+     "base": 872.7
+    }
+   },
+   "run": null,
+   "fly": 600.0,
+   "swim": 872.7,
+   "glide": null,
+   "speedMin": 552,
+   "speedMax": 959,
    "fixed": false,
-   "note": null,
+   "skill": {
+    "name": "连潮激流",
+    "desc": "向前连续发射水柱，每道水柱造成122.2%攻击力的水属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "飞鳐进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "星鳐 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "飞鳐",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500066",
+     "name": "兔耳鳐",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500067",
+     "name": "飞鳐",
+     "stage": "成长期"
+    },
+    {
+     "id": "500068",
+     "name": "星鳐",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "兔耳鳐",
+    "飞鳐"
+   ]
+  },
+  {
+   "id": "500246",
+   "name": "烈焰角牛",
+   "no": 6,
+   "element": [
+    "火"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "190cm",
+   "homestead": [
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "元素之角",
+     "desc": "自身造成的全属性伤害提高14%。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 800.0,
+   "modes": {
+    "陆行": {
+     "min": 782,
+     "max": 935,
+     "base": 850.0
+    }
+   },
+   "run": 850.0,
    "fly": null,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 782,
+   "speedMax": 935,
+   "fixed": false,
+   "skill": {
+    "name": "赤焰轰击",
+    "desc": "向前轰出重拳，至多对敌方造成407.4%攻击力的火属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "焰牛牛进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "焰牛牛",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500244",
+     "name": "焰哞哞",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500245",
+     "name": "焰牛牛",
+     "stage": "成长期"
+    },
+    {
+     "id": "500246",
+     "name": "烈焰角牛",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "焰哞哞",
+    "焰牛牛"
+   ]
   },
   {
-   "name": "环影猴",
-   "fixed": false,
-   "note": null,
+   "id": "500256",
+   "name": "利牙虎",
+   "no": 144,
+   "element": [
+    "冰"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "200cm",
+   "homestead": [
+    "元素"
+   ],
+   "traits": [
+    {
+     "name": "獠牙",
+     "desc": "自身对架势被破坏的敌方造成伤害时，造成的暴击伤害提高32%。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 800.0,
+   "modes": {
+    "陆行": {
+     "min": 782,
+     "max": 935,
+     "base": 850.0
+    }
+   },
+   "run": 850.0,
    "fly": null,
-   "swim": null
-  },
-  {
-   "name": "大羽鸮",
+   "swim": null,
+   "glide": null,
+   "speedMin": 782,
+   "speedMax": 935,
    "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
+   "skill": {
+    "name": "冰爆跃袭",
+    "desc": "向前跳跃，落地引发冰爆冻结地面，至多对敌方造成732.8%攻击力的冰属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "尖牙虎进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "利牙虎 · 弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "尖牙虎",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500254",
+     "name": "稚牙虎",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500255",
+     "name": "尖牙虎",
+     "stage": "成长期"
+    },
+    {
+     "id": "500256",
+     "name": "利牙虎",
+     "stage": "成熟期"
+    }
    ],
-   "run": 800.0,
-   "fly": null,
-   "swim": null
+   "aliases": [
+    "稚牙虎",
+    "尖牙虎"
+   ]
   },
   {
-   "name": "炽煌龙",
-   "fixed": false,
-   "note": null,
+   "id": "500026",
+   "name": "碧羽灵龙",
+   "no": 192,
+   "element": [
+    "水",
+    "木"
+   ],
+   "race": "特殊类",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "击破",
+   "height": "200cm",
+   "homestead": [
+    "浇水",
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "心眼",
+     "desc": "自身造成的暴击伤害提高22%。"
+    },
+    {
+     "name": "龙族血脉",
+     "desc": "自身攻击力、防御力、生命值提高4.7%。"
+    }
+   ],
    "moves": [
     "陆行",
     "飞行"
    ],
+   "modes": {
+    "陆行": {
+     "min": 782,
+     "max": 935,
+     "base": 850.0
+    },
+    "飞行": {
+     "min": 782,
+     "max": 935,
+     "base": 850.0
+    }
+   },
    "run": 850.0,
    "fly": 850.0,
-   "swim": null
-  },
-  {
-   "name": "叶冠驼",
+   "swim": null,
+   "glide": null,
+   "speedMin": 782,
+   "speedMax": 935,
    "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
+   "skill": {
+    "name": "激流连珠",
+    "desc": "向目标发射15枚水弹，每枚水弹造成43.4%攻击力的水属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "碧空幼龙进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "碧空幼龙",
+      "level": 70
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500110",
+     "name": "宝蓝雏龙",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500111",
+     "name": "碧空幼龙",
+     "stage": "成长期"
+    },
+    {
+     "id": "500026",
+     "name": "碧羽灵龙",
+     "stage": "成熟期"
+    }
    ],
-   "run": 500.0,
-   "fly": null,
-   "swim": null
+   "aliases": [
+    "宝蓝雏龙",
+    "碧空幼龙"
+   ]
   },
   {
-   "name": "火烈鹰",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
+   "id": "500766",
+   "name": "燎焰炽龙",
+   "no": 195,
+   "element": [
+    "火"
    ],
-   "run": null,
-   "fly": 650.0,
-   "swim": null
-  },
-  {
-   "name": "风暴鹰",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "330cm",
+   "homestead": [
+    "锻造",
+    "采矿"
    ],
-   "run": null,
-   "fly": 650.0,
-   "swim": null
-  },
-  {
-   "name": "帕莫拉",
-   "fixed": true,
-   "note": "固定",
-   "moves": [
-    "飞行"
+   "traits": [
+    {
+     "name": "龙族血脉",
+     "desc": "自身攻击力、防御力、生命值提高4.7%。"
+    },
+    {
+     "name": "龙炎",
+     "desc": "进入战斗后，自身奇波特技造成的伤害提高54%，每次施放奇波特技后，特技造成的伤害降低18%，至多触发3次。"
+    }
    ],
-   "run": null,
-   "fly": 650.0,
-   "swim": null
-  },
-  {
-   "name": "星鳐",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行",
-    "游泳"
-   ],
-   "run": null,
-   "fly": 600.0,
-   "swim": 872.7
-  },
-  {
-   "name": "炎灼角羊",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 700.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "火烈鹰",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 700.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "哈罗",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 700.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "岩甲蜥",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 700.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "火岩卫",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 700.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "弗雷蜥",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 750.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "雷冠牦",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 750.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "希尔巴迪",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 750.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "野猪王",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 750.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "烈焰角牛",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 850.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "利牙虎",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 850.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "莱朵斯",
-   "fixed": true,
-   "note": "固定",
-   "moves": [
-    "陆行"
-   ],
-   "run": 850.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "河狸大师",
-   "fixed": false,
-   "note": null,
    "moves": [
     "陆行",
-    "游泳"
-   ],
-   "run": 700.0,
-   "fly": null,
-   "swim": 840.0
-  },
-  {
-   "name": "炎豹",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 900.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "霆羽兽",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 900.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "恶喙龙",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 550.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "加杜",
-   "fixed": false,
-   "note": "普通获取",
-   "moves": [
-    "陆行"
-   ],
-   "run": 550.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "蒙蒙丁",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 550.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "浮浮丁",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 550.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "星彩的加杜",
-   "fixed": true,
-   "note": "初始场景",
-   "moves": [
-    "陆行"
-   ],
-   "run": 550.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "水岩卫",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行",
-    "游泳"
-   ],
-   "run": 650.0,
-   "fly": null,
-   "swim": 650.0
-  },
-  {
-   "name": "苗鸡",
-   "fixed": true,
-   "note": "序章",
-   "moves": [
     "飞行"
    ],
-   "run": null,
-   "fly": 350.0,
-   "swim": null
-  },
-  {
-   "name": "菜鸡",
-   "fixed": true,
-   "note": "序章",
-   "moves": [
-    "飞行"
-   ],
-   "run": null,
-   "fly": 400.0,
-   "swim": null
-  },
-  {
-   "name": "幻蝶",
+   "modes": {
+    "陆行": {
+     "min": 782,
+     "max": 935,
+     "base": 850.0
+    },
+    "飞行": {
+     "min": 782,
+     "max": 935,
+     "base": 850.0
+    }
+   },
+   "run": 850.0,
+   "fly": 850.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 782,
+   "speedMax": 935,
    "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
+   "skill": {
+    "name": "炽炎风暴",
+    "desc": "向前方喷射烈焰，对敌方造成至多1224%攻击力的火属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "炽煌龙进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "炽煌龙",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500764",
+     "name": "炽龙仔",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500765",
+     "name": "炽煌龙",
+     "stage": "成长期"
+    },
+    {
+     "id": "500766",
+     "name": "燎焰炽龙",
+     "stage": "成熟期"
+    }
    ],
-   "run": null,
-   "fly": 750.0,
-   "swim": null
+   "aliases": [
+    "炽龙仔",
+    "炽煌龙"
+   ]
   },
   {
-   "name": "夜幕",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
+   "id": "500260",
+   "name": "萝冠灵狐",
+   "no": 3,
+   "element": [
+    "木"
    ],
-   "run": null,
-   "fly": 750.0,
-   "swim": null
-  },
-  {
-   "name": "库库尔克",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "200cm",
+   "homestead": [
+    "耕作"
    ],
-   "run": null,
-   "fly": 700.0,
-   "swim": null
-  },
-  {
-   "name": "夜猫鸮",
-   "fixed": false,
-   "note": null,
+   "traits": [
+    {
+     "name": "华贵皮毛",
+     "desc": "不受控制效果影响。施放奇波特技后友方全体造成的暴击伤害与超限会心率提高6.5%，持续15秒。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 600.0,
+   "modes": {
+    "陆行": {
+     "min": 736,
+     "max": 880,
+     "base": 800.0
+    }
+   },
+   "run": 800.0,
    "fly": null,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 736,
+   "speedMax": 880,
+   "fixed": false,
+   "skill": {
+    "name": "翠尾回旋",
+    "desc": "原地扫尾，对敌方造成325.8%攻击力的木属性伤害，对树木造成3600点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "蓬尾狐进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "蓬尾狐",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500258",
+     "name": "小芽狐",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500259",
+     "name": "蓬尾狐",
+     "stage": "成长期"
+    },
+    {
+     "id": "500260",
+     "name": "萝冠灵狐",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "小芽狐",
+    "蓬尾狐"
+   ]
   },
   {
-   "name": "浮云",
-   "fixed": false,
-   "note": "普通获取",
+   "id": "500131",
+   "name": "环影猴",
+   "no": 68,
+   "element": [
+    "雷"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "140cm",
+   "homestead": [
+    "手工"
+   ],
+   "traits": [
+    {
+     "name": "钢尾",
+     "desc": "自身造成暴击伤害时，赋予敌方「裂伤」效果，每秒造成2%攻击力的无属性伤害，持续30秒，至多可叠加3层。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 600.0,
+   "modes": {
+    "陆行": {
+     "min": 736,
+     "max": 880,
+     "base": 800.0
+    }
+   },
+   "run": 800.0,
    "fly": null,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 736,
+   "speedMax": 880,
+   "fixed": false,
+   "skill": {
+    "name": "雷爪扑袭",
+    "desc": "向前扑抓，对敌方至多造成732.9%攻击力的雷属性伤害，对树木造成2400点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "环尾猴进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "环影猴 · 弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "环尾猴",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500129",
+     "name": "呼姆猴",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500130",
+     "name": "环尾猴",
+     "stage": "成长期"
+    },
+    {
+     "id": "500131",
+     "name": "环影猴",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "呼姆猴",
+    "环尾猴"
+   ]
   },
   {
-   "name": "盖娅",
-   "fixed": true,
-   "note": "固定",
+   "id": "500022",
+   "name": "霜刃狼",
+   "no": 83,
+   "element": [
+    "冰"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "165cm",
+   "homestead": [
+    "伐木"
+   ],
+   "traits": [
+    {
+     "name": "先制之牙",
+     "desc": "进入战斗后，防御穿透提高40%，持续16秒"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 600.0,
+   "modes": {
+    "陆行": {
+     "min": 736,
+     "max": 880,
+     "base": 800.0
+    }
+   },
+   "run": 800.0,
    "fly": null,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 736,
+   "speedMax": 880,
+   "fixed": false,
+   "skill": {
+    "name": "寒霜咆哮",
+    "desc": "仰头吼叫，至多对周围敌方造成366.8%攻击力的冰属性伤害，并使被命中的敌方移动速度降低15%，持续10秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "冰速狼进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "冰速狼",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500020",
+     "name": "小雪狼",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500021",
+     "name": "冰速狼",
+     "stage": "成长期"
+    },
+    {
+     "id": "500022",
+     "name": "霜刃狼",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "小雪狼",
+    "冰速狼"
+   ]
   },
   {
-   "name": "星彩的浮云",
-   "fixed": true,
-   "note": "活动奖励",
+   "id": "500468",
+   "name": "重岩蹄",
+   "no": 85,
+   "element": [
+    "地"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "小",
+   "role": "击破",
+   "height": "170cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "铁蹄",
+     "desc": "自身造成暴击伤害时，架势破坏效率提高30%，持续5秒。"
+    }
+   ],
    "moves": [
     "陆行"
    ],
-   "run": 600.0,
+   "modes": {
+    "陆行": {
+     "min": 736,
+     "max": 880,
+     "base": 800.0
+    }
+   },
+   "run": 800.0,
    "fly": null,
-   "swim": null
-  },
-  {
-   "name": "拉加野猪",
+   "swim": null,
+   "glide": null,
+   "speedMin": 736,
+   "speedMax": 880,
    "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
+   "skill": {
+    "name": "活力奔跑",
+    "desc": "激发潜能，使自身移动速度提高10%，并使饱食度消耗降低20%，持续10秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "小岩蹄进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "小岩蹄",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500467",
+     "name": "小岩蹄",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500468",
+     "name": "重岩蹄",
+     "stage": "成熟期"
+    }
    ],
-   "run": 650.0,
-   "fly": null,
-   "swim": null
+   "aliases": [
+    "小岩蹄"
+   ]
   },
   {
-   "name": "熔岩犰",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行"
-   ],
-   "run": 650.0,
-   "fly": null,
-   "swim": null
-  },
-  {
-   "name": "苗鸡",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
-   ],
-   "run": null,
-   "fly": 450.0,
-   "swim": null
-  },
-  {
-   "name": "菜鸡",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
-   ],
-   "run": null,
-   "fly": 450.0,
-   "swim": null
-  },
-  {
-   "name": "音霸蛙",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "陆行",
-    "游泳"
-   ],
-   "run": 600.0,
-   "fly": null,
-   "swim": 780.0
-  },
-  {
-   "name": "飞信雀",
-   "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
-   ],
-   "run": null,
-   "fly": 550.0,
-   "swim": null
-  },
-  {
+   "id": "500056",
    "name": "风翼狮鹫",
-   "fixed": false,
-   "note": null,
+   "no": 186,
+   "element": [
+    "风",
+    "光"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "220cm",
+   "homestead": [
+    "照料"
+   ],
+   "traits": [
+    {
+     "name": "风压",
+     "desc": "自身施放奇波特技后，使自身与搭档造成的风属性伤害提高9%，持续8秒。"
+    },
+    {
+     "name": "天空领主",
+     "desc": "施放奇波特技时，自身防御穿透提高18%，持续16秒。"
+    }
+   ],
    "moves": [
     "陆行",
     "飞行"
    ],
+   "modes": {
+    "陆行": {
+     "min": 736,
+     "max": 880,
+     "base": 800.0
+    },
+    "飞行": {
+     "min": 736,
+     "max": 880,
+     "base": 800.0
+    }
+   },
    "run": 800.0,
    "fly": 800.0,
-   "swim": null
-  },
-  {
-   "name": "笑面蝠",
+   "swim": null,
+   "glide": null,
+   "speedMin": 736,
+   "speedMax": 880,
    "fixed": false,
-   "note": null,
-   "moves": [
-    "飞行"
+   "skill": {
+    "name": "千羽风袭",
+    "desc": "向前发射大量羽毛，每支造成81.5%攻击力的风属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "小狮鹫进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "小狮鹫",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500054",
+     "name": "鹰嘴兽",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500055",
+     "name": "小狮鹫",
+     "stage": "成长期"
+    },
+    {
+     "id": "500056",
+     "name": "风翼狮鹫",
+     "stage": "成熟期"
+    }
    ],
-   "run": null,
-   "fly": 600.0,
-   "swim": null
+   "aliases": [
+    "鹰嘴兽",
+    "小狮鹫"
+   ]
   },
   {
-   "name": "霸王鲨",
-   "fixed": false,
-   "note": null,
+   "id": "500370",
+   "name": "音霸蛙",
+   "no": 73,
+   "element": [
+    "风",
+    "雷"
+   ],
+   "race": "异生类·蜕形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "165cm",
+   "homestead": [
+    "手工"
+   ],
+   "traits": [
+    {
+     "name": "演奏家",
+     "desc": "自身施放奇波特技后，场上友方全体攻击力提高2%，持续24秒，最多叠加2层。"
+    }
+   ],
    "moves": [
     "陆行",
     "游泳"
    ],
-   "run": 650.0,
+   "modes": {
+    "陆行": {
+     "min": 552,
+     "max": 660,
+     "base": 600.0
+    },
+    "游泳": {
+     "min": 717,
+     "max": 858,
+     "base": 780.0
+    }
+   },
+   "run": 600.0,
    "fly": null,
-   "swim": 910.0
+   "swim": 780.0,
+   "glide": null,
+   "speedMin": 552,
+   "speedMax": 858,
+   "fixed": false,
+   "skill": {
+    "name": "安然同行",
+    "desc": "被动：骑乘时，不会被野外的敌方主动攻击。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "乐乐蛙进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "音霸蛙 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "乐乐蛙",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500368",
+     "name": "小音浮",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500369",
+     "name": "乐乐蛙",
+     "stage": "成长期"
+    },
+    {
+     "id": "500370",
+     "name": "音霸蛙",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "小音浮",
+    "乐乐蛙"
+   ]
   },
   {
+   "id": "500309",
    "name": "洛伊莱",
-   "fixed": true,
-   "note": "固定",
+   "no": null,
+   "element": [
+    "光"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "200cm",
+   "homestead": [
+    "元素"
+   ],
+   "traits": [
+    {
+     "name": "神圣惩戒",
+     "desc": "被自身奇波特技命中的敌方，受到的光属性伤害提高1.4%，至多可叠加10层，持续24秒。"
+    }
+   ],
    "moves": [
     "陆行",
     "飞行"
    ],
+   "modes": {
+    "陆行": {
+     "min": 850,
+     "max": 850,
+     "base": 850.0
+    },
+    "飞行": {
+     "min": 750,
+     "max": 750,
+     "base": 750.04
+    }
+   },
    "run": 850.0,
    "fly": 750.04,
-   "swim": null
+   "swim": null,
+   "glide": null,
+   "speedMin": 750,
+   "speedMax": 850,
+   "fixed": true,
+   "skill": {
+    "name": "圣光护行",
+    "desc": "光辉加护降临，使自身移动速度提高15%，持续9秒。"
+   },
+   "acquisition": {
+    "catchable": false,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "角色牵绊奖励",
+      "title": "夏儿的专属奇波"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500309",
+     "name": "洛伊莱",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
   },
   {
-   "name": "阿玛尔蒂亚",
-   "fixed": false,
-   "note": null,
+   "id": "500209",
+   "name": "森境鹿",
+   "no": 61,
+   "element": [
+    "木"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "270cm",
+   "homestead": [
+    "伐木"
+   ],
+   "traits": [
+    {
+     "name": "森林祝福",
+     "desc": "获得木印记时，木属性友方的超限会心率提高7%，持续20秒。"
+    }
+   ],
    "moves": [
-    "飞行",
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
+   "run": 750.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 690,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "森震踏击",
+    "desc": "踩踏地面，对附近敌人至多造成183.2%攻击力的木属性伤害，对树木造成1200点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "松野鹿进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "森境鹿 · 弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "松野鹿",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500207",
+     "name": "棕木鹿",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500208",
+     "name": "松野鹿",
+     "stage": "成长期"
+    },
+    {
+     "id": "500209",
+     "name": "森境鹿",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "棕木鹿",
+    "松野鹿"
+   ]
+  },
+  {
+   "id": "500096",
+   "name": "雾球蛙",
+   "no": 70,
+   "element": [
+    "暗"
+   ],
+   "race": "异生类·蜕形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "80cm",
+   "homestead": [
+    "元素"
+   ],
+   "traits": [
+    {
+     "name": "强酸体液",
+     "desc": "自身造成伤害时，有30%概率赋予敌方「诅咒」效果，每2秒造成4%自身攻击力的无属性伤害，持续10秒，10秒后额外造成1次12%自身攻击力的伤害，该效果最多同时存在1个。"
+    }
+   ],
+   "moves": [
+    "陆行",
     "游泳"
    ],
+   "modes": {
+    "陆行": {
+     "min": 460,
+     "max": 550,
+     "base": 500.0
+    },
+    "游泳": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
+   "run": 500.0,
+   "fly": null,
+   "swim": 750.0,
+   "glide": null,
+   "speedMin": 460,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "蓄力高跃",
+    "desc": "蓄力后向上进行1次大幅度跳跃。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "雾粘蛙进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "雾粘蛙",
+      "level": 40
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500095",
+     "name": "雾粘蛙",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500096",
+     "name": "雾球蛙",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "雾粘蛙"
+   ]
+  },
+  {
+   "id": "500231",
+   "name": "铁鬃霸主",
+   "no": 147,
+   "element": [
+    "雷",
+    "地"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "超限体",
+   "size": "大",
+   "role": "辅助",
+   "height": "230cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "元素之角",
+     "desc": "自身造成的全属性伤害提高14%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
+   "run": 750.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 690,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "岩脉拱裂",
+    "desc": "向前拱出震波，至多对敌方造成509.1%攻击力的地属性伤害，对矿物造成3600点伤害，破坏闪锡矿时有额外产物。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "拉加野猪进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "铁鬃霸主 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "拉加野猪",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500057",
+     "name": "猪古力",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500025",
+     "name": "拉加野猪",
+     "stage": "成熟期"
+    },
+    {
+     "id": "500231",
+     "name": "铁鬃霸主",
+     "stage": "超限体"
+    }
+   ],
+   "aliases": [
+    "猪古力",
+    "拉加野猪"
+   ]
+  },
+  {
+   "id": "500042",
+   "name": "角斗蜥",
+   "no": 162,
+   "element": [
+    "地"
+   ],
+   "race": "异生类·鳞形族",
+   "stage": "超限体",
+   "size": "大",
+   "role": "输出",
+   "height": "230cm",
+   "homestead": [
+    "采矿",
+    "伐木"
+   ],
+   "traits": [
+    {
+     "name": "角斗者",
+     "desc": "对首领造成伤害时，自身攻击力提高10%。"
+    },
+    {
+     "name": "资深猎手",
+     "desc": "自身攻击架势被破坏的敌方时，攻击力提高15%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
+   "run": 750.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 690,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "岩突石裂",
+    "desc": "向前放出冲击波，至多对敌方造成1527%攻击力的地属性伤害，对矿物造成3600点伤害，破坏风铜矿时有额外产物。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "三角蜥进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "角斗蜥 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "三角蜥",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500040",
+     "name": "铁球蜥",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500041",
+     "name": "三角蜥",
+     "stage": "成长期"
+    },
+    {
+     "id": "500042",
+     "name": "角斗蜥",
+     "stage": "超限体"
+    }
+   ],
+   "aliases": [
+    "铁球蜥",
+    "三角蜥"
+   ]
+  },
+  {
+   "id": "500082",
+   "name": "雷冠牦",
+   "no": 164,
+   "element": [
+    "雷",
+    "地"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "超限体",
+   "size": "大",
+   "role": "输出",
+   "height": "240cm",
+   "homestead": [
+    "采矿",
+    "伐木"
+   ],
+   "traits": [
+    {
+     "name": "元素之角",
+     "desc": "自身造成的全属性伤害提高14%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
+   "run": 750.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 690,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "雷霆重踏",
+    "desc": "猛烈践踏地面，对附近敌方至多造成814.5%攻击力的雷属性伤害，对矿物造成3600点伤害，破坏闪锡矿时有额外产物。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "雷咚咚进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "雷冠牦 · 弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "雷咚咚",
+      "level": 70
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500576",
+     "name": "雷咚咚",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500082",
+     "name": "雷冠牦",
+     "stage": "超限体"
+    }
+   ],
+   "aliases": [
+    "雷咚咚"
+   ]
+  },
+  {
+   "id": "500185",
+   "name": "森彩灵蝶",
+   "no": 171,
+   "element": [
+    "风",
+    "光"
+   ],
+   "race": "幻生类·精怪族",
+   "stage": "超限体",
+   "size": "大",
+   "role": "输出",
+   "height": "260cm",
+   "homestead": [
+    "锻造"
+   ],
+   "traits": [
+    {
+     "name": "机灵可爱",
+     "desc": "自身入场时，攻击力与架势破坏效率提高14%，持续16秒。"
+    },
+    {
+     "name": "活性磷粉",
+     "desc": "施放奇波特技后，自身与搭档的攻击力提高1.7%，至多可叠加6层，持续30秒。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
    "run": null,
-   "fly": 800.0,
-   "swim": 800.0
+   "fly": 750.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 690,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "疾行本能",
+    "desc": "被动：骑乘时，每10秒使自身移动速度提高5%，至多可叠加3层，解除骑乘时清除该效果。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "幻蝶进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "森彩灵蝶 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "幻蝶",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500043",
+     "name": "小浮蝶",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500044",
+     "name": "浮蝶",
+     "stage": "成长期"
+    },
+    {
+     "id": "500045",
+     "name": "幻蝶",
+     "stage": "成熟期"
+    },
+    {
+     "id": "500185",
+     "name": "森彩灵蝶",
+     "stage": "超限体"
+    }
+   ],
+   "aliases": [
+    "小浮蝶",
+    "浮蝶",
+    "幻蝶"
+   ]
+  },
+  {
+   "id": "500360",
+   "name": "怯影之翼",
+   "no": 175,
+   "element": [
+    "暗",
+    "风"
+   ],
+   "race": "幻生类·精怪族",
+   "stage": "超限体",
+   "size": "大",
+   "role": "输出",
+   "height": "230cm",
+   "homestead": [
+    "手工",
+    "锻造"
+   ],
+   "traits": [
+    {
+     "name": "影舞",
+     "desc": "自身攻击已被赋予「裂伤」效果的敌方时，造成的暴击伤害提高22%。"
+    },
+    {
+     "name": "野性撕咬",
+     "desc": "自身获得7%吸血。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 690,
+     "max": 825,
+     "base": 750.0
+    }
+   },
+   "run": null,
+   "fly": 750.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 690,
+   "speedMax": 825,
+   "fixed": false,
+   "skill": {
+    "name": "夜蝠狂潮",
+    "desc": "狂气觉醒，唤出夜蝠群攻击周围敌方，造成至多1525.2%攻击力的暗属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "影蝠进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "怯影之翼 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "影蝠",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500573",
+     "name": "小夜蝠",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500574",
+     "name": "夜蝠",
+     "stage": "成长期"
+    },
+    {
+     "id": "500575",
+     "name": "影蝠",
+     "stage": "成熟期"
+    },
+    {
+     "id": "500360",
+     "name": "怯影之翼",
+     "stage": "超限体"
+    }
+   ],
+   "aliases": [
+    "小夜蝠",
+    "夜蝠",
+    "影蝠"
+   ]
+  },
+  {
+   "id": "500072",
+   "name": "乌尔",
+   "no": null,
+   "element": [
+    "冰"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "160cm",
+   "homestead": [
+    "伐木"
+   ],
+   "traits": [
+    {
+     "name": "猎手嗅觉",
+     "desc": "目标已被赋予持续伤害类效果时，造成的伤害提高14%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 800,
+     "max": 800,
+     "base": 800.0
+    }
+   },
+   "run": 800.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 800,
+   "speedMax": 800,
+   "fixed": true,
+   "skill": {
+    "name": "冰霜冲锋",
+    "desc": "向前快速冲刺，至多对敌方造成366.7%攻击力的冰属性伤害，并赋予敌方「冰冻」效果，持续3秒。\n「冰冻」：使持有者无法行动。"
+   },
+   "acquisition": {
+    "catchable": false,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "角色剧情获得",
+      "title": "忒拉拉的专属奇波"
+     },
+     {
+      "kind": "任务阶段奖励",
+      "title": "初见新芽山谷"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500072",
+     "name": "乌尔",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500263",
+   "name": "河狸大师",
+   "no": 9,
+   "element": [
+    "水"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "击破",
+   "height": "190cm",
+   "homestead": [
+    "浇水"
+   ],
+   "traits": [
+    {
+     "name": "驭水天赋",
+     "desc": "获得水印记时，自身攻击力提高1%，架势破坏效率提高3%，持续16秒，至多可叠加5层。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": 700.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "碧波润泽",
+    "desc": "获得水流润泽，使自身移动速度提高10%，水中移动速度额外提高10%，持续15秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "波河狸进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "波河狸",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500261",
+     "name": "河狸仔",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500262",
+     "name": "波河狸",
+     "stage": "成长期"
+    },
+    {
+     "id": "500263",
+     "name": "河狸大师",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "河狸仔",
+    "波河狸"
+   ]
+  },
+  {
+   "id": "500120",
+   "name": "哈加",
+   "no": 38,
+   "element": [
+    "风"
+   ],
+   "race": "普生类",
+   "stage": "成熟期",
+   "size": "小",
+   "role": "输出",
+   "height": "150cm",
+   "homestead": [
+    "采矿"
+   ],
+   "traits": [
+    {
+     "name": "野性撕咬",
+     "desc": "自身获得7%吸血。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": 700.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "活力疾跑",
+    "desc": "激发活力，使得自身移动速度提高10%，持续10秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷、弗利斯"
+     },
+     {
+      "kind": "奇波蛋孵化",
+      "title": "7个可孵化蛋预设"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500120",
+     "name": "哈加",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500039",
+   "name": "炎灼角羊",
+   "no": 80,
+   "element": [
+    "火"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "170cm",
+   "homestead": [
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "元素之角",
+     "desc": "自身造成的全属性伤害提高14%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": 700.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "远跃",
+    "desc": "轻盈点地，向前方跳跃较远距离。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "尾火羊进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "尾火羊",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500037",
+     "name": "焰羊羊",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500038",
+     "name": "尾火羊",
+     "stage": "成长期"
+    },
+    {
+     "id": "500039",
+     "name": "炎灼角羊",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "焰羊羊",
+    "尾火羊"
+   ]
+  },
+  {
+   "id": "500058",
+   "name": "焰翎龙",
+   "no": 87,
+   "element": [
+    "火"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "170cm",
+   "homestead": [
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "先制之牙",
+     "desc": "进入战斗后，防御穿透提高40%，持续16秒"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": 700.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "爆炎",
+    "desc": "向前喷射大火球，对敌方造成101.8%攻击力的火属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷、弗利斯"
+     },
+     {
+      "kind": "奇波蛋孵化",
+      "title": "10个可孵化蛋预设"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500058",
+     "name": "焰翎龙",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500053",
+   "name": "钻山蜥",
+   "no": 105,
+   "element": [
+    "地"
+   ],
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "size": "大",
+   "role": "辅助",
+   "height": "220cm",
+   "homestead": [
+    "采矿"
+   ],
+   "traits": [
+    {
+     "name": "积层角质",
+     "desc": "生命值高于80%时，受到的伤害降低60%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": 700.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "地脉震波",
+    "desc": "向前放出震波，至多对敌方造成399.1%攻击力的地属性伤害，对矿物造成1800点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "穿甲蜥进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "钻山蜥 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "穿甲蜥",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500051",
+     "name": "岩甲蜥",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500052",
+     "name": "穿甲蜥",
+     "stage": "成长期"
+    },
+    {
+     "id": "500053",
+     "name": "钻山蜥",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "岩甲蜥",
+    "穿甲蜥"
+   ]
+  },
+  {
+   "id": "500212",
+   "name": "火岩卫",
+   "no": 132,
+   "element": [
+    "火"
+   ],
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "160cm",
+   "homestead": [
+    "燃火",
+    "元素"
+   ],
+   "traits": [
+    {
+     "name": "岩甲",
+     "desc": "自身防御力提高28%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": 700.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "灼焰冲撞",
+    "desc": "施放本技能时解除骑乘，向前冲刺撞击，至多对敌方造成399%攻击力的火属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "火岩灵进化"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "火岩卫 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "火岩灵",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500211",
+     "name": "火岩灵",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500212",
+     "name": "火岩卫",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "火岩灵"
+   ]
+  },
+  {
+   "id": "500306",
+   "name": "库库尔克",
+   "no": 189,
+   "element": [
+    "风",
+    "水"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "170cm",
+   "homestead": [
+    "锻造"
+   ],
+   "traits": [
+    {
+     "name": "钢尾",
+     "desc": "自身造成暴击伤害时，赋予敌方「裂伤」效果，每秒造成2%攻击力的无属性伤害，持续30秒，至多可叠加3层。"
+    },
+    {
+     "name": "聚能花纹",
+     "desc": "获得印记时，自己恢复1点能量。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 644,
+     "max": 770,
+     "base": 700.0
+    }
+   },
+   "run": null,
+   "fly": 700.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 644,
+   "speedMax": 770,
+   "fixed": false,
+   "skill": {
+    "name": "旋风牵引",
+    "desc": "施放本技能时解除骑乘，汇聚旋风，牵引附近的敌方2.2秒，并至多造成976.8%攻击力的风属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "库库尔进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "库库尔",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500304",
+     "name": "库库",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500305",
+     "name": "库库尔",
+     "stage": "成长期"
+    },
+    {
+     "id": "500306",
+     "name": "库库尔克",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "库库",
+    "库库尔"
+   ]
+  },
+  {
+   "id": "500158",
+   "name": "火烈鹰",
+   "no": 51,
+   "element": [
+    "火"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "170cm",
+   "homestead": [
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "鹰眼",
+     "desc": "自身暴击率提高5.5%，架势破坏效率提高13%。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    }
+   },
+   "run": null,
+   "fly": 650.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 598,
+   "speedMax": 715,
+   "fixed": false,
+   "skill": {
+    "name": "烈焰奔流",
+    "desc": "烈焰环绕，使自身移动速度提高5%，持续12秒，期间对被命中的敌方造成488.6%攻击力的火属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "焰火雀进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "焰火雀",
+      "level": 40
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500156",
+     "name": "火花雀",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500157",
+     "name": "焰火雀",
+     "stage": "成长期"
+    },
+    {
+     "id": "500158",
+     "name": "火烈鹰",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "火花雀",
+    "焰火雀"
+   ]
+  },
+  {
+   "id": "500065",
+   "name": "风剪鹰",
+   "no": 54,
+   "element": [
+    "风"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "击破",
+   "height": "170cm",
+   "homestead": [
+    "照料"
+   ],
+   "traits": [
+    {
+     "name": "鹰眼",
+     "desc": "自身暴击率提高5.5%，架势破坏效率提高13%。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    }
+   },
+   "run": null,
+   "fly": 650.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 598,
+   "speedMax": 715,
+   "fixed": false,
+   "skill": {
+    "name": "裂空风刃",
+    "desc": "向前斩出风刃，对敌方造成101.8%攻击力的风属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "旋风鹰进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "旋风鹰",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500064",
+     "name": "柔风鹰",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500353",
+     "name": "旋风鹰",
+     "stage": "成长期"
+    },
+    {
+     "id": "500065",
+     "name": "风剪鹰",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "柔风鹰",
+    "旋风鹰"
+   ]
+  },
+  {
+   "id": "500085",
+   "name": "熔岩犰",
+   "no": 102,
+   "element": [
+    "火",
+    "地"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "200cm",
+   "homestead": [
+    "燃火"
+   ],
+   "traits": [
+    {
+     "name": "燃火外壳",
+     "desc": "自身防御力提高18%，受到伤害时，有10%概率对敌方赋予「燃烧」效果，每秒造成4%攻击力的火属性伤害，持续16秒。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    }
+   },
+   "run": 650.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 598,
+   "speedMax": 715,
+   "fixed": false,
+   "skill": {
+    "name": "炎轮翻滚",
+    "desc": "施放本技能时解除骑乘，蓄力后向前翻滚，至多对敌方造成977.4%攻击力的火属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "覆甲犰进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "覆甲犰",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500083",
+     "name": "滚地犰",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500084",
+     "name": "覆甲犰",
+     "stage": "成长期"
+    },
+    {
+     "id": "500085",
+     "name": "熔岩犰",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "滚地犰",
+    "覆甲犰"
+   ]
+  },
+  {
+   "id": "500098",
+   "name": "水岩卫",
+   "no": 134,
+   "element": [
+    "水"
+   ],
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "190cm",
+   "homestead": [
+    "元素",
+    "浇水"
+   ],
+   "traits": [
+    {
+     "name": "岩甲",
+     "desc": "自身防御力提高28%。"
+    }
+   ],
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    },
+    "游泳": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    }
+   },
+   "run": 650.0,
+   "fly": null,
+   "swim": 650.0,
+   "glide": null,
+   "speedMin": 598,
+   "speedMax": 715,
+   "fixed": false,
+   "skill": {
+    "name": "潮甲冲锋",
+    "desc": "释放时解除骑乘，向前冲刺撞击，对敌人至多造成927.9%攻击力的水属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "水岩灵进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "水岩灵",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500097",
+     "name": "水岩灵",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500098",
+     "name": "水岩卫",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "水岩灵"
+   ]
+  },
+  {
+   "id": "500025",
+   "name": "拉加野猪",
+   "no": 146,
+   "element": [
+    "雷",
+    "地"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "140cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "元素之角",
+     "desc": "自身造成的全属性伤害提高14%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 598,
+     "max": 715,
+     "base": 650.0
+    }
+   },
+   "run": 650.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 598,
+   "speedMax": 715,
+   "fixed": false,
+   "skill": {
+    "name": "撼地",
+    "desc": "向前拱出震波，至多对范围内敌方造成407.1%攻击力的地属性伤害，对矿物造成3600点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "猪古力进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "猪古力",
+      "level": 40
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500057",
+     "name": "猪古力",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500025",
+     "name": "拉加野猪",
+     "stage": "成熟期"
+    },
+    {
+     "id": "500231",
+     "name": "铁鬃霸主",
+     "stage": "超限体"
+    }
+   ],
+   "aliases": [
+    "猪古力",
+    "铁鬃霸主"
+   ]
+  },
+  {
+   "id": "500355",
+   "name": "夜猫鸮",
+   "no": 118,
+   "element": [
+    "暗"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "击破",
+   "height": "210cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "撕裂之爪",
+     "desc": "自身命中敌方时，有20%概率额外造成46%攻击力的无属性伤害。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 552,
+     "max": 660,
+     "base": 600.0
+    }
+   },
+   "run": 600.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 552,
+   "speedMax": 660,
+   "fixed": false,
+   "skill": {
+    "name": "影跃坠袭",
+    "desc": "施放本技能时解除骑乘，向空中高跳，随后在目标处降落，对敌方造成977.3%攻击力的暗属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "小暮鸮进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "小暮鸮",
+      "level": 30
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500354",
+     "name": "小暮鸮",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500355",
+     "name": "夜猫鸮",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "小暮鸮"
+   ]
+  },
+  {
+   "id": "500181",
+   "name": "笑面蝠",
+   "no": 121,
+   "element": [
+    "暗"
+   ],
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "160cm",
+   "homestead": [
+    "手工",
+    "锻造"
+   ],
+   "traits": [
+    {
+     "name": "强酸体液",
+     "desc": "自身造成伤害时，有30%概率赋予敌方「诅咒」效果，每2秒造成4%自身攻击力的无属性伤害，持续10秒，10秒后额外造成1次12%自身攻击力的伤害，该效果最多同时存在1个。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 552,
+     "max": 660,
+     "base": 600.0
+    }
+   },
+   "run": null,
+   "fly": 600.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 552,
+   "speedMax": 660,
+   "fixed": false,
+   "skill": {
+    "name": "幽鸣声波",
+    "desc": "放出声波席卷前方，对敌方造成至多305.4%攻击力的暗属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "嘻哈蝠进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "嘻哈蝠",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500179",
+     "name": "竖耳蝠",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500180",
+     "name": "嘻哈蝠",
+     "stage": "成长期"
+    },
+    {
+     "id": "500181",
+     "name": "笑面蝠",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "竖耳蝠",
+    "嘻哈蝠"
+   ]
+  },
+  {
+   "id": "500399",
+   "name": "浮云",
+   "no": 127,
+   "element": [
+    "水"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "小",
+   "role": "恢复",
+   "height": "100cm",
+   "homestead": [
+    "照料",
+    "浇水"
+   ],
+   "traits": [
+    {
+     "name": "暖绒绒",
+     "desc": "友方全体受治疗效果提高14%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 552,
+     "max": 660,
+     "base": 600.0
+    }
+   },
+   "run": 600.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 552,
+   "speedMax": 660,
+   "fixed": false,
+   "skill": {
+    "name": "甘霖之云",
+    "desc": "施放本技能时解除骑乘，飞到空中，降下甘霖，每2秒为范围内友方恢复本奇波生命值上限1.1%的生命值，持续10秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     },
+     {
+      "kind": "奇波蛋孵化",
+      "title": "8个可孵化蛋预设"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500399",
+     "name": "浮云",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500296",
+   "name": "帕莫拉",
+   "no": null,
+   "element": [
+    "雷",
+    "风"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "击破",
+   "height": "200cm",
+   "homestead": [
+    "元素"
+   ],
+   "traits": [
+    {
+     "name": "鹰眼",
+     "desc": "自身暴击率提高5.5%，架势破坏效率提高13%。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 650,
+     "max": 650,
+     "base": 650.0
+    }
+   },
+   "run": null,
+   "fly": 650.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 650,
+   "speedMax": 650,
+   "fixed": true,
+   "skill": {
+    "name": "电光雷球",
+    "desc": "向目标方向施放雷球，至多对敌方造成163%攻击力的雷属性伤害。"
+   },
+   "acquisition": {
+    "catchable": false,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "角色牵绊奖励",
+      "title": "法兰塔的专属奇波"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500296",
+     "name": "帕莫拉",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500134",
+   "name": "加杜",
+   "no": 58,
+   "element": [
+    "地"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "200cm",
+   "homestead": [
+    "伐木",
+    "采矿"
+   ],
+   "traits": [
+    {
+     "name": "厚实毛发",
+     "desc": "自身受到的火与雷属性伤害提高6%，受到的其他属性伤害降低20%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 506,
+     "max": 605,
+     "base": 550.0
+    }
+   },
+   "run": 550.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 506,
+   "speedMax": 605,
+   "fixed": false,
+   "skill": {
+    "name": "震地践踏",
+    "desc": "践踏地面，对附近敌方至多造成152.7%攻击力的地属性伤害，对树木造成1800点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "加多利进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     },
+     {
+      "kind": "任务阶段奖励",
+      "title": "初见新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "加多利",
+      "level": 20
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500133",
+     "name": "加多利",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500134",
+     "name": "加杜",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "加多利"
+   ]
+  },
+  {
+   "id": "500206",
+   "name": "驮驮龙",
+   "no": 62,
+   "element": [
+    "光"
+   ],
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "辅助",
+   "height": "130cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "折光表皮",
+     "desc": "友方全体造成的光超限伤害提高22%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 506,
+     "max": 605,
+     "base": 550.0
+    }
+   },
+   "run": 550.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 506,
+   "speedMax": 605,
+   "fixed": false,
+   "skill": {
+    "name": "节能体质",
+    "desc": "被动：移动时不消耗饱食度，冲刺时消耗较少的饱食度。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷、弗利斯"
+     },
+     {
+      "kind": "奇波蛋孵化",
+      "title": "11个可孵化蛋预设"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500206",
+     "name": "驮驮龙",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500820",
+   "name": "雷雷云",
+   "no": 75,
+   "element": [
+    "雷"
+   ],
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "size": "小",
+   "role": "辅助",
+   "height": "100cm",
+   "homestead": [
+    "浇水",
+    "元素"
+   ],
+   "traits": [
+    {
+     "name": "蓄变电芯",
+     "desc": "自身施放奇波特技后，雷属性友方造成的暴击伤害提高22%，持续16秒。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 506,
+     "max": 605,
+     "base": 550.0
+    }
+   },
+   "run": null,
+   "fly": 550.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 506,
+   "speedMax": 605,
+   "fixed": false,
+   "skill": {
+    "name": "落雷轰击",
+    "desc": "召唤落雷，对敌方造成203.6%攻击力的雷属性伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "噼啪丁进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "雷雷云 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "噼啪丁",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500819",
+     "name": "噼啪丁",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500820",
+     "name": "雷雷云",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "噼啪丁"
+   ]
+  },
+  {
+   "id": "500358",
+   "name": "绒绒云",
+   "no": 77,
+   "element": [
+    "风",
+    "木"
+   ],
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "size": "小",
+   "role": "恢复",
+   "height": "100cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "暖绒绒",
+     "desc": "友方全体受治疗效果提高14%。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 506,
+     "max": 605,
+     "base": 550.0
+    }
+   },
+   "run": null,
+   "fly": 550.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 506,
+   "speedMax": 605,
+   "fixed": false,
+   "skill": {
+    "name": "乘风轻行",
+    "desc": "随风飘荡，使自身移动速度提高15%，并使饱食度消耗降低50%，持续15秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "啵啵丁进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "啵啵丁",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500357",
+     "name": "啵啵丁",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500358",
+     "name": "绒绒云",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "啵啵丁"
+   ]
+  },
+  {
+   "id": "500606",
+   "name": "飞信雀",
+   "no": 89,
+   "element": [
+    "风"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "恢复",
+   "height": "135cm",
+   "homestead": [
+    "照料",
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "暖绒绒",
+     "desc": "友方全体受治疗效果提高14%。"
+    }
+   ],
+   "moves": [
+    "飞行"
+   ],
+   "modes": {
+    "飞行": {
+     "min": 506,
+     "max": 605,
+     "base": 550.0
+    }
+   },
+   "run": null,
+   "fly": 550.0,
+   "swim": null,
+   "glide": null,
+   "speedMin": 506,
+   "speedMax": 605,
+   "fixed": false,
+   "skill": {
+    "name": "生息之伴",
+    "desc": "被动：乘骑时，每2秒为主控角色恢复主控角色2.9%生命值上限的生命值。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "长尾啾进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "弗利斯"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "长尾啾",
+      "level": 60
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500605",
+     "name": "长尾啾",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500606",
+     "name": "飞信雀",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "长尾啾"
+   ]
+  },
+  {
+   "id": "500752",
+   "name": "盖娅",
+   "no": null,
+   "element": [
+    "水"
+   ],
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "size": "小",
+   "role": "辅助",
+   "height": "100cm",
+   "homestead": [
+    "浇水"
+   ],
+   "traits": [
+    {
+     "name": "水花四溅",
+     "desc": "自身施放奇波特技后，友方全体造成的水属性伤害提高2.9%，至多提高29%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 600,
+     "max": 600,
+     "base": 600.0
+    }
+   },
+   "run": 600.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 600,
+   "speedMax": 600,
+   "fixed": true,
+   "skill": {
+    "name": "潮雨祝福",
+    "desc": "施放本技能时解除骑乘，飞到空中，降下甘霖，提高范围内友方的防御力与受治疗效果3.6%和3.6%，本奇波每有1000点基础生命值上限，额外提高0.7%，上限不超过27%，持续10秒。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "角色牵绊奖励",
+      "title": "艾妮丝的专属奇波"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500752",
+     "name": "盖娅",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500035",
+   "name": "叶冠驼",
+   "no": 39,
+   "element": [
+    "木"
+   ],
+   "race": "普生类",
+   "stage": "成熟期",
+   "size": "大",
+   "role": "辅助",
+   "height": "240cm",
+   "homestead": [
+    "伐木"
+   ],
+   "traits": [
+    {
+     "name": "厚实毛发",
+     "desc": "自身受到的火与雷属性伤害提高6%，受到的其他属性伤害降低20%。"
+    }
+   ],
+   "moves": [
+    "陆行"
+   ],
+   "modes": {
+    "陆行": {
+     "min": 460,
+     "max": 550,
+     "base": 500.0
+    }
+   },
+   "run": 500.0,
+   "fly": null,
+   "swim": null,
+   "glide": null,
+   "speedMin": 460,
+   "speedMax": 550,
+   "fixed": false,
+   "skill": {
+    "name": "森踏震击",
+    "desc": "踩踏地面，对附近敌方造成122.2%攻击力的木属性伤害，对矿物造成1200点伤害。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷"
+    ],
+    "sources": [
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷"
+     },
+     {
+      "kind": "奇波蛋孵化",
+      "title": "4个可孵化蛋预设"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500035",
+     "name": "叶冠驼",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": []
+  },
+  {
+   "id": "500023",
+   "name": "苗鸡",
+   "no": 12,
+   "element": [
+    "木"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "size": "小",
+   "role": "输出",
+   "height": "55cm",
+   "homestead": [
+    "耕作",
+    "照料"
+   ],
+   "traits": [
+    {
+     "name": "大叶植物",
+     "desc": "施放奇波特技后，恢复自身14%生命值上限的生命值，并使自身攻击力提高20%，持续6秒。"
+    }
+   ],
+   "moves": [
+    "滑翔"
+   ],
+   "modes": {
+    "滑翔": {
+     "min": 414,
+     "max": 495,
+     "base": 450.0
+    }
+   },
+   "run": null,
+   "fly": 450.0,
+   "swim": null,
+   "glide": 450.0,
+   "speedMin": 414,
+   "speedMax": 495,
+   "fixed": false,
+   "skill": {
+    "name": "小直升鸡",
+    "desc": "努力飞行，垂直上升一小段距离。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷、弗利斯"
+     },
+     {
+      "kind": "奇波蛋孵化",
+      "title": "11个可孵化蛋预设"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500023",
+     "name": "苗鸡",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500024",
+     "name": "菜鸡",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "菜鸡"
+   ]
+  },
+  {
+   "id": "500024",
+   "name": "菜鸡",
+   "no": 13,
+   "element": [
+    "木"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "175cm",
+   "homestead": [
+    "耕作",
+    "照料"
+   ],
+   "traits": [
+    {
+     "name": "大叶植物",
+     "desc": "施放奇波特技后，恢复自身14%生命值上限的生命值，并使自身攻击力提高20%，持续6秒。"
+    }
+   ],
+   "moves": [
+    "滑翔"
+   ],
+   "modes": {
+    "滑翔": {
+     "min": 414,
+     "max": 495,
+     "base": 450.0
+    }
+   },
+   "run": null,
+   "fly": 450.0,
+   "swim": null,
+   "glide": 450.0,
+   "speedMin": 414,
+   "speedMax": 495,
+   "fixed": false,
+   "skill": {
+    "name": "直升鸡",
+    "desc": "努力飞行，垂直上升一段距离。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [
+     "新芽山谷",
+     "弗利斯"
+    ],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "苗鸡进化"
+     },
+     {
+      "kind": "野外捕捉",
+      "title": "新芽山谷、弗利斯"
+     },
+     {
+      "kind": "Boss捕捉",
+      "title": "菜鸡 · 新芽山谷"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "苗鸡",
+      "level": 40
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500023",
+     "name": "苗鸡",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500024",
+     "name": "菜鸡",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "苗鸡"
+   ]
+  },
+  {
+   "id": "500298",
+   "name": "菜鸡",
+   "no": null,
+   "element": [
+    "木"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "size": "中",
+   "role": "输出",
+   "height": "175cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "大叶植物",
+     "desc": "施放奇波特技后，恢复自身14%生命值上限的生命值，并使自身攻击力提高20%，持续6秒。"
+    }
+   ],
+   "moves": [
+    "滑翔"
+   ],
+   "modes": {
+    "滑翔": {
+     "min": 400,
+     "max": 400,
+     "base": 400.0
+    }
+   },
+   "run": null,
+   "fly": 400.0,
+   "swim": null,
+   "glide": 400.0,
+   "speedMin": 400,
+   "speedMax": 400,
+   "fixed": true,
+   "skill": {
+    "name": "直升鸡",
+    "desc": "努力飞行，垂直上升一段距离。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "进化",
+      "title": "苗鸡进化"
+     }
+    ],
+    "evolvesFrom": [
+     {
+      "name": "苗鸡",
+      "level": 30
+     }
+    ]
+   },
+   "evolution": [
+    {
+     "id": "500297",
+     "name": "苗鸡",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500298",
+     "name": "菜鸡",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "苗鸡"
+   ]
+  },
+  {
+   "id": "500297",
+   "name": "苗鸡",
+   "no": null,
+   "element": [
+    "木"
+   ],
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "size": "小",
+   "role": "输出",
+   "height": "55cm",
+   "homestead": [
+    "耕作"
+   ],
+   "traits": [
+    {
+     "name": "大叶植物",
+     "desc": "施放奇波特技后，恢复自身14%生命值上限的生命值，并使自身攻击力提高20%，持续6秒。"
+    }
+   ],
+   "moves": [
+    "滑翔"
+   ],
+   "modes": {
+    "滑翔": {
+     "min": 350,
+     "max": 350,
+     "base": 350.0
+    }
+   },
+   "run": null,
+   "fly": 350.0,
+   "swim": null,
+   "glide": 350.0,
+   "speedMin": 350,
+   "speedMax": 350,
+   "fixed": true,
+   "skill": {
+    "name": "小直升鸡",
+    "desc": "努力飞行，垂直上升一小段距离。"
+   },
+   "acquisition": {
+    "catchable": true,
+    "maps": [],
+    "sources": [
+     {
+      "kind": "主线星结教学",
+      "title": "《星轨起始之迹》初始奇波"
+     }
+    ],
+    "evolvesFrom": []
+   },
+   "evolution": [
+    {
+     "id": "500297",
+     "name": "苗鸡",
+     "stage": "幼年期"
+    },
+    {
+     "id": "500298",
+     "name": "菜鸡",
+     "stage": "成熟期"
+    }
+   ],
+   "aliases": [
+    "菜鸡"
+   ]
   }
  ]
 }

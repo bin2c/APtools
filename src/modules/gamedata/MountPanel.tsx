@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ArrowDownWideNarrow,
+  ChevronDown,
+  ChevronRight,
   Loader2,
   RefreshCw,
   Search,
-  Zap,
 } from "lucide-react";
 import { KiboJumpButton } from "@/modules/gamedata/KiboJump";
 import {
+  elementColor,
   loadMountsData,
   MOVE_COLOR,
   speedTone,
@@ -17,21 +19,69 @@ import {
   type MountsData,
 } from "@/data/mounts";
 
-type SortKey = "top" | "run" | "fly" | "swim";
+type SortKey = "top" | "run" | "fly" | "swim" | "no";
 
 const SORT_LABEL: Record<SortKey, string> = {
   top: "最快速度",
-  run: "奔跑",
+  run: "陆行",
   fly: "飞行",
   swim: "游泳",
+  no: "图鉴",
 };
 
-function maxOf(mounts: MountEntry[], key: SortKey): MountEntry | null {
-  const pick = (m: MountEntry): number =>
-    key === "top" ? topSpeed(m) : key === "run" ? m.run ?? 0 : key === "fly" ? m.fly ?? 0 : m.swim ?? 0;
-  return mounts.reduce<MountEntry | null>(
-    (best, m) => (best === null || pick(m) > pick(best) ? m : best),
-    null,
+const MOVE_FILTERS = ["全部", "陆行", "飞行", "游泳", "滑翔"] as const;
+
+function maxBy(mounts: MountEntry[], value: (m: MountEntry) => number): MountEntry[] {
+  let best = 0;
+  const out: MountEntry[] = [];
+  for (const mount of mounts) {
+    const v = value(mount);
+    if (v <= 0) continue;
+    if (v > best) {
+      best = v;
+      out.length = 0;
+      out.push(mount);
+    } else if (v === best) {
+      out.push(mount);
+    }
+  }
+  return out;
+}
+
+function acquisitionLabel(m: MountEntry): string {
+  const source = m.acquisition.sources[0];
+  if (m.fixed) return `固定 · ${source?.kind ?? "剧情 / 奖励"}`;
+  if (m.acquisition.catchable) {
+    return m.acquisition.maps.length > 0
+      ? `可捕捉 · ${m.acquisition.maps.join("/")}`
+      : "可捕捉";
+  }
+  return source ? source.kind : "—";
+}
+
+function ModeSpeedRows({ mount }: { mount: MountEntry }) {
+  return (
+    <div className="space-y-0.5">
+      {mount.moves.map((mode) => {
+        const speed = mount.modes[mode];
+        if (!speed) return null;
+        return (
+          <div key={mode} className="flex items-baseline gap-1.5 whitespace-nowrap">
+            <span
+              className="text-[10.5px] px-1 rounded"
+              style={{ color: MOVE_COLOR[mode] ?? "var(--text-secondary)", backgroundColor: "var(--bg-elevated)" }}
+            >
+              {mode}
+            </span>
+            <span className="tabular text-[11.5px] text-[var(--text-secondary)]">
+              {speed.base ?? "—"}
+              <span className="text-[var(--text-muted)]"> · </span>
+              {speed.min ?? "—"}~{speed.max ?? "—"}
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -41,9 +91,10 @@ export function MountPanel() {
   const [error, setError] = useState<string | null>(null);
 
   const [sortBy, setSortBy] = useState<SortKey>("top");
-  const [move, setMove] = useState<string>("all");
+  const [move, setMove] = useState<string>("全部");
   const [fixedOnly, setFixedOnly] = useState(false);
   const [keyword, setKeyword] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const load = useMemo(
     () => async () => {
@@ -66,31 +117,45 @@ export function MountPanel() {
 
   const rows = useMemo(() => {
     if (!data) return [];
-    const kw = keyword.trim();
+    const kw = keyword.trim().toLowerCase();
     const list = data.mounts.filter((m) => {
-      if (move !== "all" && !m.moves.includes(move)) return false;
+      if (move !== "全部" && !m.moves.includes(move)) return false;
       if (fixedOnly && !m.fixed) return false;
-      if (kw && !m.name.includes(kw)) return false;
+      if (kw) {
+        const haystack = [m.name, ...m.aliases, ...m.element, m.role, m.stage].join(" ").toLowerCase();
+        if (!haystack.includes(kw)) return false;
+      }
       return true;
     });
     const value = (m: MountEntry): number =>
-      sortBy === "top" ? topSpeed(m) : sortBy === "run" ? m.run ?? -1 : sortBy === "fly" ? m.fly ?? -1 : m.swim ?? -1;
-    return list.sort((a, b) => value(b) - value(a) || a.name.localeCompare(b.name, "zh-CN"));
+      sortBy === "top"
+        ? topSpeed(m)
+        : sortBy === "run"
+          ? (m.run ?? -1)
+          : sortBy === "fly"
+            ? (m.fly ?? -1)
+            : sortBy === "swim"
+              ? (m.swim ?? -1)
+              : 0;
+    return list.sort((a, b) => {
+      if (sortBy === "no") {
+        return (a.no ?? 9999) - (b.no ?? 9999) || a.name.localeCompare(b.name, "zh-CN");
+      }
+      return value(b) - value(a) || a.name.localeCompare(b.name, "zh-CN");
+    });
   }, [data, move, fixedOnly, keyword, sortBy]);
 
-  const maxProb = useMemo(
-    () => Math.max(1, ...(data?.speedTiers ?? []).map((t) => t.prob ?? 0)),
-    [data],
-  );
-
   const fastest = useMemo(() => {
-    if (!data) return null;
+    if (!data) return { 陆行: [], 飞行: [], 游泳: [] } as Record<string, MountEntry[]>;
     return {
-      陆行: maxOf(data.mounts.filter((m) => m.moves.includes("陆行")), "run"),
-      飞行: maxOf(data.mounts.filter((m) => m.moves.includes("飞行")), "fly"),
-      游泳: maxOf(data.mounts.filter((m) => m.moves.includes("游泳")), "swim"),
-    } as Record<string, MountEntry | null>;
+      陆行: maxBy(data.mounts.filter((m) => m.moves.includes("陆行")), (m) => m.run ?? 0),
+      飞行: maxBy(data.mounts.filter((m) => m.moves.includes("飞行")), (m) => m.fly ?? 0),
+      游泳: maxBy(data.mounts.filter((m) => m.moves.includes("游泳")), (m) => m.swim ?? 0),
+    } as Record<string, MountEntry[]>;
   }, [data]);
+
+  const fixedCount = useMemo(() => data?.mounts.filter((m) => m.fixed).length ?? 0, [data]);
+  const uniqueNames = useMemo(() => new Set(data?.mounts.map((m) => m.name)).size, [data]);
 
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-3 overflow-hidden">
@@ -137,89 +202,41 @@ export function MountPanel() {
             }}
           >
             <div className="font-semibold text-[var(--text-primary)] mb-0.5">
-              速度均为<strong className="text-[var(--star)]">基础值</strong>，没有计入骑术等级带来的加成
+              共 <strong className="text-[var(--star)]">{data.mounts.length}</strong> 个可骑乘形态 /{" "}
+              <strong className="text-[var(--star)]">{uniqueNames}</strong> 只奇波，含森彩灵蝶、绒绒云、雷雷云等
+              官方概率公示没有列出的坐骑
             </div>
             <div>
-              本表只含官方概率公示里列出的 <strong className="text-[var(--text-primary)]">{data.mounts.length}</strong>{" "}
-              只坐骑奇波；图鉴里其他奇波（例如森彩灵蝶）官方没有给出移动速度，因此不在本表——不是漏抓。
-              抓到手的速度 = 基础速度 × 下面那 30 档随机修正。
+              速度是 Lv.1 / 饱腹充足的<strong className="text-[var(--text-primary)]">面板基准</strong>
+              ，没有计入骑术加成；抓到后 = 基准 × {data.ratioMin}~{data.ratioMax}（{data.bands} 档随机）。
+              表里写作「基准 · 抓到区间」，例如 900 · 828~990。
             </div>
           </div>
 
-          {/* 三大类最快 */}
+          {/* 三大类最快 + 统计 */}
           <div className="shrink-0 grid grid-cols-2 md:grid-cols-4 gap-2">
             {(["陆行", "飞行", "游泳"] as const).map((kind) => {
-              const best = fastest?.[kind] ?? null;
-              const speed = kind === "陆行" ? best?.run : kind === "飞行" ? best?.fly : best?.swim;
+              const best = fastest[kind] ?? [];
+              const key = kind === "陆行" ? "run" : kind === "飞行" ? "fly" : "swim";
+              const speed = best[0]?.[key] ?? null;
               return (
-                <div
-                  key={kind}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2"
-                >
+                <div key={kind} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
                   <div className="text-[11.5px]" style={{ color: MOVE_COLOR[kind] }}>
                     最快{kind}
                   </div>
                   <div className="text-[15px] font-bold text-[var(--text-primary)] truncate">
-                    {best?.name ?? "—"}
+                    {best.length > 0 ? best.map((m) => m.name).join(" / ") : "—"}
                   </div>
                   <div className="text-[12px] tabular text-[var(--text-secondary)]">
-                    {speed ? `${speed} 速度` : "—"}
+                    {speed ? `基准 ${speed}` : "—"}
                   </div>
                 </div>
               );
             })}
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-              <div className="text-[11.5px] text-[var(--text-muted)]">坐骑奇波</div>
-              <div className="text-[15px] font-bold text-[var(--text-primary)] tabular">
-                {data.mounts.length} 只
-              </div>
-              <div className="text-[12px] tabular text-[var(--text-secondary)]">
-                基准速度 {data.baseSpeed}
-              </div>
-            </div>
-          </div>
-
-          {/* 速度档位分布 */}
-          <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3.5 py-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]">
-                <Zap size={14} className="text-[var(--star)]" />
-                抓到时的速度档位（按基础速度 {data.baseSpeed} 计算）
-              </div>
-              <div className="text-[11.5px] text-[var(--text-muted)] tabular">
-                {data.speedTiers[0]?.speedLow?.toFixed(1)} ~{" "}
-                {data.speedTiers[data.speedTiers.length - 1]?.speedHigh?.toFixed(1)} 速度 ·{" "}
-                {data.speedTiers.length} 档
-              </div>
-            </div>
-            <div className="flex items-end gap-[2px] h-[64px]">
-              {data.speedTiers.map((tier) => {
-                const height = Math.max(4, Math.round(((tier.prob ?? 0) / maxProb) * 60));
-                const crossesBase =
-                  (tier.speedLow ?? 0) <= data.baseSpeed && (tier.speedHigh ?? 0) >= data.baseSpeed;
-                return (
-                  <div
-                    key={`${tier.multLow}-${tier.multHigh}`}
-                    className="flex-1 rounded-t"
-                    style={{
-                      height,
-                      backgroundColor: crossesBase ? "var(--star)" : "var(--accent)",
-                      opacity: crossesBase ? 1 : 0.6,
-                    }}
-                    title={`${tier.multLow?.toFixed(3)}~${tier.multHigh?.toFixed(3)} 倍 · ${tier.speedLow?.toFixed(
-                      1,
-                    )}~${tier.speedHigh?.toFixed(1)} 速度 · 抽出 ${tier.prob?.toFixed(3)}%`}
-                  />
-                );
-              })}
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] tabular">
-              <span>越低越慢</span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-2 h-2 rounded-sm" style={{ backgroundColor: "var(--star)" }} />
-                覆盖基准 {data.baseSpeed} 的那一档
-              </span>
-              <span>越高越快</span>
+              <div className="text-[11.5px] text-[var(--text-muted)]">固定速度坐骑</div>
+              <div className="text-[15px] font-bold text-[var(--text-primary)] tabular">{fixedCount} 个</div>
+              <div className="text-[12px] tabular text-[var(--text-secondary)]">剧情 / 牵绊奖励，不随机</div>
             </div>
           </div>
 
@@ -231,13 +248,13 @@ export function MountPanel() {
                 type="text"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索奇波"
-                className="h-7.5 w-[160px] pl-8 pr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-primary)]"
+                placeholder="搜索坐骑 / 旧名 / 属性"
+                className="h-7.5 w-[200px] pl-8 pr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-primary)]"
               />
             </div>
 
             <div className="flex items-center gap-1">
-              {["all", "陆行", "飞行", "游泳"].map((m) => (
+              {MOVE_FILTERS.map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -248,7 +265,7 @@ export function MountPanel() {
                       : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]"
                   }`}
                 >
-                  {m === "all" ? "全部" : m}
+                  {m}
                 </button>
               ))}
             </div>
@@ -260,7 +277,7 @@ export function MountPanel() {
                 onChange={(e) => setFixedOnly(e.target.checked)}
                 className="w-3.5 h-3.5 accent-[var(--accent)]"
               />
-              只看固定获取
+              只看固定速度
             </label>
 
             <div className="ml-auto flex items-center gap-1">
@@ -288,96 +305,216 @@ export function MountPanel() {
               <table className="w-full border-collapse text-[12.5px]">
                 <thead className="sticky top-0 z-10" style={{ backgroundColor: "var(--bg-elevated)" }}>
                   <tr>
-                    <th className="px-3 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
-                      奇波
+                    <th className="w-[180px] px-3 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                      坐骑
                     </th>
-                    <th className="px-2 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                    <th className="w-[170px] px-2 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                      分类
+                    </th>
+                    <th className="w-[110px] px-2 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
                       移动方式
                     </th>
-                    {(["run", "fly", "swim"] as const).map((key) => (
-                      <th
-                        key={key}
-                        onClick={() => setSortBy(key)}
-                        className={`px-2 py-2 text-center font-semibold border-b border-[var(--border-subtle)] cursor-pointer ${
-                          sortBy === key ? "text-[var(--accent)]" : "text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        {key === "run" ? "奔跑" : key === "fly" ? "飞行" : "游泳"}
-                      </th>
-                    ))}
-                    <th className="px-2 py-2 text-center font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                    <th className="w-[210px] px-2 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                      速度（基准 · 抓到区间）
+                    </th>
+                    <th
+                      onClick={() => setSortBy("top")}
+                      className={`w-[80px] px-2 py-2 text-center font-semibold border-b border-[var(--border-subtle)] cursor-pointer ${
+                        sortBy === "top" ? "text-[var(--accent)]" : "text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      峰值
+                    </th>
+                    <th className="w-[150px] px-2 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
+                      骑乘技能
+                    </th>
+                    <th className="w-[150px] px-2 py-2 text-left font-semibold text-[var(--text-secondary)] border-b border-[var(--border-subtle)]">
                       获取
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((m) => (
-                    <tr
-                      key={`${m.name}-${m.note ?? ""}`}
-                      className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)]"
-                    >
-                      <td className="px-3 py-1.5">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[var(--text-primary)] font-medium">{m.name}</span>
-                          <KiboJumpButton name={m.name} />
-                        </div>
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <div className="flex flex-wrap gap-1">
-                          {m.moves.map((mv) => (
+                  {rows.map((m) => {
+                    const peak = topSpeed(m);
+                    const tone = speedTone(peak);
+                    const expanded = expandedId === m.id;
+                    return (
+                      <Fragment key={m.id}>
+                        <tr
+                          onClick={() => setExpandedId(expanded ? null : m.id)}
+                          className="border-b border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <td className="px-3 py-1.5">
+                            <div className="flex items-center gap-1.5">
+                              {expanded ? (
+                                <ChevronDown size={12} className="text-[var(--text-muted)] shrink-0" />
+                              ) : (
+                                <ChevronRight size={12} className="text-[var(--text-muted)] shrink-0" />
+                              )}
+                              <span className="text-[var(--text-primary)] font-medium">{m.name}</span>
+                              <KiboJumpButton name={m.name} />
+                            </div>
+                            <div className="text-[10.5px] text-[var(--text-muted)] tabular pl-[18px]">
+                              {m.no ? `NO.${m.no}` : "特殊形态"}
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {m.element.map((el) => (
+                                <span
+                                  key={el}
+                                  className="text-[10.5px] px-1 py-0.2 rounded font-medium"
+                                  style={{ color: elementColor(el), backgroundColor: "var(--bg-elevated)" }}
+                                >
+                                  {el}
+                                </span>
+                              ))}
+                              <span className="text-[10.5px] text-[var(--text-muted)]">
+                                {m.stage} · {m.size} · {m.role}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <div className="flex flex-wrap gap-1">
+                              {m.moves.map((mv) => (
+                                <span
+                                  key={mv}
+                                  className="text-[10.5px] px-1 py-0.2 rounded"
+                                  style={{
+                                    color: MOVE_COLOR[mv] ?? "var(--text-secondary)",
+                                    backgroundColor: "var(--bg-elevated)",
+                                  }}
+                                >
+                                  {mv}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <ModeSpeedRows mount={m} />
+                          </td>
+                          <td className="px-2 py-1.5 text-center">
                             <span
-                              key={mv}
-                              className="text-[10.5px] px-1 py-0.2 rounded"
-                              style={{
-                                color: MOVE_COLOR[mv] ?? "var(--text-secondary)",
-                                backgroundColor: "var(--bg-elevated)",
-                              }}
-                            >
-                              {mv}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      {(["run", "fly", "swim"] as const).map((key) => {
-                        const v = m[key];
-                        if (!v) {
-                          return (
-                            <td key={key} className="px-2 py-1.5 text-center text-[var(--text-muted)]">
-                              ·
-                            </td>
-                          );
-                        }
-                        const tone = speedTone(v);
-                        return (
-                          <td key={key} className="px-2 py-1.5 text-center">
-                            <span
-                              className="inline-block min-w-[38px] px-1 py-0.5 rounded text-[11.5px] font-semibold tabular"
+                              className="inline-block min-w-[42px] px-1 py-0.5 rounded text-[12px] font-semibold tabular"
                               style={{ backgroundColor: tone.bg, color: tone.fg }}
                             >
-                              {v}
+                              {peak || "—"}
+                            </span>
+                            {m.fixed && (
+                              <div className="text-[10px] text-[var(--star)] mt-0.5">固定</div>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-[11.5px]">
+                            {m.skill ? (
+                              <span
+                                className="text-[var(--text-secondary)] line-clamp-2"
+                                title={m.skill.desc ?? m.skill.name}
+                              >
+                                {m.skill.name}
+                              </span>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">—</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
+                            <span title={m.acquisition.sources.map((s) => `${s.kind}：${s.title}`).join("\n")}>
+                              {acquisitionLabel(m)}
                             </span>
                           </td>
-                        );
-                      })}
-                      <td className="px-2 py-1.5 text-center text-[11.5px]">
-                        {m.fixed ? (
-                          <span className="text-[var(--star)]">固定{m.note && m.note !== "固定" ? `·${m.note}` : ""}</span>
-                        ) : (
-                          <span className="text-[var(--text-muted)]">
-                            随机{m.note ? `·${m.note}` : ""}
-                          </span>
+                        </tr>
+                        {expanded && (
+                          <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/45">
+                            <td colSpan={7} className="px-3 py-3">
+                              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-[12px] leading-relaxed">
+                                <div className="space-y-1.5">
+                                  <div className="text-[11px] font-semibold text-[var(--text-muted)]">图鉴资料</div>
+                                  <div className="text-[var(--text-secondary)]">
+                                    种族：<span className="text-[var(--text-primary)]">{m.race}</span>
+                                  </div>
+                                  <div className="text-[var(--text-secondary)]">
+                                    身高 / 体型：
+                                    <span className="text-[var(--text-primary)]">
+                                      {m.height} · {m.size}
+                                    </span>
+                                  </div>
+                                  <div className="text-[var(--text-secondary)]">
+                                    家园工种：
+                                    <span className="text-[var(--text-primary)]">
+                                      {m.homestead.length > 0 ? m.homestead.join(" / ") : "—"}
+                                    </span>
+                                  </div>
+                                  <div className="text-[var(--text-secondary)]">
+                                    进化链：
+                                    <span className="text-[var(--text-primary)]">
+                                      {m.evolution.length > 0
+                                        ? m.evolution.map((n) => `${n.name}(${n.stage})`).join(" → ")
+                                        : "无进化"}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="space-y-1.5">
+                                  <div className="text-[11px] font-semibold text-[var(--text-muted)]">特性</div>
+                                  {m.traits.length > 0 ? (
+                                    m.traits.map((t) => (
+                                      <div key={t.name}>
+                                        <span className="text-[var(--star)] font-medium">{t.name}</span>
+                                        <span className="text-[var(--text-secondary)]">：{t.desc}</span>
+                                      </div>
+                                    ))
+                                  ) : (
+                                    <div className="text-[var(--text-muted)]">—</div>
+                                  )}
+                                </div>
+                                <div className="space-y-1.5">
+                                  <div className="text-[11px] font-semibold text-[var(--text-muted)]">骑乘技能</div>
+                                  {m.skill ? (
+                                    <div>
+                                      <span className="text-[var(--accent)] font-medium">{m.skill.name}</span>
+                                      <div className="text-[var(--text-secondary)] whitespace-pre-line">
+                                        {m.skill.desc}
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="text-[var(--text-muted)]">—</div>
+                                  )}
+                                  <div className="text-[11px] font-semibold text-[var(--text-muted)] pt-1">
+                                    获取方式
+                                  </div>
+                                  {m.acquisition.sources.length > 0 ? (
+                                    <div className="text-[var(--text-secondary)]">
+                                      {m.acquisition.sources.map((s) => `${s.kind}：${s.title}`).join("；")}
+                                    </div>
+                                  ) : (
+                                    <div className="text-[var(--text-muted)]">—</div>
+                                  )}
+                                  {m.acquisition.evolvesFrom.length > 0 && (
+                                    <div className="text-[var(--text-secondary)]">
+                                      进化自：
+                                      {m.acquisition.evolvesFrom
+                                        .map((e) => `${e.name}${e.level ? ` Lv.${e.level}` : ""}`)
+                                        .join("、")}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
+              {rows.length === 0 && (
+                <div className="py-12 text-center text-[12.5px] text-[var(--text-muted)]">
+                  没有符合条件的坐骑
+                </div>
+              )}
             </div>
           </section>
 
           <p className="shrink-0 text-[11px] text-[var(--text-muted)]">
-            数据：{data.source}（{data.generatedAt} 生成）· 抓到的坐骑速度 = 基础速度 × 速度修正档位；
-            「固定」表示剧情 / 任务 / 活动赠送，速度不可随机。
+            数据：{data.source}（{data.generatedAt} 生成，客户端 {data.clientVersion}）· 点任意一行展开种族、特性、进化链与获取方式。
           </p>
         </>
       )}
