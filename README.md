@@ -80,3 +80,10 @@ powershell -ExecutionPolicy Bypass -File tools\publish_cnb.ps1
 也可以双击 `tools\发布CNB.bat`。脚本会在最后请求
 `https://cnb.cool/ao1sora/APtools/-/git/raw/main/version.json`，确认返回的 `version` 与本地一致。
 CNB 不可用时应用会自动回退 GitHub，所以 CNB 发布失败不会阻塞 GitHub 侧的更新。
+
+令牌权限：
+
+- `repo` 读写：`git push` 与 CNB 清单，必需。
+- `repo-release:rw`：创建 CNB Release 并上传 zip 镜像；没有这个权限时，CNB 清单仍可更新，只是 zip 继续从 GitHub 下载，脚本会给出警告并继续校验清单。
+
+注意：CNB 的 Git 推送走直连（脚本会临时清空 `HTTPS_PROXY/HTTP_PROXY/ALL_PROXY`），否则本机 Clash 7890 可能让 `git push` 卡在 `CloseWait`。

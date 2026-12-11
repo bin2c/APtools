@@ -15,11 +15,12 @@
   - `tools/publish_cnb.ps1`：git push 前清空 `HTTPS_PROXY/HTTP_PROXY/ALL_PROXY` 并加低速超时；Release 创建失败时不再中断，跳过附件上传但继续校验 CNB 清单。
   - `README.md`：CNB 直链改为 `/-/git/raw/main/version.json`。
 - **实测**：
-  - `git push cnb main` ✅ 直连 12.2 秒，`main` + `v0.2.4` tag 已上 CNB。
-  - `https://cnb.cool/ao1sora/APtools/-/git/raw/main/version.json` ✅ 200，`version=0.2.4`，匿名可读。
-  - CNB Release 创建 ❌ `repo-release:rw` 权限不足；zip 暂未上传 CNB。
-- **发布**：v0.2.5 GitHub Release（CNB 清单随 git push 更新为 0.2.5）。
-- **后续待办**：给 CNB 令牌补 `repo-release:rw`（或新建带该权限的令牌）后重跑 `publish_cnb.ps1`，即可上传 CNB zip。
+  - `git push cnb main` ✅ 直连 12.2 秒；`main` + `v0.2.4`、`v0.2.5` 均已上 CNB。
+  - `https://cnb.cool/ao1sora/APtools/-/git/raw/main/version.json` ✅ 200，`version=0.2.5`，匿名可读。
+  - 应用真实检查 ✅ `source=CNB（国内直连） current=0.2.5 latest=0.2.5`，0.43 秒；CNB 已成为主源，GitHub 作为回退。
+  - CNB Release 创建仍 ❌ 403（token 缺 `repo-release:rw`）；CNB 侧的 zip 镜像暂未上传，`version.json` 的下载地址仍指向 GitHub。
+- **发布**：v0.2.5 GitHub Release，资产 SHA256 `6061948e5114c5716c72d785b1355afd8a39cfee08d9818a08d6c14ccfc6e3ed`；CNB `main` 清单同步为 0.2.5。
+- **后续待办**：如需 CNB 侧 zip 镜像，给令牌补 `repo-release:rw` 后重跑 `tools\publish_cnb.ps1`；不加权限也不影响双源检查与更新下载。
 
 ### [2026-12-11] 精简便携包：移除旧 bat，更新器安装时清理残留（v0.2.4）
 
