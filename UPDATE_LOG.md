@@ -2,6 +2,14 @@
 
 ## 更新历史
 
+### [2026-12-12] 新增「启动时自动检查更新」开关
+
+- **类型**：新功能
+- **背景**：更新一直是手动点「检查更新」，想第一时间拿到新版本的人容易忘记。
+- **改动**：设置 → 更新新增开关，默认开启。启动 APtools 后 2.5 秒静默检查一次本体更新，只有发现新版本才提示；已是最新或检查失败都不打扰。
+- **实现**：`AppSettings` 新增 `autoCheckUpdate`（Rust 端 `#[serde(default = "default_true")]`，老配置自动视为开启）；`checkUpdates(silent)` 支持静默模式。
+- **测试**：`npm run lint` ✅；`npm test` 9 files / 39 tests ✅；`cargo test --lib` 15 passed / 2 ignored ✅；`npm run build` ✅。
+
 ### [2026-12-12] 角色图鉴：升级/突破材料汇总替换旧规划面板
 
 - **类型**：内容完善 / 体验优化
