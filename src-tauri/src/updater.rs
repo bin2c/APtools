@@ -48,6 +48,20 @@ pub struct UpdateManifest {
     pub published_at: String,
     #[serde(default)]
     pub data_pack_version: String,
+    #[serde(default)]
+    pub patch: Option<PatchManifest>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatchManifest {
+    pub from_version: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -341,6 +355,26 @@ pub fn check(settings: &AppSettings) -> UpdateCheckResult {
                     notes
                 );
             }
+            // 只有「清单提供补丁 + 补丁正好从当前版本出发」才走增量。
+            let patch = if has_update {
+                manifest.patch.as_ref().filter(|patch| {
+                    !patch.url.trim().is_empty()
+                        && patch.from_version.trim().trim_start_matches('v') == current.as_str()
+                })
+            } else {
+                None
+            };
+            let (patch_available, patch_from_version, patch_url, patch_size, patch_sha256) =
+                match patch {
+                    Some(patch) => (
+                        true,
+                        patch.from_version.clone(),
+                        patch.url.clone(),
+                        patch.size,
+                        patch.sha256.clone(),
+                    ),
+                    None => (false, String::new(), String::new(), 0, String::new()),
+                };
             UpdateCheckResult {
                 current_version: current,
                 latest_version: latest,
@@ -359,6 +393,11 @@ pub fn check(settings: &AppSettings) -> UpdateCheckResult {
                 sha256: manifest.sha256,
                 published_at: manifest.published_at,
                 min_version: manifest.min_version,
+                patch_available,
+                patch_from_version,
+                patch_url,
+                patch_size,
+                patch_sha256,
             }
         }
         Err(err) => UpdateCheckResult {
@@ -375,6 +414,11 @@ pub fn check(settings: &AppSettings) -> UpdateCheckResult {
             sha256: String::new(),
             published_at: String::new(),
             min_version: String::new(),
+            patch_available: false,
+            patch_from_version: String::new(),
+            patch_url: String::new(),
+            patch_size: 0,
+            patch_sha256: String::new(),
         },
     }
 }
@@ -584,14 +628,22 @@ pub async fn download_update(
         .map_err(|err| format!("下载任务异常：{err}"))?
 }
 
-fn build_install_script(zip: &Path, install_dir: &Path, exe: &Path, log: &Path) -> String {
+fn build_install_script(
+    zip: &Path,
+    install_dir: &Path,
+    exe: &Path,
+    log: &Path,
+    is_patch: bool,
+) -> String {
     let quote = |value: &Path| escape_ps_single_quote(&value.to_string_lossy());
+    let is_patch_literal = if is_patch { "$true" } else { "$false" };
     format!(
         r#"$ErrorActionPreference = 'Stop'
 $zip = '{zip}'
 $install = '{install}'
 $exe = '{exe}'
 $log = '{log}'
+$isPatch = {is_patch}
 function Write-Log([string]$message) {{
   ("[" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "] " + $message) | Out-File -FilePath $log -Encoding utf8 -Append
 }}
@@ -609,9 +661,23 @@ try {{
   $tmp = Join-Path $env:TEMP ('aptools-update-' + [guid]::NewGuid().ToString('N'))
   Write-Log "解压更新包到 $tmp"
   Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
-  $src = Join-Path $tmp 'APtools'
-  if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ $src = $tmp }}
-  if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ throw '更新包内未找到 APtools.exe' }}
+  if ($isPatch) {{
+    Write-Log "应用增量补丁"
+    $src = $tmp
+    $deleteFile = Join-Path $tmp '_delete.txt'
+    if (Test-Path $deleteFile) {{
+      Get-Content -LiteralPath $deleteFile -Encoding UTF8 | ForEach-Object {{
+        $rel = $_.Trim()
+        if ($rel -and $rel -notmatch '(^|[\\/])\.\.([\\/]|$)') {{
+          Remove-Item -LiteralPath (Join-Path $install $rel) -Force -ErrorAction SilentlyContinue
+        }}
+      }}
+    }}
+  }} else {{
+    $src = Join-Path $tmp 'APtools'
+    if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ $src = $tmp }}
+    if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ throw '更新包内未找到 APtools.exe' }}
+  }}
 
   # 清理旧版手动 bat / 旧升级脚本，避免更新后残留
   foreach ($legacy in @('一键收菜.bat', '自动出售.bat', '自动孵化.bat', '自动孵化（演练·不点击）.bat', '自动磨坊.bat', '查看图鉴技能进度.bat', '更新并启动.bat', '验证说明-定位重写.txt', 'APtools.exe.new')) {{
@@ -622,7 +688,7 @@ try {{
     Copy-Item -LiteralPath $exe -Destination ($exe + '.bak-old') -Force
   }}
   Write-Log "覆盖安装到 $install"
-  $null = robocopy $src $install /E /NFL /NDL /NJH /NJS /R:2 /W:1
+  $null = robocopy $src $install /E /XF '_delete.txt' '_patch.json' /NFL /NDL /NJH /NJS /R:2 /W:1
   if ($LASTEXITCODE -ge 8) {{ throw "robocopy 失败，退出码 $LASTEXITCODE" }}
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -637,11 +703,16 @@ try {{
         install = quote(install_dir),
         exe = quote(exe),
         log = quote(log),
+        is_patch = is_patch_literal,
     )
 }
 
 /// 启动替换脚本并退出当前进程。脚本会等进程结束后再覆盖文件。
-fn install_update_blocking(app: AppHandle, zip_path: String) -> Result<String, String> {
+fn install_update_blocking(
+    app: AppHandle,
+    zip_path: String,
+    is_patch: bool,
+) -> Result<String, String> {
     let dir = updates_dir(&app)?;
     let zip = PathBuf::from(zip_path.trim());
     let canonical_zip = zip
@@ -662,7 +733,7 @@ fn install_update_blocking(app: AppHandle, zip_path: String) -> Result<String, S
         .to_path_buf();
     let script_path = dir.join("apply_update.ps1");
     let log_path = dir.join("apply_update.log");
-    let script = build_install_script(&canonical_zip, &install_dir, &exe, &log_path);
+    let script = build_install_script(&canonical_zip, &install_dir, &exe, &log_path, is_patch);
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(script.as_bytes());
     fs::write(&script_path, bytes).map_err(|err| format!("写入安装脚本失败：{err}"))?;
@@ -698,8 +769,12 @@ fn install_update_blocking(app: AppHandle, zip_path: String) -> Result<String, S
 }
 
 #[tauri::command]
-pub async fn install_update(app: AppHandle, zip_path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || install_update_blocking(app, zip_path))
+pub async fn install_update(
+    app: AppHandle,
+    zip_path: String,
+    is_patch: bool,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || install_update_blocking(app, zip_path, is_patch))
         .await
         .map_err(|err| format!("安装任务异常：{err}"))?
 }
@@ -791,6 +866,20 @@ mod tests {
         assert_eq!(manifest.version, "0.2.0");
         assert_eq!(manifest.size, 12);
         assert_eq!(manifest.data_pack_version, "2026.12.11");
+        assert!(manifest.patch.is_none());
+    }
+
+    #[test]
+    fn parses_patch_manifest() {
+        let manifest = parse_manifest(
+            r#"{"version":"0.2.6","url":"https://github.com/x/full.zip","size":100,"patch":{"fromVersion":"0.2.5","url":"https://github.com/x/patch.zip","size":30,"sha256":"CD"}}"#,
+            "test",
+        )
+        .unwrap();
+        let patch = manifest.patch.expect("patch should parse");
+        assert_eq!(patch.from_version, "0.2.5");
+        assert_eq!(patch.size, 30);
+        assert_eq!(patch.sha256, "CD");
     }
 
     #[test]
@@ -800,6 +889,7 @@ mod tests {
             Path::new(r"C:\Apps\APtools"),
             Path::new(r"C:\Apps\APtools\APtools.exe"),
             Path::new(r"C:\Temp\apply_update.log"),
+            false,
         );
         assert!(script.contains("Expand-Archive"));
         assert!(script.contains("robocopy $src $install"));
@@ -807,6 +897,18 @@ mod tests {
         assert!(script.contains(r"C:\Apps\APtools\APtools.exe"));
         assert!(script.contains("一键收菜.bat"));
         assert!(script.contains("更新并启动.bat"));
+        assert!(script.contains("$isPatch = $false"));
+
+        let patch_script = build_install_script(
+            Path::new(r"C:\Temp\aptools-patch.zip"),
+            Path::new(r"C:\Apps\APtools"),
+            Path::new(r"C:\Apps\APtools\APtools.exe"),
+            Path::new(r"C:\Temp\apply_update.log"),
+            true,
+        );
+        assert!(patch_script.contains("$isPatch = $true"));
+        assert!(patch_script.contains("_delete.txt"));
+        assert!(patch_script.contains(r"$src = $tmp"));
     }
 
     #[test]

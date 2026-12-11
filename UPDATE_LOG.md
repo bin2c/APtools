@@ -2,6 +2,27 @@
 
 ## 更新历史
 
+### [2026-12-11] 增量更新：变更文件补丁 + 全量回退（v0.2.6）
+
+- **类型**：新功能 / 更新体验
+- **背景**：全量便携包 110.5MB，其中 `python\` 占 77.2MB（1683 个文件，极少变）、`APtools.exe` 28.8MB、`engine\` 4.2MB。每次发版都重下 Python 运行时没有必要。
+- **方案**：变更文件补丁（A 方案）。
+  - `version.json` 新增 `patch: { fromVersion, url, size, sha256 }`。
+  - 发布脚本保留上一版基线，逐文件 SHA256 比较，只打包变化/新增文件，并写 `_delete.txt` 记录删除项。
+  - 更新器仅在「补丁 fromVersion == 当前版本」时提供增量；否则回退全量。
+  - 安装脚本分全量/补丁两种模式：补丁先按 `_delete.txt` 删除旧文件，再 `robocopy /E` 覆盖；失败自动重开旧版。
+- **改动范围**：
+  - `src-tauri/src/models.rs`：`UpdateCheckResult` 增加 `patchAvailable/patchFromVersion/patchUrl/patchSize/patchSha256`。
+  - `src-tauri/src/updater.rs`：解析 `patch`、检查版本匹配、补丁安装脚本、`install_update(is_patch)`；新增 patch 清单单测。
+  - `src/types/app.ts` / `nativeBridge.ts` / `SettingsView.tsx`：增量/完整两个下载按钮、增量进度、安装提示与「改下完整包」。
+  - `tools/publish_release.ps1`：基线提取/更新、逐文件 diff、补丁 zip、`patch` 清单字段、补丁资产上传；CNB 推送改为直连。
+- **测试情况**：
+  - `cargo test --lib` ✅ 15 passed / 2 ignored（新增 patch 清单解析与补丁安装脚本断言）。
+  - `npm run lint` ✅；`npm test` ✅ 9 files / 38 tests。
+  - 发布时生成 0.2.5→0.2.6 补丁，校验补丁大小、`_delete.txt`、解压覆盖到 0.2.5 沙盒目录后 exe 版本变为 0.2.6。
+- **发布**：v0.2.6（回填 SHA 与补丁大小）。
+- **说明**：0.2.6 是第一个支持增量的版本，0.2.5 旧版不认 patch 会走全量；真正的日常增量从 0.2.7 开始。
+
 ### [2026-12-11] 修复 CNB 更新源直链与推送卡死（v0.2.5）
 
 - **类型**：Bug 修复 / CNB 接入

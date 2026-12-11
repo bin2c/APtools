@@ -534,8 +534,8 @@ export const nativeBridge = {
       return invoke<UpdateCheckResult>("check_for_updates");
     }
     return {
-      currentVersion: "0.2.0",
-      latestVersion: "0.2.0",
+      currentVersion: "0.2.5",
+      latestVersion: "0.2.5",
       hasUpdate: false,
       source: "浏览器预览（未连接更新源）",
       dataPackVersion: "内置",
@@ -547,6 +547,11 @@ export const nativeBridge = {
       sha256: "",
       publishedAt: "",
       minVersion: "",
+      patchAvailable: false,
+      patchFromVersion: "",
+      patchUrl: "",
+      patchSize: 0,
+      patchSha256: "",
     };
   },
 
@@ -568,11 +573,11 @@ export const nativeBridge = {
     return invoke<UpdateDownloadResult>("download_update", { url, sha256, size });
   },
 
-  async installUpdate(zipPath: string): Promise<string> {
+  async installUpdate(zipPath: string, isPatch = false): Promise<string> {
     if (!isTauriRuntime()) {
       throw new Error("浏览器预览模式不支持安装更新");
     }
-    return invoke<string>("install_update", { zipPath });
+    return invoke<string>("install_update", { zipPath, isPatch });
   },
 
   async openUpdateFolder(): Promise<string> {

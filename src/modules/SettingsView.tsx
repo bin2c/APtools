@@ -55,9 +55,13 @@ export function SettingsView() {
   const [newAlarmTrigger, setNewAlarmTrigger] = useState("每日 20:00");
   const [appVersion, setAppVersion] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [downloadKind, setDownloadKind] = useState<"patch" | "full" | null>(null);
   const [downloadProgress, setDownloadProgress] =
     useState<UpdateDownloadProgress | null>(null);
-  const [downloaded, setDownloaded] = useState<UpdateDownloadResult | null>(null);
+  const [downloaded, setDownloaded] = useState<{
+    result: UpdateDownloadResult;
+    isPatch: boolean;
+  } | null>(null);
   const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
@@ -83,42 +87,53 @@ export function SettingsView() {
     setDownloadProgress(null);
   }, [updateResult]);
 
-  const handleDownloadUpdate = async () => {
-    if (!updateResult?.downloadUrl) {
-      notify("版本清单里没有下载地址，请稍后再试或切换更新源");
+  const handleDownloadUpdate = async (isPatch = false) => {
+    if (!updateResult) return;
+    const url = isPatch ? updateResult.patchUrl : updateResult.downloadUrl;
+    const sha = isPatch ? updateResult.patchSha256 : updateResult.sha256;
+    const size = isPatch ? updateResult.patchSize : updateResult.downloadSize;
+    if (!url) {
+      notify(
+        isPatch
+          ? "当前版本没有可用的增量包，请下载完整包"
+          : "版本清单里没有下载地址，请稍后再试或切换更新源",
+      );
       return;
     }
     setDownloading(true);
+    setDownloadKind(isPatch ? "patch" : "full");
     setDownloadProgress(null);
     setDownloaded(null);
     try {
-      const result = await nativeBridge.downloadUpdate(
-        updateResult.downloadUrl,
-        updateResult.sha256,
-        updateResult.downloadSize,
-      );
-      setDownloaded(result);
+      const result = await nativeBridge.downloadUpdate(url, sha, size);
+      setDownloaded({ result, isPatch });
       notify(
         result.verified
-          ? "更新包下载完成，SHA256 校验通过"
-          : "更新包下载完成（清单未提供 SHA256，未做完整性校验）",
+          ? `${isPatch ? "增量包" : "完整包"}下载完成，SHA256 校验通过`
+          : `${isPatch ? "增量包" : "完整包"}下载完成（清单未提供 SHA256，未做完整性校验）`,
       );
     } catch (err) {
-      notify(`下载更新包失败：${String(err)}`);
+      notify(`下载${isPatch ? "增量包" : "更新包"}失败：${String(err)}`);
     } finally {
       setDownloading(false);
+      setDownloadKind(null);
     }
   };
 
   const handleInstallUpdate = async () => {
     if (!downloaded) return;
     const confirmed = window.confirm(
-      "安装会关闭 APtools、覆盖程序文件，然后自动重启。\n用户数据保存在独立的数据目录，不会丢失。\n\n继续安装吗？",
+      downloaded.isPatch
+        ? "将安装增量补丁：关闭 APtools、覆盖有变化的文件，然后自动重启。\n如果补丁安装失败，程序会自动重新打开；你也可以再下载完整包。\n用户数据保存在独立的数据目录，不会丢失。\n\n继续吗？"
+        : "安装会关闭 APtools、覆盖程序文件，然后自动重启。\n用户数据保存在独立的数据目录，不会丢失。\n\n继续安装吗？",
     );
     if (!confirmed) return;
     setInstalling(true);
     try {
-      const message = await nativeBridge.installUpdate(downloaded.path);
+      const message = await nativeBridge.installUpdate(
+        downloaded.result.path,
+        downloaded.isPatch,
+      );
       notify(message);
     } catch (err) {
       setInstalling(false);
@@ -635,7 +650,14 @@ export function SettingsView() {
                   {updateResult.hasUpdate && (
                     <div className="pt-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--text-secondary)]">
-                        <span>安装包：{formatBytes(updateResult.downloadSize)}</span>
+                        <span>完整包：{formatBytes(updateResult.downloadSize)}</span>
+                        {updateResult.patchAvailable && (
+                          <span className="text-[var(--accent)] font-medium">
+                            增量包：{formatBytes(updateResult.patchSize)}（v
+                            {updateResult.patchFromVersion} → v
+                            {updateResult.latestVersion}）
+                          </span>
+                        )}
                         {updateResult.publishedAt && (
                           <span>发布：{updateResult.publishedAt.slice(0, 10)}</span>
                         )}
@@ -665,11 +687,11 @@ export function SettingsView() {
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {!downloaded && (
+                        {!downloaded && updateResult.patchAvailable && (
                           <button
                             type="button"
-                            onClick={() => void handleDownloadUpdate()}
-                            disabled={downloading || !updateResult.downloadUrl}
+                            onClick={() => void handleDownloadUpdate(true)}
+                            disabled={downloading}
                             className="h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                             style={{
                               backgroundColor: "var(--accent)",
@@ -678,9 +700,38 @@ export function SettingsView() {
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>
-                              {downloading
-                                ? `下载中 ${Math.round(downloadProgress?.percent ?? 0)}%`
-                                : "下载更新包"}
+                              {downloading && downloadKind === "patch"
+                                ? `下载增量包 ${Math.round(downloadProgress?.percent ?? 0)}%`
+                                : `增量更新 ${formatBytes(updateResult.patchSize)}`}
+                            </span>
+                          </button>
+                        )}
+                        {!downloaded && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadUpdate(false)}
+                            disabled={downloading || !updateResult.downloadUrl}
+                            className={`h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                              updateResult.patchAvailable
+                                ? "border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
+                                : ""
+                            }`}
+                            style={
+                              updateResult.patchAvailable
+                                ? undefined
+                                : {
+                                    backgroundColor: "var(--accent)",
+                                    color: "var(--accent-fg)",
+                                  }
+                            }
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>
+                              {downloading && downloadKind === "full"
+                                ? `下载完整包 ${Math.round(downloadProgress?.percent ?? 0)}%`
+                                : updateResult.patchAvailable
+                                  ? `完整包 ${formatBytes(updateResult.downloadSize)}`
+                                  : `下载完整包 ${formatBytes(updateResult.downloadSize)}`}
                             </span>
                           </button>
                         )}
@@ -699,7 +750,13 @@ export function SettingsView() {
                               <RefreshCw
                                 className={`w-3.5 h-3.5 ${installing ? "animate-spin" : ""}`}
                               />
-                              <span>{installing ? "正在启动安装..." : "立即安装并重启"}</span>
+                              <span>
+                                {installing
+                                  ? "正在启动安装..."
+                                  : downloaded.isPatch
+                                    ? "安装增量补丁并重启"
+                                    : "立即安装并重启"}
+                              </span>
                             </button>
                             <button
                               type="button"
@@ -709,9 +766,23 @@ export function SettingsView() {
                               <FolderOpen className="w-3.5 h-3.5" />
                               <span>打开下载目录</span>
                             </button>
+                            {downloaded.isPatch && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDownloaded(null);
+                                  void handleDownloadUpdate(false);
+                                }}
+                                disabled={downloading}
+                                className="h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)] disabled:opacity-50"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>改下完整包</span>
+                              </button>
+                            )}
                           </>
                         )}
-                        {!updateResult.downloadUrl && (
+                        {!updateResult.downloadUrl && !updateResult.patchAvailable && (
                           <span className="text-[var(--text-muted)]">
                             该清单未提供下载直链，请到发布页手动下载
                           </span>

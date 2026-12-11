@@ -51,6 +51,15 @@ Set-Location $RepoRoot
 
 $Version = $Version.Trim().TrimStart("v")
 if (-not $Version) { throw "Version is required" }
+
+# 增量补丁需要上一版作为基线；先读旧 version.json（后面 npm version 会改写它）。
+$PreviousVersion = ""
+$existingManifest = Join-Path $RepoRoot "version.json"
+if (Test-Path $existingManifest) {
+  try {
+    $PreviousVersion = [string]((Get-Content $existingManifest -Raw -Encoding UTF8 | ConvertFrom-Json).version)
+  } catch { $PreviousVersion = "" }
+}
 if ($NotesFile) {
   if (-not (Test-Path $NotesFile)) { throw "NotesFile not found: $NotesFile" }
   $Notes = (Get-Content -LiteralPath $NotesFile -Raw -Encoding UTF8).Trim()
@@ -70,6 +79,14 @@ $ZipPath = Join-Path $RepoRoot "release_portable\$ZipName"
 $ManifestPath = Join-Path $RepoRoot "version.json"
 $DownloadUrl = "https://github.com/$GitHubRepo/releases/download/$Tag/$ZipName"
 
+# 增量补丁：与上一版逐文件比 SHA256，只打包变化/新增文件 + 删除清单。
+$PatchName = if ($PreviousVersion) { "APtools-v$Version-patch-from-v$PreviousVersion.zip" } else { "" }
+$PatchPath = if ($PatchName) { Join-Path $RepoRoot "release_portable\$PatchName" } else { "" }
+$PatchUrl = if ($PatchName) { "https://github.com/$GitHubRepo/releases/download/$Tag/$PatchName" } else { "" }
+$BaselineRoot = Join-Path $RepoRoot "release_portable\_baseline"
+$BaselineApp = Join-Path $BaselineRoot "APtools"
+$BaselineVersionFile = Join-Path $BaselineRoot "version.txt"
+
 function Write-Step([string]$Message) {
   Write-Host ""
   Write-Host "==> $Message" -ForegroundColor Cyan
@@ -78,6 +95,15 @@ function Write-Step([string]$Message) {
 function Write-Utf8NoBom([string]$Path, [string]$Text) {
   $utf8 = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText($Path, $Text, $utf8)
+}
+
+function Get-RelativeHashMap([string]$Root) {
+  $map = @{}
+  Get-ChildItem -LiteralPath $Root -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($Root.Length + 1)
+    $map[$rel] = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash
+  }
+  return $map
 }
 
 function Get-GitToken([string]$HostName) {
@@ -227,6 +253,80 @@ Write-Host ("    size: {0:N1} MB" -f ($zipSize / 1MB))
 Write-Host "    sha256: $zipSha"
 
 # ---------------------------------------------------------------------------
+# 3.5 incremental patch (changed files + delete list, flat zip)
+# ---------------------------------------------------------------------------
+$patchSize = 0
+$patchSha = ""
+$patchBuilt = $false
+
+if ($PreviousVersion -and -not $SkipZip) {
+  $prevZip = Join-Path $RepoRoot "release_portable\APtools-v$PreviousVersion-win64-portable.zip"
+  $baselineReady = (Test-Path $BaselineVersionFile) -and
+    ((Get-Content $BaselineVersionFile -Raw).Trim() -eq $PreviousVersion) -and
+    (Test-Path (Join-Path $BaselineApp 'APtools.exe'))
+
+  if (-not $baselineReady -and (Test-Path $prevZip)) {
+    Write-Step "Prepare incremental baseline v$PreviousVersion"
+    if (Test-Path $BaselineRoot) { Remove-Item $BaselineRoot -Recurse -Force }
+    $extract = Join-Path $BaselineRoot "_extract"
+    New-Item -ItemType Directory -Path $extract -Force | Out-Null
+    Expand-Archive -LiteralPath $prevZip -DestinationPath $extract -Force
+    $baseSrc = Join-Path $extract "APtools"
+    if (-not (Test-Path (Join-Path $baseSrc 'APtools.exe'))) { $baseSrc = $extract }
+    New-Item -ItemType Directory -Path $BaselineApp -Force | Out-Null
+    $null = robocopy $baseSrc $BaselineApp /E /NFL /NDL /NJH /NJS /R:2 /W:1
+    if ($LASTEXITCODE -ge 8) { throw "baseline copy failed: $LASTEXITCODE" }
+    Remove-Item $extract -Recurse -Force
+    Write-Utf8NoBom $BaselineVersionFile $PreviousVersion
+    $baselineReady = $true
+  }
+
+  if ($baselineReady) {
+    Write-Step "Build incremental patch v$PreviousVersion -> v$Version"
+    $currentMap = Get-RelativeHashMap $PortableDir
+    $baseMap = Get-RelativeHashMap $BaselineApp
+    $changed = @($currentMap.Keys | Where-Object {
+      -not $baseMap.ContainsKey($_) -or $baseMap[$_] -ne $currentMap[$_]
+    } | Sort-Object)
+    $deleted = @($baseMap.Keys | Where-Object { -not $currentMap.ContainsKey($_) } | Sort-Object)
+
+    if ($changed.Count -gt 0 -or $deleted.Count -gt 0) {
+      $patchStage = Join-Path $StagingRoot "patch"
+      if (Test-Path $patchStage) { Remove-Item $patchStage -Recurse -Force }
+      New-Item -ItemType Directory -Path $patchStage -Force | Out-Null
+      foreach ($rel in $changed) {
+        $dest = Join-Path $patchStage $rel
+        $parent = Split-Path $dest -Parent
+        if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+        Copy-Item -LiteralPath (Join-Path $PortableDir $rel) -Destination $dest -Force
+      }
+      if ($deleted.Count -gt 0) {
+        Write-Utf8NoBom (Join-Path $patchStage "_delete.txt") (($deleted -join "`r`n") + "`r`n")
+      }
+      if (Test-Path $PatchPath) { Remove-Item $PatchPath -Force }
+      [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $patchStage,
+        $PatchPath,
+        [System.IO.Compression.CompressionLevel]::Optimal,
+        $false
+      )
+      $patchSize = (Get-Item $PatchPath).Length
+      $patchSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $PatchPath).Hash.ToLower()
+      $patchBuilt = $true
+      Write-Host ("    patch: {0} changed, {1} deleted, {2:N1} MB" -f $changed.Count, $deleted.Count, ($patchSize / 1MB))
+      Write-Host "    patch sha256: $patchSha"
+      Remove-Item $patchStage -Recurse -Force
+    } else {
+      Write-Host "    no file changes; patch skipped"
+    }
+  } else {
+    Write-Warning "Previous portable zip not found; incremental patch skipped"
+  }
+} elseif ($SkipZip) {
+  Write-Host "    -SkipZip: incremental patch skipped"
+}
+
+# ---------------------------------------------------------------------------
 # 4. version.json
 # ---------------------------------------------------------------------------
 if (-not $SkipManifest) {
@@ -242,7 +342,15 @@ if (-not $SkipManifest) {
     publishedAt      = (Get-Date).ToString("o")
     dataPackVersion  = $DataPackVersion
   }
-  $manifestJson = $manifest | ConvertTo-Json -Depth 4
+  if ($patchBuilt) {
+    $manifest.patch = [ordered]@{
+      fromVersion = $PreviousVersion
+      url         = $PatchUrl
+      size        = $patchSize
+      sha256      = $patchSha
+    }
+  }
+  $manifestJson = $manifest | ConvertTo-Json -Depth 5
   Write-Utf8NoBom $ManifestPath $manifestJson
   Get-Content $ManifestPath
 } else {
@@ -274,12 +382,30 @@ if (-not $SkipPush) {
   if (-not $SkipCnbRelease) { $cnbToken = Get-GitToken "cnb.cool" }
   $cnbRemote = git remote | Where-Object { $_ -eq "cnb" }
   if ($cnbToken -and $cnbRemote) {
-    Write-Step "Push to CNB"
-    git push cnb main
-    if ($LASTEXITCODE -eq 0) {
-      git push cnb "refs/tags/$Tag" --force
-    } else {
-      Write-Warning "CNB push failed; continuing with GitHub only"
+    Write-Step "Push to CNB (direct, no proxy)"
+    $oldHttps = $env:HTTPS_PROXY
+    $oldHttp = $env:HTTP_PROXY
+    $oldAll = $env:ALL_PROXY
+    $oldPrompt = $env:GIT_TERMINAL_PROMPT
+    $oldGcm = $env:GCM_INTERACTIVE
+    $env:HTTPS_PROXY = ""
+    $env:HTTP_PROXY = ""
+    $env:ALL_PROXY = ""
+    $env:GIT_TERMINAL_PROMPT = "0"
+    $env:GCM_INTERACTIVE = "Never"
+    try {
+      git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 push cnb main
+      if ($LASTEXITCODE -eq 0) {
+        git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 push cnb "refs/tags/$Tag" --force
+      } else {
+        Write-Warning "CNB push failed; continuing with GitHub only"
+      }
+    } finally {
+      $env:HTTPS_PROXY = $oldHttps
+      $env:HTTP_PROXY = $oldHttp
+      $env:ALL_PROXY = $oldAll
+      $env:GIT_TERMINAL_PROMPT = $oldPrompt
+      $env:GCM_INTERACTIVE = $oldGcm
     }
   } else {
     Write-Warning "CNB token/remote not available; skipped CNB git push"
@@ -326,23 +452,32 @@ if (-not $SkipGithubRelease) {
     }
   }
 
+  $uploadAssets = @(@{ Name = $ZipName; Path = $ZipPath })
+  if ($patchBuilt -and $PatchPath -and (Test-Path $PatchPath)) {
+    $uploadAssets += @{ Name = $PatchName; Path = $PatchPath }
+  }
+
   $assets = Invoke-JsonRequest -Uri "https://api.github.com/repos/$GitHubRepo/releases/$($release.id)/assets" -Headers $ghHeaders
   foreach ($asset in $assets) {
-    if ($asset.name -eq $ZipName) {
-      Invoke-JsonRequest -Uri "https://api.github.com/repos/$GitHubRepo/releases/assets/$($asset.id)" -Method Delete -Headers $ghHeaders | Out-Null
+    foreach ($upload in $uploadAssets) {
+      if ($asset.name -eq $upload.Name) {
+        Invoke-JsonRequest -Uri "https://api.github.com/repos/$GitHubRepo/releases/assets/$($asset.id)" -Method Delete -Headers $ghHeaders | Out-Null
+      }
     }
   }
 
-  Write-Host "    uploading $ZipName (curl streaming) ..."
-  # PS 5.1 的 Invoke-RestMethod -InFile 在 100MB+ 会长时间无进展；curl 流式上传更可靠。
-  # 上传单独走直连：本机代理（7890）会把 110MB 上传卡到超时。
-  & curl.exe -sS -f --noproxy "*" --retry 3 --retry-delay 5 -X POST `
-    -H "Authorization: token $token" `
-    -H "Accept: application/vnd.github+json" `
-    -H "Content-Type: application/zip" `
-    --data-binary "@$ZipPath" `
-    "https://uploads.github.com/repos/$GitHubRepo/releases/$($release.id)/assets?name=$ZipName"
-  if ($LASTEXITCODE -ne 0) { throw "GitHub asset upload failed (curl exit $LASTEXITCODE)" }
+  foreach ($upload in $uploadAssets) {
+    Write-Host "    uploading $($upload.Name) (curl streaming) ..."
+    # PS 5.1 的 Invoke-RestMethod -InFile 在 100MB+ 会长时间无进展；curl 流式上传更可靠。
+    # 上传单独走直连：本机代理（7890）会把 110MB 上传卡到超时。
+    & curl.exe -sS -f --noproxy "*" --retry 3 --retry-delay 5 -X POST `
+      -H "Authorization: token $token" `
+      -H "Accept: application/vnd.github+json" `
+      -H "Content-Type: application/zip" `
+      --data-binary "@$($upload.Path)" `
+      "https://uploads.github.com/repos/$GitHubRepo/releases/$($release.id)/assets?name=$($upload.Name)"
+    if ($LASTEXITCODE -ne 0) { throw "GitHub asset upload failed for $($upload.Name) (curl exit $LASTEXITCODE)" }
+  }
   Write-Host "    GitHub release ready: https://github.com/$GitHubRepo/releases/tag/$Tag" -ForegroundColor Green
 }
 
@@ -403,8 +538,20 @@ if (-not $SkipCnbRelease) {
   }
 }
 
+# 记录本版作为下一版的增量基线
+if (-not $SkipPush -and (Test-Path $PortableDir)) {
+  Write-Step "Update incremental baseline to v$Version"
+  if (Test-Path $BaselineRoot) { Remove-Item $BaselineRoot -Recurse -Force }
+  New-Item -ItemType Directory -Path $BaselineApp -Force | Out-Null
+  $null = robocopy $PortableDir $BaselineApp /E /NFL /NDL /NJH /NJS /R:2 /W:1
+  if ($LASTEXITCODE -ge 8) { throw "baseline update failed: $LASTEXITCODE" }
+  Write-Utf8NoBom $BaselineVersionFile $Version
+  Write-Host "    baseline: $BaselineApp (v$Version)"
+}
+
 Write-Step "Done"
 Write-Host "Version : v$Version"
 Write-Host "Zip     : $ZipPath"
 Write-Host "Manifest: $ManifestPath"
 Write-Host "Download: $DownloadUrl"
+if ($patchBuilt) { Write-Host "Patch   : $PatchPath ($([math]::Round($patchSize / 1MB, 1)) MB)" }

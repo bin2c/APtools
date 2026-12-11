@@ -151,6 +151,12 @@ export interface UpdateCheckResult {
   sha256: string;
   publishedAt: string;
   minVersion: string;
+  /** 是否提供从当前版本出发的增量补丁 */
+  patchAvailable: boolean;
+  patchFromVersion: string;
+  patchUrl: string;
+  patchSize: number;
+  patchSha256: string;
 }
 
 export interface UpdateDownloadResult {

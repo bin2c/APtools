@@ -150,6 +150,12 @@ pub struct UpdateCheckResult {
     pub sha256: String,
     pub published_at: String,
     pub min_version: String,
+    /// 是否提供从当前版本出发的增量包
+    pub patch_available: bool,
+    pub patch_from_version: String,
+    pub patch_url: String,
+    pub patch_size: u64,
+    pub patch_sha256: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
