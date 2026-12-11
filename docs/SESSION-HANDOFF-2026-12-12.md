@@ -8,7 +8,7 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 10 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
+- 本地 `main` 比 `github/main` **多 11 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
 - 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
 
 ```text
@@ -33,7 +33,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ---
 
-## 3. 本地未发布的 10 个提交（就是“这批”）
+## 3. 本地未发布的 11 个提交（就是“这批”）
 
 | commit | 内容 | 主要文件 |
 |---|---|---|
@@ -46,7 +46,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | `191542c` | 设置页「内置更新器」改名「更新设置」 | `SettingsView.tsx` |
 | `3bd4c06` | 本次会话交接文档 | `docs/SESSION-HANDOFF-2026-12-12.md` |
 | 第 9 条 | **新增「游戏数据」模块**：韩网概率公示 5 板块（属性克制图位随后删除） | `src/modules/gamedata/*`、`src/data/probability.ts`、`src/utils/probabilityTable.ts`、`public/probability.json`、`tools/fetch_probability.py` |
-| 第 10 条（HEAD） | 角色图鉴栏位重排（材料→奇波→套装→队友，灵子在右）+ 游戏数据去掉属性克制 | `CharacterGuideView.tsx`、`GameDataView.tsx`、README、UPDATE_LOG |
+| 第 10 条 | 角色图鉴栏位重排（材料→奇波→套装→队友，灵子在右）+ 游戏数据去掉属性克制 | `CharacterGuideView.tsx`、`GameDataView.tsx`、README、UPDATE_LOG |
+| 第 11 条（HEAD） | 自动任务拆成三个独立任务页（地图 Boss / 刷银币 不再共用界面） | `AutoTaskView.tsx`、`MapBossPanel.tsx`、`SilverFarmPanel.tsx`、`autoTaskShared.tsx` |
 
 ### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
 
