@@ -81,6 +81,11 @@ function Write-Utf8NoBom([string]$Path, [string]$Text) {
 }
 
 function Get-GitToken([string]$HostName) {
+  # 缺少凭据时 GCM 可能弹窗等待，脚本在后台跑就会永久挂起；这里强制非交互。
+  $oldGcm = $env:GCM_INTERACTIVE
+  $oldPrompt = $env:GIT_TERMINAL_PROMPT
+  $env:GCM_INTERACTIVE = "Never"
+  $env:GIT_TERMINAL_PROMPT = "0"
   try {
     $payload = "protocol=https`nhost=$HostName`n`n"
     $output = $payload | git credential fill 2>$null
@@ -90,6 +95,9 @@ function Get-GitToken([string]$HostName) {
     return ($line -replace "^password=", "")
   } catch {
     return $null
+  } finally {
+    $env:GCM_INTERACTIVE = $oldGcm
+    $env:GIT_TERMINAL_PROMPT = $oldPrompt
   }
 }
 
@@ -237,7 +245,8 @@ if (-not $SkipPush) {
   git push github "refs/tags/$Tag" --force
   if ($LASTEXITCODE -ne 0) { throw "git push github tag failed" }
 
-  $cnbToken = Get-GitToken "cnb.cool"
+  $cnbToken = $null
+  if (-not $SkipCnbRelease) { $cnbToken = Get-GitToken "cnb.cool" }
   $cnbRemote = git remote | Where-Object { $_ -eq "cnb" }
   if ($cnbToken -and $cnbRemote) {
     Write-Step "Push to CNB"
@@ -300,8 +309,9 @@ if (-not $SkipGithubRelease) {
   }
 
   Write-Host "    uploading $ZipName (curl streaming) ..."
-  # PowerShell 5.1 的 Invoke-RestMethod -InFile 在 100MB+ 会长时间无进展；curl 直接流式上传更可靠。
-  & curl.exe -sS -f --retry 3 --retry-delay 5 -X POST `
+  # PS 5.1 的 Invoke-RestMethod -InFile 在 100MB+ 会长时间无进展；curl 流式上传更可靠。
+  # 上传单独走直连：本机代理（7890）会把 110MB 上传卡到超时。
+  & curl.exe -sS -f --noproxy "*" --retry 3 --retry-delay 5 -X POST `
     -H "Authorization: token $token" `
     -H "Accept: application/vnd.github+json" `
     -H "Content-Type: application/zip" `
@@ -353,7 +363,7 @@ if (-not $SkipCnbRelease) {
       }
 
       Write-Host "    uploading to CNB (curl streaming) ..."
-      & curl.exe -sS -f --retry 3 --retry-delay 5 -X PUT `
+      & curl.exe -sS -f --noproxy "*" --retry 3 --retry-delay 5 -X PUT `
         -H "Content-Type: application/octet-stream" `
         --data-binary "@$ZipPath" `
         $uploadInfo.upload_url
