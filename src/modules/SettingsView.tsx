@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
   Bell,
   Download,
   FileWarning,
+  FolderOpen,
   Keyboard,
   Moon,
   Plus,
@@ -16,7 +17,18 @@ import {
 import { playBuiltinSound } from "@/services/audioAlert";
 import { nativeBridge } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
-import type { AlarmRule } from "@/types/app";
+import type {
+  AlarmRule,
+  UpdateDownloadProgress,
+  UpdateDownloadResult,
+} from "@/types/app";
+
+function formatBytes(bytes: number): string {
+  if (!bytes) return "未知";
+  const mb = bytes / 1024 / 1024;
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 type SettingsTab = "general" | "alarms" | "automation" | "updater";
 
@@ -41,6 +53,78 @@ export function SettingsView() {
   const [tab, setTab] = useState<SettingsTab>("general");
   const [newAlarmName, setNewAlarmName] = useState("");
   const [newAlarmTrigger, setNewAlarmTrigger] = useState("每日 20:00");
+  const [appVersion, setAppVersion] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [downloadProgress, setDownloadProgress] =
+    useState<UpdateDownloadProgress | null>(null);
+  const [downloaded, setDownloaded] = useState<UpdateDownloadResult | null>(null);
+  const [installing, setInstalling] = useState(false);
+
+  useEffect(() => {
+    void nativeBridge
+      .getAppVersion()
+      .then(setAppVersion)
+      .catch(() => setAppVersion(""));
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void nativeBridge
+      .onUpdateDownloadProgress((progress) => setDownloadProgress(progress))
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => unlisten?.();
+  }, []);
+
+  useEffect(() => {
+    setDownloaded(null);
+    setDownloadProgress(null);
+  }, [updateResult]);
+
+  const handleDownloadUpdate = async () => {
+    if (!updateResult?.downloadUrl) {
+      notify("版本清单里没有下载地址，请稍后再试或切换更新源");
+      return;
+    }
+    setDownloading(true);
+    setDownloadProgress(null);
+    setDownloaded(null);
+    try {
+      const result = await nativeBridge.downloadUpdate(
+        updateResult.downloadUrl,
+        updateResult.sha256,
+        updateResult.downloadSize,
+      );
+      setDownloaded(result);
+      notify(
+        result.verified
+          ? "更新包下载完成，SHA256 校验通过"
+          : "更新包下载完成（清单未提供 SHA256，未做完整性校验）",
+      );
+    } catch (err) {
+      notify(`下载更新包失败：${String(err)}`);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!downloaded) return;
+    const confirmed = window.confirm(
+      "安装会关闭 APtools、覆盖程序文件，然后自动重启。\n用户数据保存在独立的数据目录，不会丢失。\n\n继续安装吗？",
+    );
+    if (!confirmed) return;
+    setInstalling(true);
+    try {
+      const message = await nativeBridge.installUpdate(downloaded.path);
+      notify(message);
+    } catch (err) {
+      setInstalling(false);
+      notify(`安装更新失败：${String(err)}`);
+    }
+  };
 
   const handleAddAlarm = () => {
     const trimmed = newAlarmName.trim();
@@ -442,7 +526,8 @@ export function SettingsView() {
                     APtools 本体与数据包更新
                   </div>
                   <div className="text-xs text-[var(--text-secondary)] tabular">
-                    当前版本 v0.1.0 · 本体签名升级与离线地图/图鉴数据包独立热更
+                    当前版本 v{appVersion || updateResult?.currentVersion || "—"} ·
+                    国内 CNB 主源，GitHub 自动容灾
                   </div>
                 </div>
                 <button
@@ -462,13 +547,13 @@ export function SettingsView() {
                 </button>
               </div>
 
-              <div className="p-4 flex items-center justify-between gap-4">
+              <div className="p-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="text-[15px] font-semibold text-[var(--text-primary)]">
                     更新通道与下载源
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    支持 GitHub Releases 与 Gitee 国内镜像自动容灾回退
+                    自动 = CNB（国内直连）优先，失败回退 GitHub；也可固定单源或填自定义清单直链
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -488,38 +573,52 @@ export function SettingsView() {
                     value={settings.updateMirror}
                     onChange={(e) =>
                       void updateSettings({
-                        updateMirror: e.target.value as "auto" | "github" | "gitee",
+                        updateMirror: e.target.value as
+                          | "auto"
+                          | "cnb"
+                          | "github"
+                          | "custom",
                       })
                     }
                     className="h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]"
                   >
                     <option value="auto">自动双源</option>
-                    <option value="github">GitHub Releases</option>
-                    <option value="gitee">Gitee 镜像</option>
+                    <option value="cnb">CNB 国内直连</option>
+                    <option value="github">GitHub</option>
+                    <option value="custom">自定义清单</option>
                   </select>
                 </div>
               </div>
 
-              <div className="p-4 space-y-1.5">
-                <label className="text-xs font-medium text-[var(--text-primary)] block">
-                  自定义 Gitee 镜像仓库地址（可选）
-                </label>
-                <input
-                  type="url"
-                  placeholder="https://gitee.com/your-org/aptools"
-                  value={settings.giteeMirrorUrl}
-                  onChange={(e) =>
-                    void updateSettings({ giteeMirrorUrl: e.target.value })
-                  }
-                  className="w-full h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                />
-              </div>
+              {(settings.updateMirror === "custom" ||
+                settings.updateMirror === "gitee") && (
+                <div className="p-4 space-y-1.5">
+                  <label className="text-xs font-medium text-[var(--text-primary)] block">
+                    自定义版本清单直链（version.json）
+                  </label>
+                  <input
+                    type="url"
+                    placeholder="https://example.com/aptools/version.json"
+                    value={settings.giteeMirrorUrl}
+                    onChange={(e) =>
+                      void updateSettings({ giteeMirrorUrl: e.target.value })
+                    }
+                    className="w-full h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  />
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    填到 .json 文件本身；填目录则自动补 /version.json。
+                  </p>
+                </div>
+              )}
 
               {updateResult && (
-                <div className="p-4 bg-[var(--bg-elevated)] text-xs space-y-1">
-                  <div className="flex items-center justify-between font-medium text-[var(--text-primary)] tabular">
+                <div className="p-4 bg-[var(--bg-elevated)] text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-medium text-[var(--text-primary)] tabular">
                     <span>
-                      本体：v{updateResult.currentVersion} → v{updateResult.latestVersion}
+                      本体：v{updateResult.currentVersion} →{" "}
+                      {updateResult.hasUpdate
+                        ? `v${updateResult.latestVersion}`
+                        : "已是最新"}
                     </span>
                     <span className="text-[var(--text-secondary)]">
                       数据包：{updateResult.dataPackVersion}
@@ -528,7 +627,96 @@ export function SettingsView() {
                   <div className="text-[var(--text-secondary)]">
                     来源：{updateResult.source}
                   </div>
-                  <p className="text-[var(--text-muted)] pt-1">{updateResult.notes}</p>
+                  <p className="text-[var(--text-muted)] whitespace-pre-wrap">
+                    {updateResult.notes}
+                  </p>
+                  {updateResult.hasUpdate && (
+                    <div className="pt-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--text-secondary)]">
+                        <span>安装包：{formatBytes(updateResult.downloadSize)}</span>
+                        {updateResult.publishedAt && (
+                          <span>发布：{updateResult.publishedAt.slice(0, 10)}</span>
+                        )}
+                        {updateResult.sha256 && (
+                          <span className="truncate max-w-[280px]">
+                            SHA256：{updateResult.sha256.slice(0, 16)}…
+                          </span>
+                        )}
+                      </div>
+
+                      {downloading && downloadProgress && (
+                        <div className="space-y-1">
+                          <div className="h-1.5 rounded-full bg-[var(--bg-panel)] overflow-hidden">
+                            <div
+                              className="h-full bg-[var(--accent)] transition-all"
+                              style={{
+                                width: `${Math.min(100, Math.max(0, downloadProgress.percent))}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] tabular">
+                            {formatBytes(downloadProgress.downloaded)} /{" "}
+                            {formatBytes(downloadProgress.total)} ·{" "}
+                            {Math.round(downloadProgress.percent)}%
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!downloaded && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadUpdate()}
+                            disabled={downloading || !updateResult.downloadUrl}
+                            className="h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            style={{
+                              backgroundColor: "var(--accent)",
+                              color: "var(--accent-fg)",
+                            }}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>
+                              {downloading
+                                ? `下载中 ${Math.round(downloadProgress?.percent ?? 0)}%`
+                                : "下载更新包"}
+                            </span>
+                          </button>
+                        )}
+                        {downloaded && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleInstallUpdate()}
+                              disabled={installing}
+                              className="h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              style={{
+                                backgroundColor: "var(--accent)",
+                                color: "var(--accent-fg)",
+                              }}
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${installing ? "animate-spin" : ""}`}
+                              />
+                              <span>{installing ? "正在启动安装..." : "立即安装并重启"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void nativeBridge.openUpdateFolder()}
+                              className="h-8 px-3 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-primary)]"
+                            >
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              <span>打开下载目录</span>
+                            </button>
+                          </>
+                        )}
+                        {!updateResult.downloadUrl && (
+                          <span className="text-[var(--text-muted)]">
+                            该清单未提供下载直链，请到发布页手动下载
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

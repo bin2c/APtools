@@ -51,6 +51,16 @@ export interface RecommendedTeammate {
   kiboLoadout: TeammateKiboLoadout[];
 }
 
+/** 装备公式与部位词条。武器即灵子：1 把武器 + 4 件套（或 2+2 过渡）+ 5 部位词条。 */
+export interface GearingGuidance {
+  /** 一句话公式，例如「1 武器（灵子）+ 4 件套 + 部位词条」 */
+  formula: string;
+  slotNotes: { slot: string; text: string }[];
+  /** 2+2 过渡方案说明 */
+  twoByTwo: string;
+  source: string;
+}
+
 export interface CharacterGuide {
   id: string;
   name: string;
@@ -70,6 +80,8 @@ export interface CharacterGuide {
   teamExample: string;
   dpsTierNote: string;
   teammates: RecommendedTeammate[];
+  /** 可选：该角色的装备公式与部位词条（没有则用角色定位的通用参考） */
+  gearing?: GearingGuidance;
 }
 
 const SET_LIBRARY: Record<string, SetDropInfo> = {
@@ -304,6 +316,18 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     },
     teamExample: "末音 + 姬瑟贝露 + 兰香子 + 电锯螳",
     dpsTierNote: "雷暗双核爆发体系：依靠姬瑟贝露高速破韧触发虚弱易伤，再由兰香子高额攻击拐与多段雷暗协同收割。",
+    gearing: {
+      formula: "1 武器（灵子）+ 4 件套长空协奏 + 部位词条",
+      slotNotes: [
+        { slot: "武器（灵子）", text: "超限伤害 ＞ 攻击力 ＞ 雷属性伤害 ＞ 暴击 / 爆伤" },
+        { slot: "上衣", text: "攻击力%" },
+        { slot: "下装", text: "攻击力% / 调谐恢复" },
+        { slot: "耳环", text: "超限伤害（最优）＞ 雷属性伤害" },
+        { slot: "戒指", text: "攻击力%，缺暴击可补暴击词条" },
+      ],
+      twoByTwo: "开荒可用 2+2 攻击散件过渡，不必硬刷完整四件套；毕业仍以长空协奏 4 件套为主。",
+      source: "第一手游网《蓝色星原旅谣末音装备怎么选》(2026-11-23)；部位收益口径以超限伤害为第一优先",
+    },
     teammates: [
       {
         characterId: "112001",

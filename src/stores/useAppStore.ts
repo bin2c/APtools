@@ -687,6 +687,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     try {
       const result = await nativeBridge.checkForUpdates();
       set({ updateResult: result });
+      if (result.source.startsWith("检查失败")) {
+        get().notify(result.source);
+        return;
+      }
       get().notify(
         result.hasUpdate
           ? `发现新版本 v${result.latestVersion}`

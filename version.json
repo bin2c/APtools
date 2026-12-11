@@ -1,0 +1,11 @@
+{
+    "version":  "0.2.0",
+    "channel":  "stable",
+    "notes":  "v0.2.0：更新器端到端落地（CNB/GitHub 双源、下载进度、SHA256 校验、一键安装重启）；角色装备页改为武器（灵子）+ 4 件套/2+2 + 部位词条；修正配装文档口径。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.0/APtools-v0.2.0-win64-portable.zip",
+    "size":  34611151,
+    "sha256":  "4eacbf65f5f2017b503e33a7836919fda01146c0a76bab38812f7025199dc2df",
+    "minVersion":  "0.1.0",
+    "publishedAt":  "2026-12-11T17:57:50.5291245+08:00",
+    "dataPackVersion":  "2026.12.11"
+}

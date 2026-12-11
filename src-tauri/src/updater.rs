@@ -1,0 +1,670 @@
+//! 内置更新器。
+//!
+//! 负责四件事：
+//! 1. 从 CNB / GitHub / 自定义镜像读取 `version.json` 版本清单；
+//! 2. 比较版本并返回更新说明、下载直链、大小与 SHA256；
+//! 3. 下载更新包到应用数据目录 `updates/`，边下边发进度事件，完成后校验大小与哈希；
+//! 4. 生成并启动替换脚本：等待本进程退出 → 解压 → robocopy 覆盖 → 重新启动。
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::models::{AppSettings, UpdateCheckResult, UpdateDownloadResult};
+
+pub const CNB_REPO: &str = "https://cnb.cool/ao1sora/APtools";
+
+/// 只允许从这几个域名下载更新包，避免被篡改的清单指向任意地址。
+const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "cnb.cool",
+];
+
+const DOWNLOAD_PROGRESS_EVENT: &str = "update-download-progress";
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateManifest {
+    pub version: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub min_version: String,
+    #[serde(default)]
+    pub published_at: String,
+    #[serde(default)]
+    pub data_pack_version: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadProgress {
+    downloaded: u64,
+    total: u64,
+    percent: f64,
+}
+
+fn powershell_command(script: &str) -> Command {
+    let mut cmd = Command::new("powershell");
+    cmd.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        script,
+    ]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn escape_ps_single_quote(value: &str) -> String {
+    value.replace('\'', "''")
+}
+
+fn clean_powershell_error(stderr: &str, stdout: &str) -> String {
+    let raw = if stderr.trim().is_empty() { stdout } else { stderr };
+    let line = raw
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("PowerShell 执行失败");
+    let line = line
+        .trim_start_matches("Invoke-WebRequest : ")
+        .trim_start_matches("Invoke-RestMethod : ");
+    line.chars().take(240).collect()
+}
+
+fn run_powershell(script: &str, timeout: Duration) -> Result<String, String> {
+    let mut cmd = powershell_command(script);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("无法启动 PowerShell：{e}"))?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut out = String::new();
+                if let Some(mut stream) = child.stdout.take() {
+                    let _ = stream.read_to_string(&mut out);
+                }
+                let mut err = String::new();
+                if let Some(mut stream) = child.stderr.take() {
+                    let _ = stream.read_to_string(&mut err);
+                }
+                if !status.success() {
+                    return Err(clean_powershell_error(&err, &out));
+                }
+                return Ok(out.trim().to_string());
+            }
+            Ok(None) => {
+                if started.elapsed() > timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("请求超时，请检查网络后重试".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            Err(err) => return Err(format!("等待 PowerShell 失败：{err}")),
+        }
+    }
+}
+
+fn http_get_text(url: &str, timeout_secs: u64) -> Result<String, String> {
+    let script = format!(
+        "$ProgressPreference='SilentlyContinue'; \
+         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
+         $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec {timeout_secs} -Uri '{}'; \
+         $r.Content",
+        escape_ps_single_quote(url)
+    );
+    run_powershell(&script, Duration::from_secs(timeout_secs + 15))
+}
+
+pub fn version_gt(latest: &str, current: &str) -> bool {
+    let parse = |value: &str| -> Vec<u64> {
+        value
+            .trim()
+            .trim_start_matches('v')
+            .split('.')
+            .map(|part| {
+                part.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+                    .parse::<u64>()
+                    .unwrap_or(0)
+            })
+            .collect()
+    };
+    let (a, b) = (parse(latest), parse(current));
+    for index in 0..a.len().max(b.len()) {
+        let left = *a.get(index).unwrap_or(&0);
+        let right = *b.get(index).unwrap_or(&0);
+        if left != right {
+            return left > right;
+        }
+    }
+    false
+}
+
+fn manifest_file_name(settings: &AppSettings) -> &'static str {
+    if settings.update_channel == "beta" {
+        "version-beta.json"
+    } else {
+        "version.json"
+    }
+}
+
+fn normalize_custom_url(raw: &str, file_name: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.ends_with(".json") {
+        trimmed.to_string()
+    } else {
+        format!("{}/{}", trimmed.trim_end_matches('/'), file_name)
+    }
+}
+
+/// 按设置决定尝试顺序：auto = CNB → GitHub；也可固定单源或自定义清单直链。
+fn manifest_candidates(settings: &AppSettings) -> Vec<(String, String)> {
+    let file_name = manifest_file_name(settings);
+    let cnb = format!("{CNB_REPO}/-/raw/main/{file_name}");
+    let github = format!("https://raw.githubusercontent.com/bin2c/APtools/main/{file_name}");
+    let custom = settings.gitee_mirror_url.trim();
+    let auto = || {
+        vec![
+            ("CNB（国内直连）".to_string(), cnb.clone()),
+            ("GitHub".to_string(), github.clone()),
+        ]
+    };
+    match settings.update_mirror.as_str() {
+        "cnb" => vec![("CNB（国内直连）".to_string(), cnb)],
+        "github" => vec![("GitHub".to_string(), github)],
+        // `custom` 是新值；`gitee` 是旧版本遗留值，有地址就按自定义镜像处理。
+        "custom" | "gitee" => {
+            if custom.is_empty() {
+                auto()
+            } else {
+                vec![(
+                    "自定义镜像".to_string(),
+                    normalize_custom_url(custom, file_name),
+                )]
+            }
+        }
+        _ => auto(),
+    }
+}
+
+fn parse_manifest(body: &str, label: &str) -> Result<UpdateManifest, String> {
+    let trimmed = body.trim_start_matches('\u{feff}').trim();
+    if !trimmed.starts_with('{') {
+        return Err(format!(
+            "{label} 返回的是网页而不是版本清单（通常是 404 或仓库还没初始化）"
+        ));
+    }
+    serde_json::from_str::<UpdateManifest>(trimmed)
+        .map_err(|err| format!("{label} 版本清单格式错误：{err}"))
+}
+
+fn fetch_manifest(settings: &AppSettings) -> Result<(UpdateManifest, String), String> {
+    let candidates = manifest_candidates(settings);
+    let mut failures: Vec<String> = Vec::new();
+    for (label, url) in candidates {
+        match http_get_text(&url, 20) {
+            Ok(body) => match parse_manifest(&body, &label) {
+                Ok(manifest) => return Ok((manifest, label)),
+                Err(err) => failures.push(err),
+            },
+            Err(err) => failures.push(format!("{label}：{err}")),
+        }
+    }
+    Err(failures.join("；"))
+}
+
+/// 检查更新。网络失败不返回 Err，而是把原因写进 `source`，让设置页能直接展示。
+pub fn check(settings: &AppSettings) -> UpdateCheckResult {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let channel = settings.update_channel.clone();
+    match fetch_manifest(settings) {
+        Ok((manifest, label)) => {
+            let latest = manifest.version.trim().trim_start_matches('v').to_string();
+            let has_update = version_gt(&latest, &current);
+            let mut notes = if has_update {
+                if manifest.notes.trim().is_empty() {
+                    format!("发现新版本 v{latest}")
+                } else {
+                    manifest.notes.clone()
+                }
+            } else {
+                "已是最新版本".to_string()
+            };
+            if has_update
+                && !manifest.min_version.trim().is_empty()
+                && version_gt(&manifest.min_version, &current)
+            {
+                notes = format!(
+                    "该版本要求先升级到 v{}。\n{}",
+                    manifest.min_version.trim().trim_start_matches('v'),
+                    notes
+                );
+            }
+            UpdateCheckResult {
+                current_version: current,
+                latest_version: latest,
+                has_update,
+                source: label,
+                data_pack_version: if manifest.data_pack_version.trim().is_empty() {
+                    "内置".to_string()
+                } else {
+                    manifest.data_pack_version.clone()
+                },
+                checked_at: chrono::Utc::now().to_rfc3339(),
+                notes,
+                channel,
+                download_url: manifest.url,
+                download_size: manifest.size,
+                sha256: manifest.sha256,
+                published_at: manifest.published_at,
+                min_version: manifest.min_version,
+            }
+        }
+        Err(err) => UpdateCheckResult {
+            current_version: current.clone(),
+            latest_version: current,
+            has_update: false,
+            source: format!("检查失败：{err}"),
+            data_pack_version: "内置".to_string(),
+            checked_at: chrono::Utc::now().to_rfc3339(),
+            notes: "无法获取版本清单。可以切换更新源，或稍后重试。".to_string(),
+            channel,
+            download_url: String::new(),
+            download_size: 0,
+            sha256: String::new(),
+            published_at: String::new(),
+            min_version: String::new(),
+        },
+    }
+}
+
+fn updates_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|err| format!("无法定位应用数据目录：{err}"))?;
+    Ok(base.join("updates"))
+}
+
+fn validate_download_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !lower.starts_with("https://") {
+        return Err("更新包地址必须是 https".to_string());
+    }
+    let rest = &lower["https://".len()..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // 防止 https://github.com@evil.example 这类 userinfo 伪装
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host.split(':').next().unwrap_or(host);
+    let allowed = ALLOWED_DOWNLOAD_HOSTS
+        .iter()
+        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")));
+    if !allowed {
+        return Err(format!("更新包域名不在白名单内：{host}"));
+    }
+    Ok(())
+}
+
+fn sanitize_file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            other => other,
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.');
+    if cleaned.is_empty() {
+        "aptools-update.zip".to_string()
+    } else {
+        cleaned.to_string()
+    }
+}
+
+fn file_name_from_url(url: &str) -> String {
+    let no_query = url.split(['?', '#']).next().unwrap_or(url);
+    let name = no_query
+        .rsplit('/')
+        .next()
+        .filter(|part| !part.trim().is_empty())
+        .unwrap_or("aptools-update.zip");
+    sanitize_file_name(name)
+}
+
+/// 下载更新包并校验。下载中每 ~400ms 发一次 `update-download-progress` 事件。
+fn download_update_blocking(
+    app: AppHandle,
+    url: String,
+    sha256: String,
+    size: u64,
+) -> Result<UpdateDownloadResult, String> {
+    validate_download_url(&url)?;
+    let dir = updates_dir(&app)?;
+    fs::create_dir_all(&dir).map_err(|err| format!("创建更新目录失败：{err}"))?;
+
+    let file_name = file_name_from_url(&url);
+    let final_path = dir.join(&file_name);
+    let part_path = dir.join(format!("{file_name}.part"));
+    let _ = fs::remove_file(&part_path);
+
+    let script = format!(
+        "$ProgressPreference='SilentlyContinue'; \
+         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
+         Invoke-WebRequest -UseBasicParsing -TimeoutSec 1800 -Uri '{url}' -OutFile '{part}'",
+        url = escape_ps_single_quote(&url),
+        part = escape_ps_single_quote(&part_path.to_string_lossy()),
+    );
+
+    let mut cmd = powershell_command(&script);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|err| format!("无法启动下载进程：{err}"))?;
+
+    let started = Instant::now();
+    let mut last_emit = started - Duration::from_secs(1);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut out = String::new();
+                if let Some(mut stream) = child.stdout.take() {
+                    let _ = stream.read_to_string(&mut out);
+                }
+                let mut err = String::new();
+                if let Some(mut stream) = child.stderr.take() {
+                    let _ = stream.read_to_string(&mut err);
+                }
+                if !status.success() {
+                    let _ = fs::remove_file(&part_path);
+                    return Err(format!(
+                        "下载失败：{}",
+                        clean_powershell_error(&err, &out)
+                    ));
+                }
+                break;
+            }
+            Ok(None) => {
+                if last_emit.elapsed() >= Duration::from_millis(400) {
+                    let downloaded = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+                    let percent = if size > 0 {
+                        (downloaded as f64 / size as f64 * 100.0).min(100.0)
+                    } else {
+                        0.0
+                    };
+                    let _ = app.emit(
+                        DOWNLOAD_PROGRESS_EVENT,
+                        DownloadProgress {
+                            downloaded,
+                            total: size,
+                            percent,
+                        },
+                    );
+                    last_emit = Instant::now();
+                }
+                if started.elapsed() > Duration::from_secs(1800) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = fs::remove_file(&part_path);
+                    return Err("下载超时（30 分钟），请检查网络后重试".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Err(err) => {
+                let _ = fs::remove_file(&part_path);
+                return Err(format!("等待下载进程失败：{err}"));
+            }
+        }
+    }
+
+    if final_path.exists() {
+        let _ = fs::remove_file(&final_path);
+    }
+    fs::rename(&part_path, &final_path).map_err(|err| format!("保存更新包失败：{err}"))?;
+
+    let bytes = fs::metadata(&final_path)
+        .map_err(|err| format!("读取更新包信息失败：{err}"))?
+        .len();
+    if size > 0 && bytes != size {
+        let _ = fs::remove_file(&final_path);
+        return Err(format!("更新包大小校验失败：期望 {size} 字节，实际 {bytes} 字节"));
+    }
+
+    let actual_sha = run_powershell(
+        &format!(
+            "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash",
+            escape_ps_single_quote(&final_path.to_string_lossy())
+        ),
+        Duration::from_secs(120),
+    )?
+    .trim()
+    .to_ascii_lowercase();
+
+    let expected = sha256.trim().to_ascii_lowercase();
+    if !expected.is_empty() && actual_sha != expected {
+        let _ = fs::remove_file(&final_path);
+        return Err("SHA256 校验失败，更新包可能不完整或被篡改".to_string());
+    }
+
+    Ok(UpdateDownloadResult {
+        path: final_path.to_string_lossy().to_string(),
+        bytes,
+        sha256: actual_sha,
+        verified: !expected.is_empty(),
+    })
+}
+
+#[tauri::command]
+pub async fn download_update(
+    app: AppHandle,
+    url: String,
+    sha256: String,
+    size: u64,
+) -> Result<UpdateDownloadResult, String> {
+    tauri::async_runtime::spawn_blocking(move || download_update_blocking(app, url, sha256, size))
+        .await
+        .map_err(|err| format!("下载任务异常：{err}"))?
+}
+
+fn build_install_script(zip: &Path, install_dir: &Path, exe: &Path, log: &Path) -> String {
+    let quote = |value: &Path| escape_ps_single_quote(&value.to_string_lossy());
+    format!(
+        r#"$ErrorActionPreference = 'Stop'
+$zip = '{zip}'
+$install = '{install}'
+$exe = '{exe}'
+$log = '{log}'
+function Write-Log([string]$message) {{
+  ("[" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "] " + $message) | Out-File -FilePath $log -Encoding utf8 -Append
+}}
+try {{
+  Write-Log "等待 APtools 退出"
+  for ($i = 0; $i -lt 240; $i++) {{
+    $running = $false
+    foreach ($p in @(Get-Process -Name 'APtools' -ErrorAction SilentlyContinue)) {{
+      try {{ if ($p.Path -eq $exe) {{ $running = $true }} }} catch {{ $running = $true }}
+    }}
+    if (-not $running) {{ break }}
+    Start-Sleep -Milliseconds 500
+  }}
+
+  $tmp = Join-Path $env:TEMP ('aptools-update-' + [guid]::NewGuid().ToString('N'))
+  Write-Log "解压更新包到 $tmp"
+  Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+  $src = Join-Path $tmp 'APtools'
+  if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ $src = $tmp }}
+  if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ throw '更新包内未找到 APtools.exe' }}
+
+  if (Test-Path $exe) {{
+    Copy-Item -LiteralPath $exe -Destination ($exe + '.bak-old') -Force
+  }}
+  Write-Log "覆盖安装到 $install"
+  $null = robocopy $src $install /E /NFL /NDL /NJH /NJS /R:2 /W:1
+  if ($LASTEXITCODE -ge 8) {{ throw "robocopy 失败，退出码 $LASTEXITCODE" }}
+
+  Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  Write-Log "安装完成，启动新版本"
+  Start-Process -FilePath $exe
+}} catch {{
+  Write-Log ("安装失败：" + ($_ | Out-String))
+  if (Test-Path $exe) {{ Start-Process -FilePath $exe }}
+}}
+"#,
+        zip = quote(zip),
+        install = quote(install_dir),
+        exe = quote(exe),
+        log = quote(log),
+    )
+}
+
+/// 启动替换脚本并退出当前进程。脚本会等进程结束后再覆盖文件。
+fn install_update_blocking(app: AppHandle, zip_path: String) -> Result<String, String> {
+    let dir = updates_dir(&app)?;
+    let zip = PathBuf::from(zip_path.trim());
+    let canonical_zip = zip
+        .canonicalize()
+        .map_err(|_| "更新包不存在，请重新下载".to_string())?;
+    let canonical_dir = dir.canonicalize().map_err(|err| format!("更新目录不可用：{err}"))?;
+    if !canonical_zip.starts_with(&canonical_dir) {
+        return Err("更新包路径不在更新目录内，已拒绝安装".to_string());
+    }
+    if !canonical_zip.is_file() {
+        return Err("更新包不是有效文件".to_string());
+    }
+
+    let exe = std::env::current_exe().map_err(|err| format!("无法定位当前程序：{err}"))?;
+    let install_dir = exe
+        .parent()
+        .ok_or_else(|| "无法定位安装目录".to_string())?
+        .to_path_buf();
+    let script_path = dir.join("apply_update.ps1");
+    let log_path = dir.join("apply_update.log");
+    let script = build_install_script(&canonical_zip, &install_dir, &exe, &log_path);
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(script.as_bytes());
+    fs::write(&script_path, bytes).map_err(|err| format!("写入安装脚本失败：{err}"))?;
+
+    let mut cmd = Command::new("powershell");
+    cmd.args([
+        "-NoProfile",
+        "-WindowStyle",
+        "Hidden",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+    ])
+    .arg(&script_path)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.spawn().map_err(|err| format!("启动安装脚本失败：{err}"))?;
+
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        handle.exit(0);
+    });
+
+    Ok("安装脚本已启动，应用即将关闭并自动重启".to_string())
+}
+
+#[tauri::command]
+pub async fn install_update(app: AppHandle, zip_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || install_update_blocking(app, zip_path))
+        .await
+        .map_err(|err| format!("安装任务异常：{err}"))?
+}
+
+#[tauri::command]
+pub fn open_update_folder(app: AppHandle) -> Result<String, String> {
+    let dir = updates_dir(&app)?;
+    fs::create_dir_all(&dir).map_err(|err| format!("创建更新目录失败：{err}"))?;
+    Command::new("explorer")
+        .arg(&dir)
+        .spawn()
+        .map_err(|err| format!("打开更新目录失败：{err}"))?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_versions_numerically() {
+        assert!(version_gt("0.10.0", "0.9.9"));
+        assert!(version_gt("v1.2.3", "1.2.2"));
+        assert!(!version_gt("1.2.3", "1.2.3"));
+        assert!(!version_gt("1.2.3", "1.3.0"));
+    }
+
+    #[test]
+    fn rejects_html_manifest() {
+        let err = parse_manifest("<html>404</html>", "CNB").unwrap_err();
+        assert!(err.contains("网页"));
+    }
+
+    #[test]
+    fn parses_manifest_fields() {
+        let manifest = parse_manifest(
+            r#"{"version":"0.2.0","notes":"n","url":"https://github.com/x/y.zip","size":12,"sha256":"AB","dataPackVersion":"2026.12.11"}"#,
+            "test",
+        )
+        .unwrap();
+        assert_eq!(manifest.version, "0.2.0");
+        assert_eq!(manifest.size, 12);
+        assert_eq!(manifest.data_pack_version, "2026.12.11");
+    }
+
+    #[test]
+    fn only_allows_https_and_known_hosts() {
+        assert!(validate_download_url("https://github.com/bin2c/APtools/releases/download/v1/a.zip").is_ok());
+        assert!(validate_download_url("https://cnb.cool/ao1sora/APtools/-/releases/1/a.zip").is_ok());
+        assert!(validate_download_url("http://github.com/a.zip").is_err());
+        assert!(validate_download_url("https://github.com@evil.example/a.zip").is_err());
+        assert!(validate_download_url("https://evil.example/a.zip").is_err());
+    }
+}

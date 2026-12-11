@@ -89,7 +89,8 @@ export interface AppSettings {
   lowPowerMode: boolean;
   closeToTray: boolean;
   updateChannel: "stable" | "beta";
-  updateMirror: "auto" | "github" | "gitee";
+  /** auto = CNB → GitHub 自动容灾；custom 使用 giteeMirrorUrl 作为清单直链 */
+  updateMirror: "auto" | "github" | "cnb" | "custom" | "gitee";
   giteeMirrorUrl: string;
   captureBackend: "wgc" | "gdi";
   starMonitorThreshold: number;
@@ -144,4 +145,23 @@ export interface UpdateCheckResult {
   dataPackVersion: string;
   checkedAt: string;
   notes: string;
+  channel: string;
+  downloadUrl: string;
+  downloadSize: number;
+  sha256: string;
+  publishedAt: string;
+  minVersion: string;
+}
+
+export interface UpdateDownloadResult {
+  path: string;
+  bytes: number;
+  sha256: string;
+  verified: boolean;
+}
+
+export interface UpdateDownloadProgress {
+  downloaded: number;
+  total: number;
+  percent: number;
 }

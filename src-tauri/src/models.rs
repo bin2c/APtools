@@ -144,6 +144,22 @@ pub struct UpdateCheckResult {
     pub data_pack_version: String,
     pub checked_at: String,
     pub notes: String,
+    pub channel: String,
+    pub download_url: String,
+    pub download_size: u64,
+    pub sha256: String,
+    pub published_at: String,
+    pub min_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDownloadResult {
+    pub path: String,
+    pub bytes: u64,
+    pub sha256: String,
+    /// 清单里带了 sha256 且校验通过时为 true。
+    pub verified: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

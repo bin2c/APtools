@@ -10,7 +10,7 @@
   3. **奇波图鉴进度**：独立可热更图鉴元数据 + 多维未完成/缺星彩追踪。
   4. **体力与日程**：UTC 锚点无漂移推算 + 个性化闹钟联动。
   5. **自动任务**：MaaFramework + 自研 `CustomAction` 混合引擎，遵循「高准确 · 真后台（WGC + 窗口消息）· 分级自愈容错 + 断点保活」。
-- **内置双通道更新器**：本体签名升级（GitHub Releases + Gitee 镜像容灾）与离线地图/图鉴数据包独立热更。
+- **内置更新器**：CNB（国内直连）主源 + GitHub 容灾，读取仓库根目录 `version.json`；应用内可检查、显示更新说明、下载进度、SHA256 校验，并一键替换重启。发布统一走 `tools/publish_release.ps1`。
 
 ## 本地开发命令
 
@@ -26,3 +26,17 @@ cargo test --manifest-path src-tauri/Cargo.toml
 # 启动完整桌面应用开发模式
 npm run tauri dev
 ```
+
+## 发布新版本
+
+```powershell
+# 构建 + 打便携包 + 生成 version.json + 推 GitHub/CNB + 上传 Release
+powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version 0.2.0 -Notes "本次更新说明"
+
+# 只重建清单与 zip，不碰 git 和 Release
+powershell -ExecutionPolicy Bypass -File tools\publish_release.ps1 -Version 0.2.0 `
+  -SkipBuild -SkipPush -SkipGithubRelease -SkipCnbRelease
+```
+
+`version.json` 字段：`version` / `notes` / `url` / `size` / `sha256` / `minVersion` / `publishedAt` / `dataPackVersion`。
+应用按「自动（CNB → GitHub）/ CNB / GitHub / 自定义清单」四档选源；CNB 首次推送前需把访问令牌存进 Git 凭据（用户名固定 `cnb`）。

@@ -36,4 +36,20 @@ describe("characterGuides data integrity", () => {
       }
     }
   });
+
+  it("keeps gearing guidance structurally valid when provided", () => {
+    const withGearing = CHARACTER_GUIDES.filter((ch) => ch.gearing);
+    expect(withGearing.length).toBeGreaterThan(0);
+    for (const ch of withGearing) {
+      const gearing = ch.gearing!;
+      expect(gearing.formula.trim().length).toBeGreaterThan(0);
+      expect(gearing.source.trim().length).toBeGreaterThan(0);
+      expect(gearing.twoByTwo.trim().length).toBeGreaterThan(0);
+      expect(gearing.slotNotes.length).toBeGreaterThanOrEqual(3);
+      for (const note of gearing.slotNotes) {
+        expect(note.slot.trim().length).toBeGreaterThan(0);
+        expect(note.text.trim().length).toBeGreaterThan(0);
+      }
+    }
+  });
 });

@@ -11,6 +11,8 @@ import type {
   StarCalendarDayEntry,
   StarMonitorState,
   UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateDownloadResult,
   WindowStatusSnapshot,
 } from "@/types/app";
 
@@ -532,14 +534,63 @@ export const nativeBridge = {
       return invoke<UpdateCheckResult>("check_for_updates");
     }
     return {
-      currentVersion: "0.1.0",
-      latestVersion: "0.1.0",
+      currentVersion: "0.2.0",
+      latestVersion: "0.2.0",
       hasUpdate: false,
-      source: "自动双源 (GitHub / Gitee)",
-      dataPackVersion: "2026.12.09-local",
+      source: "浏览器预览（未连接更新源）",
+      dataPackVersion: "内置",
       checkedAt: new Date().toISOString(),
-      notes: "当前运行在浏览器预览模式；桌面端已接入双源检查接口，正式发布将启用 ED25519 签名校验。",
+      notes: "当前运行在浏览器预览模式，更新检查与下载安装仅在桌面端可用。",
+      channel: "stable",
+      downloadUrl: "",
+      downloadSize: 0,
+      sha256: "",
+      publishedAt: "",
+      minVersion: "",
     };
+  },
+
+  async getAppVersion(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("get_app_version");
+    }
+    return "0.2.0-preview";
+  },
+
+  async downloadUpdate(
+    url: string,
+    sha256: string,
+    size: number,
+  ): Promise<UpdateDownloadResult> {
+    if (!isTauriRuntime()) {
+      throw new Error("浏览器预览模式不支持下载更新包");
+    }
+    return invoke<UpdateDownloadResult>("download_update", { url, sha256, size });
+  },
+
+  async installUpdate(zipPath: string): Promise<string> {
+    if (!isTauriRuntime()) {
+      throw new Error("浏览器预览模式不支持安装更新");
+    }
+    return invoke<string>("install_update", { zipPath });
+  },
+
+  async openUpdateFolder(): Promise<string> {
+    if (!isTauriRuntime()) {
+      throw new Error("浏览器预览模式没有更新目录");
+    }
+    return invoke<string>("open_update_folder");
+  },
+
+  async onUpdateDownloadProgress(
+    handler: (progress: UpdateDownloadProgress) => void,
+  ): Promise<UnlistenFn> {
+    if (!isTauriRuntime()) {
+      return () => {};
+    }
+    return listen<UpdateDownloadProgress>("update-download-progress", (event) =>
+      handler(event.payload),
+    );
   },
 
   async getDataDirPath(): Promise<string> {

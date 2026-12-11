@@ -10,6 +10,7 @@ mod stamina_watcher;
 mod star_watcher;
 mod task_hud;
 mod tracker;
+mod updater;
 mod window_mgr;
 
 use std::path::PathBuf;
@@ -703,104 +704,15 @@ fn export_map_bundle(
     })
 }
 
-/// 更新源：优先国内 CNB，失败回退 GitHub
-const UPDATE_SOURCES: &[(&str, &str)] = &[
-    ("CNB（国内直连）", "https://cnb.cool/ao1sora/APtools/-/raw/main/version.json"),
-    ("GitHub", "https://raw.githubusercontent.com/bin2c/APtools/main/version.json"),
-];
-
-fn http_get_text(url: &str) -> Result<String, String> {
-    let script = format!(
-        "$ProgressPreference='SilentlyContinue'; (Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri '{}').Content",
-        url.replace('\'', "''")
-    );
-    let mut cmd = std::process::Command::new("powershell");
-    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script]);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let out = cmd.output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn version_gt(latest: &str, current: &str) -> bool {
-    let parse = |v: &str| -> Vec<u64> {
-        v.trim().trim_start_matches('v')
-            .split('.')
-            .map(|p| p.trim().parse::<u64>().unwrap_or(0))
-            .collect()
-    };
-    let (a, b) = (parse(latest), parse(current));
-    for i in 0..a.len().max(b.len()) {
-        let x = *a.get(i).unwrap_or(&0);
-        let y = *b.get(i).unwrap_or(&0);
-        if x != y {
-            return x > y;
-        }
-    }
-    false
-}
-
 #[tauri::command]
-fn check_for_updates(state: State<'_, AppState>) -> Result<UpdateCheckResult, String> {
-    let settings = state.db.load_settings().unwrap_or_default();
-    let current = env!("CARGO_PKG_VERSION").to_string();
-    let mut latest = current.clone();
-    let mut has_update = false;
-    let mut notes = String::from("已是最新版本");
-    let mut source = if settings.update_mirror == "github" {
-        "GitHub Releases".to_string()
-    } else {
-        "CNB（国内直连）".to_string()
-    };
-
-    let mut failures: Vec<String> = Vec::new();
-    for (label, url) in UPDATE_SOURCES {
-        match http_get_text(url) {
-            Ok(body) => {
-                let Ok(value) = serde_json::from_str::<serde_json::Value>(&body) else {
-                    failures.push(format!("{label}: 版本文件格式错误"));
-                    continue;
-                };
-                if let Some(v) = value.get("version").and_then(|x| x.as_str()) {
-                    latest = v.trim_start_matches('v').to_string();
-                    has_update = version_gt(&latest, &current);
-                }
-                let note = value.get("notes").and_then(|x| x.as_str()).unwrap_or("");
-                let url = value.get("url").and_then(|x| x.as_str()).unwrap_or("");
-                notes = if has_update {
-                    format!("{note}\n下载地址：{url}")
-                } else {
-                    "已是最新版本".to_string()
-                };
-                source = (*label).to_string();
-                break;
-            }
-            Err(err) => failures.push(format!("{label}: {err}")),
-        }
-    }
-    if !failures.is_empty() && source.starts_with("CNB") && !has_update && notes == "已是最新版本" {
-        // 所有源都失败时给出明确提示
-        if failures.len() == UPDATE_SOURCES.len() {
-            source = format!("检查失败（{}）", failures.join("；"));
-        }
-    }
-
-    Ok(UpdateCheckResult {
-        current_version: current,
-        latest_version: latest,
-        has_update,
-        source,
-        data_pack_version: "2026.12.11-local".to_string(),
-        checked_at: chrono::Utc::now().to_rfc3339(),
-        notes,
+async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let settings = state.db.load_settings().unwrap_or_default();
+        updater::check(&settings)
     })
+    .await
+    .map_err(|err| format!("检查更新任务异常：{err}"))
 }
 
 #[tauri::command]
@@ -1903,6 +1815,10 @@ pub fn run() {
             backup_database_snapshot,
             export_diagnostic_bundle,
             check_for_updates,
+            updater::get_app_version,
+            updater::download_update,
+            updater::install_update,
+            updater::open_update_folder,
             get_data_dir_path,
         ])
         .build(tauri::generate_context!())
