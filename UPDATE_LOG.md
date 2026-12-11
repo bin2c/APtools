@@ -2,6 +2,25 @@
 
 ## 更新历史
 
+### [2026-12-12] 角色攻略改为全量采用 promilia.wiki（23 个角色）
+
+- **类型**：数据源替换
+- **背景**：用户确认 promilia.wiki（星原档案室）的角色攻略最准确，要求「全权按照他们上面的来」。
+- **数据**：`tools/fetch_characters.py` 抓 `https://promilia.wiki/hero` 的 23 个角色 → `public/character-guides.json`（165KB）。每个角色含：
+  - 技能 6 条（标题 + 正文，正文保留官方写法）；
+  - 专武奇波（fixedPet）+ 四人配队（formation：槽位、定位标签、奇波名）；
+  - 灵子推荐（core 核心 + alternatives 备选，带 职业·SSR/SR）；
+  - 三阶段装备（新手 Lv15 / 中期 Lv30 / 高级 Lv45，各 5 个部位）；
+  - 装备词条星级区间（按等级段）；属性（英文名 / 阵营 / 种族等）与标签。
+- **改动范围**：
+  - 新增 `src/data/characterWiki.ts`（类型 + 运行时加载）。
+  - 新增 `src/modules/character/CharacterWikiView.tsx`：左角色列表（搜索 / 职业筛选）、右侧概览 + 可展开技能 + 推荐奇波与配队 + 灵子 + 三阶段装备 + 词条区间 + 材料汇总；配队与专武奇波都带「地图 / 图鉴」跳转。
+  - `App.tsx` 的「角色养成」改为渲染新页面；删除旧的 `CharacterGuideView.tsx`（830 行手写攻略，数据已被取代）。旧的手写数据文件与单测暂时保留（仅测试用，页面不再引用）。
+  - 装备图鉴 tab 原样保留（复用 `EquipmentCodexView`）。
+- **依赖变更**：无。
+- **影响与风险**：角色攻略内容完全以 promilia.wiki 为准，首次进入需读取 165KB JSON；材料汇总仍来自 azurpromiliawiki（promilia 没有该字段），界面上标注了来源。
+- **测试情况**：`npm run lint` ✅；`npm test` 10 files / 47 tests ✅；`npm run build` ✅；抓取日志 23/23 全部成功（技能 6 / 配队 4 / 灵子 1~3 / 装备 3 阶段）；截图核对列表、概览、技能折叠、配队与灵子。
+
 ### [2026-12-12] 游戏数据新增「数值底座」板块（移速公式 + 理论极速排行，霆羽兽登顶）
 
 - **类型**：新功能 / 底座数据

@@ -5,7 +5,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { StarAlertBanner } from "@/components/StarAlertBanner";
 import { AutoTaskView } from "@/modules/autotask/AutoTaskView";
 import { AboutView } from "@/modules/AboutView";
-import { CharacterGuideView } from "@/modules/character/CharacterGuideView";
+import { CharacterWikiView } from "@/modules/character/CharacterWikiView";
 import { GameDataView } from "@/modules/gamedata/GameDataView";
 import { HomeDashboardView } from "@/modules/HomeDashboardView";
 import { KiboCodexView } from "@/modules/kibo/KiboCodexView";
@@ -321,7 +321,7 @@ export function App() {
           ) : activeModule === "kibo_ranch" ? (
             <KiboRanchView />
           ) : activeModule === "character" ? (
-            <CharacterGuideView />
+            <CharacterWikiView />
           ) : activeModule === "stamina" ? (
             <StaminaScheduleView />
           ) : activeModule === "autotask" ? (
