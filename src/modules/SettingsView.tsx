@@ -604,6 +604,21 @@ export function SettingsView() {
                 </button>
               </div>
 
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                    启动时自动检查更新
+                  </div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    打开 APtools 后静默查一次；只有发现新版本才提示，不打扰使用
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={settings.autoCheckUpdate}
+                  onChange={(v) => void updateSettings({ autoCheckUpdate: v })}
+                />
+              </div>
+
               <div className="p-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="text-[15px] font-semibold text-[var(--text-primary)]">

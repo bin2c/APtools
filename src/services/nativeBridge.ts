@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clickThrough: false,
   lowPowerMode: false,
   closeToTray: true,
+  autoCheckUpdate: true,
   updateChannel: "stable",
   updateMirror: "auto",
   giteeMirrorUrl: "",

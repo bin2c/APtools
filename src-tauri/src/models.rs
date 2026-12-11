@@ -39,6 +39,8 @@ pub struct AppSettings {
     pub click_through: bool,
     pub low_power_mode: bool,
     pub close_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_update: bool,
     pub update_channel: String,
     pub update_mirror: String,
     pub gitee_mirror_url: String,
@@ -78,6 +80,7 @@ impl Default for AppSettings {
             click_through: false,
             low_power_mode: false,
             close_to_tray: true,
+            auto_check_update: true,
             update_channel: "stable".to_string(),
             update_mirror: "auto".to_string(),
             gitee_mirror_url: String::new(),

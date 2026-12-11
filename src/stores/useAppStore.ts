@@ -85,7 +85,7 @@ interface AppStoreState {
   updateStarTodayCount: (count: number) => Promise<void>;
   saveAlarmRule: (rule: AlarmRule) => Promise<void>;
   removeAlarmRule: (id: string) => Promise<void>;
-  checkUpdates: () => Promise<void>;
+  checkUpdates: (silent?: boolean) => Promise<void>;
   notify: (message: string) => void;
 }
 
@@ -233,6 +233,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         staminaSync,
         accounts,
       });
+
+      if (settings.autoCheckUpdate) {
+        window.setTimeout(() => {
+          void get().checkUpdates(true);
+        }, 2500);
+      }
 
       // Defer launcher scanning & window binding until after first paint so startup stays responsive
       get().appendLog("system", `应用已初始化，检测到 ${windows.length} 个游戏窗口`, "info");
@@ -682,22 +688,24 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     get().notify("已删除闹钟规则");
   },
 
-  async checkUpdates() {
+  async checkUpdates(silent = false) {
     set({ checkingUpdate: true });
     try {
       const result = await nativeBridge.checkForUpdates();
       set({ updateResult: result });
       if (result.source.startsWith("检查失败")) {
-        get().notify(result.source);
+        if (!silent) get().notify(result.source);
         return;
       }
-      get().notify(
-        result.hasUpdate
-          ? `发现新版本 v${result.latestVersion}`
-          : `当前 v${result.currentVersion} 已是最新`,
-      );
+      if (!silent || result.hasUpdate) {
+        get().notify(
+          result.hasUpdate
+            ? `发现新版本 v${result.latestVersion}`
+            : `当前 v${result.currentVersion} 已是最新`,
+        );
+      }
     } catch (err) {
-      get().notify(`检查更新失败：${String(err)}`);
+      if (!silent) get().notify(`检查更新失败：${String(err)}`);
     } finally {
       set({ checkingUpdate: false });
     }

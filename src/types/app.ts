@@ -88,6 +88,8 @@ export interface AppSettings {
   clickThrough: boolean;
   lowPowerMode: boolean;
   closeToTray: boolean;
+  /** 启动 APtools 时自动检查本体更新（静默，有新版本才提示） */
+  autoCheckUpdate: boolean;
   updateChannel: "stable" | "beta";
   /** auto = CNB → GitHub 自动容灾；custom 使用 giteeMirrorUrl 作为清单直链 */
   updateMirror: "auto" | "github" | "cnb" | "custom" | "gitee";
