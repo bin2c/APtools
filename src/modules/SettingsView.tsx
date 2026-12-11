@@ -618,7 +618,9 @@ export function SettingsView() {
                       本体：v{updateResult.currentVersion} →{" "}
                       {updateResult.hasUpdate
                         ? `v${updateResult.latestVersion}`
-                        : "已是最新"}
+                        : updateResult.source.startsWith("检查失败")
+                          ? "检查失败"
+                          : "已是最新"}
                     </span>
                     <span className="text-[var(--text-secondary)]">
                       数据包：{updateResult.dataPackVersion}

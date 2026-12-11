@@ -299,9 +299,15 @@ if (-not $SkipGithubRelease) {
     }
   }
 
-  Write-Host "    uploading $ZipName ..."
-  Invoke-RestMethod -Uri "https://uploads.github.com/repos/$GitHubRepo/releases/$($release.id)/assets?name=$ZipName" `
-    -Method Post -Headers $ghHeaders -ContentType "application/zip" -InFile $ZipPath -TimeoutSec 1800 | Out-Null
+  Write-Host "    uploading $ZipName (curl streaming) ..."
+  # PowerShell 5.1 的 Invoke-RestMethod -InFile 在 100MB+ 会长时间无进展；curl 直接流式上传更可靠。
+  & curl.exe -sS -f --retry 3 --retry-delay 5 -X POST `
+    -H "Authorization: token $token" `
+    -H "Accept: application/vnd.github+json" `
+    -H "Content-Type: application/zip" `
+    --data-binary "@$ZipPath" `
+    "https://uploads.github.com/repos/$GitHubRepo/releases/$($release.id)/assets?name=$ZipName"
+  if ($LASTEXITCODE -ne 0) { throw "GitHub asset upload failed (curl exit $LASTEXITCODE)" }
   Write-Host "    GitHub release ready: https://github.com/$GitHubRepo/releases/tag/$Tag" -ForegroundColor Green
 }
 
@@ -346,8 +352,12 @@ if (-not $SkipCnbRelease) {
         ttl        = 0
       }
 
-      Write-Host "    uploading to CNB ..."
-      Invoke-RestMethod -Uri $uploadInfo.upload_url -Method Put -ContentType "application/octet-stream" -InFile $ZipPath -TimeoutSec 1800 | Out-Null
+      Write-Host "    uploading to CNB (curl streaming) ..."
+      & curl.exe -sS -f --retry 3 --retry-delay 5 -X PUT `
+        -H "Content-Type: application/octet-stream" `
+        --data-binary "@$ZipPath" `
+        $uploadInfo.upload_url
+      if ($LASTEXITCODE -ne 0) { throw "CNB asset upload failed (curl exit $LASTEXITCODE)" }
       if ($uploadInfo.verify_url) {
         try { Invoke-RestMethod -Uri $uploadInfo.verify_url -Headers $cnbHeaders -TimeoutSec 120 | Out-Null } catch { }
       }
