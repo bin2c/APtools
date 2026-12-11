@@ -2,6 +2,27 @@
 
 ## 更新历史
 
+### [2026-12-12] 新增「游戏数据」模块：属性克制图位 + 韩网概率公示 5 板块
+
+- **类型**：新功能
+- **背景**：韩网 `azurpromilia.nexon.com/support/probability` 是官方的概率公示页，5 个板块（观测 / 星链 / 能力值 / 蛋孵化 / 回声）分散在 5 条公告 + 11 个明细页里，查一次要跳十几个页面；属性克制关系也一直没有落地入口。侧边栏「其他」下新建「游戏数据」承载这两块。
+- **改动范围**：
+  - 导航壳：`src/types/app.ts`（`NavModuleId` 增加 `gamedata`）、`src/stores/useAppStore.ts`（`VALID_MODULES` 同步，避免会话恢复时被判为非法模块）、`src/components/Sidebar.tsx`（「其他」组首位，`Database` 图标）、`src/App.tsx`（渲染分支）。
+  - 第一屏「属性克制」：`src/modules/gamedata/AttributeChartPanel.tsx`。图由用户自备，按 `attribute-chart.png/jpg/jpeg/webp/svg` 顺序探测 `public/game-data/`，命中即显示；一张都没有时显示占位提示（写明放图路径与文件名）。支持「重新检测」与全屏放大（Esc / 点遮罩关闭，`createPortal` 挂到 body，避免被 `az-view-enter` 的 transform 困在 main 里）。
+  - 第二屏「概率公示」：`src/modules/gamedata/GameDataView.tsx` + `ProbabilityTableView.tsx`。左侧 5 个板块，右侧板块内的明细页 tab、官方附件、官方说明折叠区；宽表统一「多行表头 + 表体 + 分组标题行」渲染，>40 行时出现行过滤器。
+  - 数据：`tools/fetch_probability.py`（新增抓取脚本）、`public/probability.json`（610KB，2026-12-12 抓取）、`src/data/probability.ts`（类型 + 运行时 fetch 加载，带模块级缓存）、`src/utils/probabilityTable.ts`（表格判读纯函数）、`src/utils/probabilityTable.test.ts`（7 项用例）、`public/game-data/README.md`（放图规则）。
+- **实现思路**：
+  - 概率页是 Next.js 客户端渲染，初始 HTML 里没有表。排查出真正的数据链：`/api/community/board/8067/threads` 拿 5 条公告 → 用 headless Edge + CDP 渲染 `/support/probability/{threadId}`（正文由前端渲染，正文表格、`a.thread_files__link` 附件、`m.nexon.com/probability/{id}` 明细链接都在 DOM 里）→ 明细页是**静态 HTML**，直接 HTTP 抓。
+  - 官方表格是 Excel 粘进 HTML 的宽表，留了大量 `colspan/rowspan`：解析时展开成二维网格，相邻同文格子合并回 `colSpan`；`headerRowCount` 取「第一个出现百分比的行」，并夹在 3 行以内（合并单元格会把表头堆到上百行）；「一格撑满整行」的行记为 `dividerRows`，渲染成分组标题条。
+  - 韩文只对照确定的术语（板块名、表头、星级/类型），角色与物品名保留韩文原文，界面同时显示中文标题 + 韩文小字，不做机器翻译。
+  - 数据放 `public/probability.json` 运行时读取，不打进 bundle（610KB），与 `kibo-assets` / `map-assets` 的既有做法一致。
+- **关键决策**：
+  - 星链捕获概率与奇波综合/详细能力值概率的「表」只在官方 xlsx 附件里（交互式计算表，输入剩余 HP、连接力等才有结果），不做解析，界面给出附件直链 + 板块说明，不硬造表。
+  - 属性克制图不画、不猜，只留槽位与清晰的放图说明。
+- **依赖变更**：无（前端零新依赖）。抓取脚本依赖 Python 侧已安装的 `websockets` / `beautifulsoup4` / `lxml`。
+- **影响与风险**：新增模块，不改既有模块逻辑；`NavModuleId` 增加枚举值，`VALID_MODULES` 同步后老会话里被记住的模块名不受影响。概率数据是快照，官网更新后需重跑 `python tools/fetch_probability.py`。
+- **测试情况**：`npm run lint` ✅；`npm test` 10 files / 47 tests ✅（新增 `probabilityTable.test.ts` 7 项）；`npm run build` ✅。另用 headless Edge 打开 `127.0.0.1:1420` 逐屏截图核对：属性克制占位/放图/放大、5 个板块切换、宽表表头与分组行、594 行蛋表行过滤，均正常。
+
 ### [2026-12-12] 新增「启动时自动检查更新」开关
 
 - **类型**：新功能

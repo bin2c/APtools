@@ -128,6 +128,7 @@ const VALID_MODULES: ReadonlySet<NavModuleId> = new Set([
   "character",
   "stamina",
   "autotask",
+  "gamedata",
   "logs",
   "settings",
 ]);

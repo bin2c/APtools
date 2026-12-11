@@ -8,11 +8,11 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 7 个提交**，工作区干净，**没推、没打 tag、没发版**。
+- 本地 `main` 比 `github/main` **多 9 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
 - 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
 
 ```text
-HEAD = 191542c  chore: 设置页「内置更新器」改名为「更新设置」
+HEAD = 本轮这一条：新增「游戏数据」模块（属性克制图位 + 韩网概率公示 5 板块）
 v0.2.9 = 6522806 release: v0.2.9
 ```
 
@@ -33,7 +33,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ---
 
-## 3. 本地未发布的 7 个提交（就是“这批”）
+## 3. 本地未发布的 9 个提交（就是“这批”）
 
 | commit | 内容 | 主要文件 |
 |---|---|---|
@@ -44,6 +44,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | `422a9d5` | 设置 → 「启动时自动检查更新」开关（默认开，静默） | `SettingsView.tsx`、`useAppStore.ts`、`types/app.ts`、`nativeBridge.ts`、`src-tauri/src/models.rs` |
 | `fe93642` | 更新日志 | `UPDATE_LOG.md` |
 | `191542c` | 设置页「内置更新器」改名「更新设置」 | `SettingsView.tsx` |
+| `3bd4c06` | 本次会话交接文档 | `docs/SESSION-HANDOFF-2026-12-12.md` |
+| 本轮 HEAD | **新增「游戏数据」模块**：属性克制图位 + 韩网概率公示 5 板块（21 文件） | `src/modules/gamedata/*`、`src/data/probability.ts`、`src/utils/probabilityTable.ts`、`public/probability.json`、`public/game-data/README.md`、`tools/fetch_probability.py` |
 
 ### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
 
@@ -77,23 +79,39 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ## 5. 待办（按优先级）
 
-### 5.1 新模块「游戏数据」（用户点名要做）
+### 5.1 新模块「游戏数据」（本轮已完成第一版）
 
-- 侧边栏「其他」新增 `游戏数据`；`NavModuleId` / `Sidebar.tsx` / `App.tsx` 三处要加。
-- 第一屏：**属性克制关系图**（用户提供图片，不自己画）。
-- 第二屏起：韩网概率表，来源 `https://azurpromilia.nexon.com/support/probability`。
+**状态：模块壳 + 属性克制图位 + 概率公示 5 板块全部落地，已在本地提交（未发版）。**
 
-**概率页现状（已排查，别重复试）**
-- 是 Next.js SPA，初始 HTML / `__next_f` 里**没有表**，只有导航。
-- 渲染后能拿到 5 个板块标题：
-  1. 관측(픽업) 확률 — 观测（UP）概率
-  2. 스타링크 포획 확률 — 星链捕获概率
-  3. 키보 능력치 확률 — 奇波能力值概率
-  4. 알 부화 키보 획득 확률 — 蛋孵化奇波获取概率
-  5. 키보 획득 시 에코 획득 확률 — 获得奇波时回声获取概率
-- 已排除：`/api/support/probability`（404）、`/api/community/board/CS_PROBABILITY`（500）、`/api/community/threads?boardKey=CS_PROBABILITY`（是论坛帖）。
-- 下一步：用 `msedge --headless=new --remote-debugging-port=9222` 起浏览器，CDP 抓 Network，找到点击/滚动后加载表格的那几条 XHR；没有 XHR 就用 CDP `Runtime.evaluate` 把 DOM 里展开后的表格读出来。
-- 抓到后先落一份「韩文原表 + 中文对照」的 JSON 给用户过目，再接 UI。
+- 侧边栏「其他」首位 `游戏数据`（`NavModuleId = "gamedata"`）；`types/app.ts` / `useAppStore.ts` 的 `VALID_MODULES` / `Sidebar.tsx` / `App.tsx` 四处已同步。
+- 第一屏 **属性克制**：`src/modules/gamedata/AttributeChartPanel.tsx`，图由用户自备，按 `attribute-chart.png/jpg/jpeg/webp/svg` 顺序探测 `public/game-data/`，没有图显示占位提示 + 放图路径；「重新检测」+ 全屏放大（Esc 关闭）。
+  - **待用户提供图片** → 落到 `public/game-data/attribute-chart.png` 即可，无需改代码。
+- 第二屏 **概率公示**：5 个板块 / 11 张明细表 / 2543 行，`public/probability.json`（610KB，2026-12-12 抓取）+ `src/data/probability.ts`（类型 + 运行时 fetch，带缓存）。
+
+**概率页抓取链（已验证，别再重复试）**
+
+1. `https://azurpromilia.nexon.com/api/community/board/8067/threads?isGroup=false&paginationType=PAGING&pageSize=50&pageNo=1&blockSize=20&reqStr=npsnUser` → 5 条板块公告（**板块 id 是 8067**，不是 `CS_PROBABILITY`）。
+2. `/support/probability/{threadId}` 是客户端渲染，初始 HTML 只有导航 → headless Edge + CDP 渲染后读 DOM：正文表格、`a.thread_files__link`（附件 xlsx）、`a[href*='m.nexon.com/probability/']`（明细页链接）。
+3. 明细页 `https://m.nexon.com/probability/{id}?client_id=MTU0NTc4Ng&language=ko` 是**静态 HTML**（440KB，表格直接在 `<table>` 里），curl/Invoke-WebRequest 即可，不用浏览器。
+
+| 板块 | 明细页 | 表格行数 | 备注 |
+|---|---|---|---|
+| 관측(픽업) 확률 | 7972 / 7971 / 7949 / 7948 / 7967 | 322 | 命运 / 缘分 / 秩序 / 永恒 / 跃迁观测 |
+| 스타링크 포획 확률 | 8065 | 64 | 捕获概率本体只在附件 xlsx（交互计算器） |
+| 키보 능력치 확률 | 7969 / 7973 / 7970 | 1259 | 综合/详细能力值也只在附件 xlsx |
+| 알 부화 키보 획득 | 7966 | 594 | 含保底型说明 |
+| 키보 획득 시 에코 획득 | 7968 | 284 | 按世界难度 1~7 分列 |
+
+- 解析要点（`tools/fetch_probability.py`）：官方表格是 Excel 粘进 HTML 的宽表，要展开 `rowspan/colspan`、把相邻同文格子合并回 `colSpan`；`headerRowCount` 取「第一个出现百分比的行」并夹在 3 行内（合并单元格会把表头堆到 184 行）；「一格撑满整行」的行记为 `dividerRows` 渲染成分组条。
+- 翻译策略：只对照确定的术语（板块名 / 表头 / 星级 / 类型），角色与物品名保留韩文原文，界面中文标题 + 韩文小字，**不做机器翻译**。
+- 数据更新：`python tools\fetch_probability.py`（`--no-browser` 可复用 `tools/.cache/probability` 的渲染结果只重跑解析）；依赖 `websockets / beautifulsoup4 / lxml`（本机已装）。
+
+**下一步可做（未做）**
+
+- 用户给图后替换占位（这一屏就算彻底完成）。
+- 附件 xlsx（星链 / 综合 / 详细能力值）目前只给下载入口，没解析；要做需要按输入条件重算，工作量大，建议先问用户是否真需要。
+- 表里的「바로가기」格现在是纯文字，可做成点击跳对应明细页（需要抓取时记录每行链接位置）。
+
 
 ### 5.2 版本活动动态拉取（方案已批准，未实现）
 
@@ -142,14 +160,16 @@ npm run tauri dev
 2. `[IO.File]` 用的是进程工作目录，不是 PowerShell 的 `Set-Location`，脚本里一律用绝对路径。
 3. 字符串插值：`"$name: ..."` 会被当成变量作用域，写 `${name}`。
 4. BWiki 已停更（用户明确说“之前的都停了”），不要再拿它当数据源；它有 EdgeOne 限流，连续请求会 567。
-5. 韩网概率页候选接口都试过，别再重复请求那几个。
-6. GitHub / CNB 推送凭据已存，`git push` 可用；CNB Release 附件上传 403 属已知。
+5. 韩网概率页：`/api/support/probability`、`/api/community/board/CS_PROBABILITY` 这些**都不存在**，别再试；能用的只有 §5.1 那三条（board 8067 → CDP 渲染板块页 → `m.nexon.com` 静态明细页）。
+6. `tools/fetch_probability.py` 是 Python 脚本：Windows 控制台默认 GBK，韩文会把进程打崩（`UnicodeEncodeError`），脚本内部已 `reconfigure(encoding="utf-8")`；另跑时设 `$env:PYTHONIOENCODING="utf-8"` 更保险。
+7. 官方概率表是从 Excel 直接粘进 HTML 的宽表（大量 `colspan/rowspan`），别当成语义表格直接读；要按 §5.1 的展开+合并规则处理，否则列会全错位。
+8. GitHub / CNB 推送凭据已存，`git push` 可用；CNB Release 附件上传 403 属已知。
 
 ---
 
 ## 8. 建议的下个会话开场
 
-> 读 `docs/SESSION-HANDOFF-2026-12-12.md`。继续做「游戏数据」模块：先加模块壳和属性克制图位（图由用户提供），然后用 CDP 抓 `azurpromilia.nexon.com/support/probability` 的 5 个概率板块。本轮不要发版，改动本地提交即可。
+> 读 `docs/SESSION-HANDOFF-2026-12-12.md`。「游戏数据」模块第一版已完成（模块壳 + 属性克制图位 + 5 个概率板块 11 张表）。下一步：用户把属性克制图放到 `public/game-data/attribute-chart.png` 后验收第一屏；再决定是否解析附件 xlsx（星链 / 综合 / 详细能力值）与把表里的「바로가기」做成可点跳转。仍然不要发版。
 
 ---
 

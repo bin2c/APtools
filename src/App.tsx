@@ -6,6 +6,7 @@ import { StarAlertBanner } from "@/components/StarAlertBanner";
 import { AutoTaskView } from "@/modules/autotask/AutoTaskView";
 import { AboutView } from "@/modules/AboutView";
 import { CharacterGuideView } from "@/modules/character/CharacterGuideView";
+import { GameDataView } from "@/modules/gamedata/GameDataView";
 import { HomeDashboardView } from "@/modules/HomeDashboardView";
 import { KiboCodexView } from "@/modules/kibo/KiboCodexView";
 import { KiboRanchView } from "@/modules/kibo/KiboRanchView";
@@ -325,6 +326,8 @@ export function App() {
             <StaminaScheduleView />
           ) : activeModule === "autotask" ? (
             <AutoTaskView />
+          ) : activeModule === "gamedata" ? (
+            <GameDataView />
           ) : activeModule === "logs" ? (
             <LogsView />
           ) : activeModule === "about" ? (

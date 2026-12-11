@@ -8,6 +8,7 @@ export type NavModuleId =
   | "character"
   | "stamina"
   | "autotask"
+  | "gamedata"
   | "logs"
   | "settings"
   | "about";
