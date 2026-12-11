@@ -21,6 +21,7 @@ import {
   CHARACTER_MATERIALS_SOURCE,
   CHARACTER_MATERIALS_UPDATED_AT,
 } from "@/data/characterMaterials";
+import { CHARACTER_RECOMMENDATIONS } from "@/data/characterRecommendations";
 import { EQUIPMENT_WEAPONS } from "@/data/equipmentCodex";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
@@ -481,6 +482,52 @@ export function CharacterGuideView() {
               </div>
             </div>
           </section>
+
+          {/* Wiki-based recommendation summary (azurpromiliawiki) */}
+          {(() => {
+            const rec = CHARACTER_RECOMMENDATIONS[current.id];
+            if (!rec) return null;
+            const charms = rec.charms.map((c) => `${c.name} ${"★".repeat(c.stars)}`);
+            return (
+              <section className="az-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
+                    培养推荐
+                  </h3>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    azurpromiliawiki.net · {CHARACTER_MATERIALS_UPDATED_AT}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-[13px]">
+                  <div>
+                    <span className="text-[var(--text-secondary)]">推荐队伍：</span>
+                    {[rec.main, ...rec.supports].filter(Boolean).join(" + ") || "—"}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[var(--text-secondary)]">推荐奇波：</span>
+                    {rec.kibos.length > 0
+                      ? rec.kibos.map((k) => (
+                          <span
+                            key={k}
+                            className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px]"
+                          >
+                            {k}
+                          </span>
+                        ))
+                      : "—"}
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-secondary)]">推荐灵子：</span>
+                    {rec.spirit || "—"}
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-secondary)]">定弦推荐：</span>
+                    {charms.join(" / ") || "—"}
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* DPS-Backed Recommended Teammates & Teammate Kibo Loadouts */}
           <section className="az-card p-5 space-y-3.5">
