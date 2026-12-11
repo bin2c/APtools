@@ -15,9 +15,9 @@
 - **文档**：`tools/packaging/使用说明.txt` 删除旧 bat 与 `更新并启动.bat` 的描述，改为「内置更新器 / 解压新 zip 到新文件夹」，并注明数据目录 `%APPDATA%\com.aptools.desktop` 不变。
 - **测试情况**：
   - `cargo test --lib` ✅ 14 passed / 2 ignored；安装脚本单测新增「一键收菜.bat / 更新并启动.bat」清理断言。
-  - 发布包自检将确认根目录只剩 exe/engine/python/启动/检查/说明。
+  - `verify_package.ps1` 对 v0.2.4 ✅ PASS：1752 条目，根目录只剩 `APtools.exe` / `engine` / `python` / `启动APtools.bat` / `检查运行环境.bat` / `使用说明.txt`。
   - `npm run lint` / `npm test` 本次未改前端，沿用 v0.2.3 的 38 passed。
-- **发布**：v0.2.4 GitHub Release（待本次打包完成后回填 SHA256）。
+- **发布**：v0.2.4 GitHub Release 已上传，资产 `APtools-v0.2.4-win64-portable.zip`，110.5 MB，SHA256 `efd7134181a1639e3ba67caf3eb53bacec06883d8ebae54fe9cf7033184f6217`；`version.json` 已更新为 0.2.4。
 
 ### [2026-12-11] 修复更新器在「仅环境变量代理」下的检查失败（v0.2.3）
 
