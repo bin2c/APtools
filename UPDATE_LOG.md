@@ -2,6 +2,25 @@
 
 ## 更新历史
 
+### [2026-12-11] 修复 CNB 更新源直链与推送卡死（v0.2.5）
+
+- **类型**：Bug 修复 / CNB 接入
+- **背景**：用户存好 CNB 令牌后执行 `set_cnb_token.ps1 -Publish`，进程卡住；同时 CNB 地址一直返回 HTML 404。
+- **根因 / 排查**：
+  1. `git push cnb` 走了 `HTTPS_PROXY=127.0.0.1:7890`，`git-remote-https` 连接停在 `CloseWait`；清空代理后直连 12 秒推送成功。
+  2. CNB 文件直链格式是 `/-/git/raw/main/...`，不是 `/-/raw/...`；旧地址对任何文件都返回 HTML 404。
+  3. CNB 访问令牌缺少 `repo-release:rw`，创建 CNB Release 时返回 `errcode 10023`。Git 推送与清单读取不受影响。
+- **改动范围**：
+  - `src-tauri/src/updater.rs`：CNB 清单地址改为 `/-/git/raw/main/{version.json}`。
+  - `tools/publish_cnb.ps1`：git push 前清空 `HTTPS_PROXY/HTTP_PROXY/ALL_PROXY` 并加低速超时；Release 创建失败时不再中断，跳过附件上传但继续校验 CNB 清单。
+  - `README.md`：CNB 直链改为 `/-/git/raw/main/version.json`。
+- **实测**：
+  - `git push cnb main` ✅ 直连 12.2 秒，`main` + `v0.2.4` tag 已上 CNB。
+  - `https://cnb.cool/ao1sora/APtools/-/git/raw/main/version.json` ✅ 200，`version=0.2.4`，匿名可读。
+  - CNB Release 创建 ❌ `repo-release:rw` 权限不足；zip 暂未上传 CNB。
+- **发布**：v0.2.5 GitHub Release（CNB 清单随 git push 更新为 0.2.5）。
+- **后续待办**：给 CNB 令牌补 `repo-release:rw`（或新建带该权限的令牌）后重跑 `publish_cnb.ps1`，即可上传 CNB zip。
+
 ### [2026-12-11] 精简便携包：移除旧 bat，更新器安装时清理残留（v0.2.4）
 
 - **类型**：打包清理 / 体验

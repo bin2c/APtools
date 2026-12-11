@@ -1,11 +1,11 @@
 {
-    "version":  "0.2.4",
+    "version":  "0.2.5",
     "channel":  "stable",
-    "notes":  "v0.2.4 精简便携包：移除旧 bat\n\n- 移除 8 个旧文件：一键收菜 / 自动出售 / 自动孵化 / 自动孵化（演练） / 自动磨坊 / 查看图鉴技能进度 / 更新并启动.bat、验证说明-定位重写.txt。\n- 家园功能已并入软件内「自动任务 → 一键家园」，不再需要这些 bat。\n- 保留 启动APtools.bat、检查运行环境.bat、使用说明.txt。\n- 内置更新器覆盖安装时会自动清理旧 bat，老用户升级后也不会残留。\n- 用户数据仍在 %APPDATA%\\com.aptools.desktop，不受影响。\n- 更新方式：内置更新器，或下载新 zip 解压到新文件夹直接运行新的 APtools.exe。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.4/APtools-v0.2.4-win64-portable.zip",
-    "size":  115897929,
-    "sha256":  "efd7134181a1639e3ba67caf3eb53bacec06883d8ebae54fe9cf7033184f6217",
+    "notes":  "v0.2.5 修复 CNB 更新源直链\n\n- CNB 文件直链改为 /-/git/raw/main/version.json；旧的 /-/raw/ 返回 HTML 404，导致 CNB 源永远失败。\n- CNB 的 git push 改为直连，绕开 Clash 7890 代理导致的卡死（实测代理连接停在 CloseWait）。\n- 现在 CNB 清单可匿名读取，应用会优先走 CNB，再回退 GitHub。\n- CNB Release 附件上传需要访问令牌带 repo-release:rw；当前令牌缺该权限，因此 zip 仍从 GitHub Release 下载。\n- 角色攻略与 v0.2.4 精简包内容不变。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.5/APtools-v0.2.5-win64-portable.zip",
+    "size":  115897884,
+    "sha256":  "6061948e5114c5716c72d785b1355afd8a39cfee08d9818a08d6c14ccfc6e3ed",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T21:12:40.8540096+08:00",
+    "publishedAt":  "2026-12-11T21:31:58.1983800+08:00",
     "dataPackVersion":  "2026.12.11"
 }

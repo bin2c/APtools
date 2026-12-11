@@ -259,7 +259,8 @@ fn normalize_custom_url(raw: &str, file_name: &str) -> String {
 /// 按设置决定尝试顺序：auto = CNB → GitHub；也可固定单源或自定义清单直链。
 fn manifest_candidates(settings: &AppSettings) -> Vec<(String, String)> {
     let file_name = manifest_file_name(settings);
-    let cnb = format!("{CNB_REPO}/-/raw/main/{file_name}");
+    // CNB 的文件直链格式是 /-/git/raw/，不是 /-/raw/。
+    let cnb = format!("{CNB_REPO}/-/git/raw/main/{file_name}");
     let github = format!("https://raw.githubusercontent.com/bin2c/APtools/main/{file_name}");
     let custom = settings.gitee_mirror_url.trim();
     let auto = || {

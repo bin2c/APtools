@@ -11,7 +11,7 @@
 
   The script reads version.json for version/notes, pushes main + tag to CNB,
   creates (or reuses) the CNB release for that tag, uploads the portable zip,
-  and verifies https://cnb.cool/ao1sora/APtools/-/raw/main/version.json.
+  and verifies https://cnb.cool/ao1sora/APtools/-/git/raw/main/version.json.
 #>
 [CmdletBinding()]
 param(
@@ -85,17 +85,37 @@ if ($remotes -notcontains "cnb") {
 }
 
 if (-not $SkipPush) {
-  Write-Host "[1/4] git push cnb main" -ForegroundColor Cyan
-  git push cnb main
-  if ($LASTEXITCODE -ne 0) { throw "git push cnb main failed" }
+  # CNB 是国内站，直连最快。环境变量里的代理（Clash 7890）会让 git push
+  # 卡在代理连接上（实测 CloseWait），所以这里临时清空代理并加低速超时。
+  $oldHttps = $env:HTTPS_PROXY
+  $oldHttp = $env:HTTP_PROXY
+  $oldAll = $env:ALL_PROXY
+  $oldPrompt = $env:GIT_TERMINAL_PROMPT
+  $oldGcm = $env:GCM_INTERACTIVE
+  $env:HTTPS_PROXY = ""
+  $env:HTTP_PROXY = ""
+  $env:ALL_PROXY = ""
+  $env:GIT_TERMINAL_PROMPT = "0"
+  $env:GCM_INTERACTIVE = "Never"
+  try {
+    Write-Host "[1/4] git push cnb main (direct, no proxy)" -ForegroundColor Cyan
+    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 push cnb main
+    if ($LASTEXITCODE -ne 0) { throw "git push cnb main failed" }
 
-  $localTag = git tag --list $Tag
-  if ($localTag) {
-    Write-Host "[1/4] git push cnb $Tag --force" -ForegroundColor Cyan
-    git push cnb "refs/tags/$Tag" --force
-    if ($LASTEXITCODE -ne 0) { throw "git push cnb tag failed" }
-  } else {
-    Write-Warning "Local tag $Tag not found; pushed main only"
+    $localTag = git tag --list $Tag
+    if ($localTag) {
+      Write-Host "[1/4] git push cnb $Tag --force (direct, no proxy)" -ForegroundColor Cyan
+      git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 push cnb "refs/tags/$Tag" --force
+      if ($LASTEXITCODE -ne 0) { throw "git push cnb tag failed" }
+    } else {
+      Write-Warning "Local tag $Tag not found; pushed main only"
+    }
+  } finally {
+    $env:HTTPS_PROXY = $oldHttps
+    $env:HTTP_PROXY = $oldHttp
+    $env:ALL_PROXY = $oldAll
+    $env:GIT_TERMINAL_PROMPT = $oldPrompt
+    $env:GCM_INTERACTIVE = $oldGcm
   }
 } else {
   Write-Host "[1/4] git push skipped (-SkipPush)" -ForegroundColor DarkGray
@@ -127,17 +147,25 @@ if (-not $release) {
     prerelease       = $false
     make_latest      = "true"
   } | ConvertTo-Json -Depth 4
-  $release = Invoke-RestMethod -Uri $ApiBase -Method Post -Headers $headers `
-    -ContentType "application/json; charset=utf-8" `
-    -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
+  try {
+    $release = Invoke-RestMethod -Uri $ApiBase -Method Post -Headers $headers `
+      -ContentType "application/json; charset=utf-8" `
+      -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 60
+  } catch {
+    Write-Warning "CNB release create failed: $($_.Exception.Message)"
+    Write-Warning "The token likely lacks scope 'repo-release:rw'. Git push + CNB manifest are still usable; asset upload is skipped."
+    $release = $null
+  }
 } else {
   Write-Host "[2/4] reuse CNB release $Tag (id=$($release.id))" -ForegroundColor Cyan
 }
 
-if (-not $release.id) { throw "CNB release response has no id" }
+if ($release -and -not $release.id) { throw "CNB release response has no id" }
 
 # --- upload -----------------------------------------------------------------
-if ($SkipUpload) {
+if (-not $release) {
+  Write-Host "[3/4] upload skipped: token has no repo-release:rw scope" -ForegroundColor Yellow
+} elseif ($SkipUpload) {
   Write-Host "[3/4] upload skipped (-SkipUpload)" -ForegroundColor DarkGray
 } else {
   if (-not (Test-Path $ZipPath)) {
@@ -174,7 +202,7 @@ if ($SkipUpload) {
 
 # --- verify -----------------------------------------------------------------
 Write-Host "[4/4] verify CNB manifest" -ForegroundColor Cyan
-$rawUrl = "https://cnb.cool/$CnbRepo/-/raw/main/version.json"
+$rawUrl = "https://cnb.cool/$CnbRepo/-/git/raw/main/version.json"
 $verified = $false
 for ($i = 0; $i -lt 10; $i++) {
   try {

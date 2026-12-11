@@ -78,5 +78,5 @@ powershell -ExecutionPolicy Bypass -File tools\publish_cnb.ps1
 ```
 
 也可以双击 `tools\发布CNB.bat`。脚本会在最后请求
-`https://cnb.cool/ao1sora/APtools/-/raw/main/version.json`，确认返回的 `version` 与本地一致。
+`https://cnb.cool/ao1sora/APtools/-/git/raw/main/version.json`，确认返回的 `version` 与本地一致。
 CNB 不可用时应用会自动回退 GitHub，所以 CNB 发布失败不会阻塞 GitHub 侧的更新。
