@@ -1,205 +1,221 @@
-# APtools 会话交接（2026-12-12）
+# APtools 会话交接（2026-12-12 · 第二版，含本轮全部改动）
 
-> 给下一个会话看的上下文摘要。工程只有一个在用副本：**`G:\antigravity\AzPrTools`**。
+> 给下一个会话看的上下文。工程只有一个在用副本：**`G:\antigravity\AzPrTools`**。
 > `G:\mydeepseek\AzPrTools` 是旧的 v0.1.0 快照（没有 .git），**不要在那里改**。
+>
+> 本文档取代第一版（原 §5.1 的「概率页待抓」已经完成，见 §5.1）。
+> 逐条改动细节看 `UPDATE_LOG.md` 最上面的 12 条记录。
 
 ---
 
 ## 1. 当前状态（一句话）
 
-- 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 21 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
-- 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
+- 线上最新发布仍为 **v0.2.9**；本地 `main` 比 `github/main` **多 21 个提交**，工作区干净，**没推、没打 tag、没发版**。
+- HEAD = `d9b63f2 feat(character): 角色攻略全量改用 promilia.wiki（23 角色）`。
+- 这批改动按约定攒着，**等用户说「发版」再一起发 0.3.0**，不要改一点发一版。
 
 ```text
-HEAD = 角色图鉴栏位重排 + 游戏数据去掉属性克制图位（本轮最后一条）
-v0.2.9 = 6522806 release: v0.2.9
+HEAD   = d9b63f2  feat(character): 角色攻略全量改用 promilia.wiki（23 角色）
+上一条 = 8add972  feat(gamedata): 新增「数值底座」板块（移速公式 + 理论极速排行，霆羽兽登顶）
+v0.2.9 = 6522806  release: v0.2.9
 ```
 
 ---
 
-## 2. 已发布版本都做了什么
+## 2. 工程与入口路径
+
+| 用途 | 路径 |
+|---|---|
+| 工程根 | `G:\antigravity\AzPrTools` |
+| **快速看界面（本轮新增）** | `G:\antigravity\AzPrTools\预览游戏数据.bat`（起 Vite dev，8 秒后自动开浏览器到 `127.0.0.1:1420`，关窗口即停） |
+| 原生窗口 / 绑定游戏 | `G:\antigravity\AzPrTools\预览最新改动.bat`（`npm run tauri dev`，需管理员） |
+| 会话交接（本文） | `docs/SESSION-HANDOFF-2026-12-12.md` |
+| 更新日志 | `UPDATE_LOG.md`（倒序，最新在上） |
+| 抓取/构建脚本 | `tools/*.py`、`tools/*.ps1` |
+| 前端 | `src/`（模块在 `src/modules/<模块名>/`） |
+| 数据产物 | `public/*.json`（运行时 `fetch`，不打进 bundle） |
+
+---
+
+## 3. 已发布版本都做了什么
 
 | 版本 | 内容 |
 |---|---|
-| v0.2.6 | 增量更新能力：`version.json` 增加 `patch{fromVersion,url,size,sha256}`；发布脚本保留 `_baseline` 逐文件 diff；更新器优先补丁、失败回退全量；设置页双按钮 |
-| v0.2.7 | 抽卡期望由 62.5 校准为 **58.3 抽/金**（综合概率 ~1.72%），运势档位与单测同步 |
-| v0.2.8 | 设置 → 常规：「关闭窗口时」改为 **直接退出 / 最小化到托盘** 二选一 |
-| v0.2.9 | 角色页：删掉旧的「升级与突破材料规划」面板，改为**材料汇总**（周本素材 + 升满 12 阶总计），数据来自 azurpromiliawiki.net |
+| v0.2.6 | 增量更新：`version.json` 增加 `patch{fromVersion,url,size,sha256}`；发布脚本保留 `_baseline` 逐文件 diff；更新器优先补丁、失败回退全量 |
+| v0.2.7 | 抽卡期望 62.5 → **58.3 抽/金**（综合概率 ~1.72%），运势档位与单测同步 |
+| v0.2.8 | 设置 → 常规：「关闭窗口时」改为 **直接退出 / 最小化到托盘** |
+| v0.2.9 | 角色页：材料汇总（周本素材 + 升满 12 阶总计），数据来自 azurpromiliawiki.net |
 
-发布资产命名：`APtools-v{ver}-win64-portable.zip`、`APtools-v{ver}-patch-from-v{prev}.zip`。
+发布资产：`APtools-v{ver}-win64-portable.zip`、`APtools-v{ver}-patch-from-v{prev}.zip`。
 发版脚本：`tools/publish_release.ps1 -Version x.y.z -NotesFile release_portable\_release_notes_vx.y.z.txt`。
 CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB 的 git 与 `version.json` 是同步的，zip 回退 GitHub。
 
 ---
 
-## 3. 本地未发布的 21 个提交（就是“这批”）
+## 4. 本批未发布的 21 个提交
 
-| commit | 内容 | 主要文件 |
+| # | commit | 内容 |
 |---|---|---|
-| `1f40eab` | 材料汇总加图标 + 角色数据抓取脚本 | `src/modules/character/CharacterGuideView.tsx`、`public/materials/sprite_item.webp`、`tools/fetch_character_materials.ps1` |
-| `4715fd8` | 角色页新增 wiki 培养推荐（队伍/奇波/灵子/定弦） | `CharacterGuideView.tsx`、`src/data/characterRecommendations.ts`、`public/character-profiles.json`、`tools/fetch_character_profiles.ps1` |
-| `a7fde05` | 奇波/队伍改用 wiki 推荐；**夏儿按社区用「黄羽阿尔比（黄鸭）」**，标“社区实战” | `CharacterGuideView.tsx` |
-| `ae9fb9c` | 本地预览启动 bat | `预览最新改动.bat` |
-| `422a9d5` | 设置 → 「启动时自动检查更新」开关（默认开，静默） | `SettingsView.tsx`、`useAppStore.ts`、`types/app.ts`、`nativeBridge.ts`、`src-tauri/src/models.rs` |
-| `fe93642` | 更新日志 | `UPDATE_LOG.md` |
-| `191542c` | 设置页「内置更新器」改名「更新设置」 | `SettingsView.tsx` |
-| `3bd4c06` | 本次会话交接文档 | `docs/SESSION-HANDOFF-2026-12-12.md` |
-| 第 9 条 | **新增「游戏数据」模块**：韩网概率公示 5 板块（属性克制图位随后删除） | `src/modules/gamedata/*`、`src/data/probability.ts`、`src/utils/probabilityTable.ts`、`public/probability.json`、`tools/fetch_probability.py` |
-| 第 10 条 | 角色图鉴栏位重排（材料→奇波→套装→队友，灵子在右）+ 游戏数据去掉属性克制 | `CharacterGuideView.tsx`、`GameDataView.tsx`、README、UPDATE_LOG |
-| 第 11 条 | 自动任务拆成三个独立任务页（地图 Boss / 刷银币 不再共用界面） | `AutoTaskView.tsx`、`MapBossPanel.tsx`、`SilverFarmPanel.tsx`、`autoTaskShared.tsx` |
-| 第 12 条 | 概率表表体文字全中文化（实体名保留韩服原名 + 界面说明） | `tools/fetch_probability.py`、`public/probability.json`、`ProbabilityTableView.tsx`、`GameDataView.tsx` |
-| 第 13 条 | 修表格滚动裁切 + 观测板块换国服官方中文名（79 条对照） | `ProbabilityTableView.tsx`、`GameDataView.tsx`、`tools/fetch_probability.py` |
-| 第 14 条 | 4 个韩服板块也全中文化（391 条奇波名对照，全表 0 韩文） | `tools/kibo-name-map.json`、`tools/fetch_probability.py`、`public/probability.json` |
-| 第 15 条 | 游戏数据新增「家园奇波」板块（216 只 × 9 工种热力表 + 世界等级加成） | `tools/fetch_homestead_kibos.py`、`public/homestead-kibos.json`、`HomesteadPanel.tsx` |
-| 第 16 条 | 游戏数据新增「坐骑」板块（30 档速度分布 + 50 条奇波基础速度）+ 预览 bat | `tools/fetch_mounts.py`、`public/mounts.json`、`MountPanel.tsx`、`预览游戏数据.bat` |
-| 第 17 条 | 星链表按段拆分 + 家园/坐骑加地图/图鉴跳转 | `tools/fetch_probability.py`、`ProbabilityTableView.tsx`、`KiboJump.tsx`、`KiboCodexView.tsx` |
-| 第 18 条 | 坐骑补「基础数据」说明 + 名单切分修正（50 → 52 只） | `tools/fetch_mounts.py`、`public/mounts.json`、`MountPanel.tsx` |
-| 第 19 条 | 概率公示术语改为「星彩」+ 按段拆成 32 段（表头与内容对齐） | `tools/fetch_probability.py`、`ProbabilityTableView.tsx` |
-| 第 20 条 | 新增「数值底座」板块（移速公式 / 理论极速排行，霆羽兽登顶） | `tools/fetch_mechanics.py`、`public/mechanics-core.json`、`MechanicsPanel.tsx` |
-| 第 21 条（HEAD） | 角色攻略全量改用 promilia.wiki（23 角色，删旧手写页） | `tools/fetch_characters.py`、`public/character-guides.json`、`src/data/characterWiki.ts`、`CharacterWikiView.tsx` |
-
-### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
-
-- 数据源：`https://azurpromiliawiki.net/zh-cn/c/{角色id}/`
-- 抓取脚本：`tools/fetch_character_materials.ps1`（带 `tools/.cache/apwiki/` 缓存）
-- 产物：`public/character-materials.json` → `src/data/characterMaterials.ts`
-- 规则：周本素材（往厄残影，第 6~11 阶共 24 个）+ 升满 12 阶总计；**排除元素微粒**；天赋书/经验另计
-- 三只周本：暗焰兽（悖论的利爪）/ 双翼之舞（林间的迷梦）/ 灾陨者（狂潮的回声）
-- 图标：`public/materials/sprite_item.webp`（936×572 雪碧图），坐标写死在 `CharacterGuideView.tsx` 的 `MATERIAL_ICON`
-
-### 3.2 培养推荐数据
-
-- 脚本：`tools/fetch_character_profiles.ps1`
-- 产物：`public/character-profiles.json` → `src/data/characterRecommendations.ts`
-- 字段：推荐队伍（主攻/辅助）、推荐奇波（1~3 个）、推荐灵子、定弦推荐
-- **已知脏数据**：辅助标签会混进名字、部分角色主攻为空、星临者奇波列表抓太多；目前 UI 做了过滤，但数据层还没彻底清洗——**下一轮要修**
+| 1 | `1f40eab` | 材料汇总加图标 + 角色数据抓取脚本 |
+| 2 | `4715fd8` | 角色页新增 wiki 培养推荐 |
+| 3 | `a7fde05` | 奇波/队伍改用 wiki 推荐，夏儿按社区黄鸭标注 |
+| 4 | `ae9fb9c` | 本地预览启动 bat |
+| 5 | `422a9d5` | 设置 → 启动时自动检查更新 |
+| 6 | `fe93642` | 更新日志 |
+| 7 | `191542c` | 设置页「内置更新器」改名「更新设置」 |
+| 8 | `3bd4c06` | 会话交接文档（第一版） |
+| 9 | `2ac08a2` | 新增「游戏数据」模块（当时含属性克制图位，后删除） |
+| 10 | `ae1ce14` | 角色图鉴栏位重排 + 游戏数据去掉属性克制 |
+| 11 | `47ab058` | 自动任务拆成三个独立任务页 |
+| 12 | `bfbc103` | 概率表表体文字全中文化 |
+| 13 | `1e5b7e7` | 修表格滚动被裁切 + 观测板块换国服官方中文名 |
+| 14 | `1305f39` | 4 个韩服板块全中文化（391 条奇波名对照） |
+| 15 | `2c32c7a` | 新增「家园奇波」板块（216 只 × 9 工种热力表 + 世界等级加成） |
+| 16 | `1365e6c` | 新增「坐骑」板块 + 预览 bat |
+| 17 | `6a79b3c` | 星链表按段拆分 + 家园/坐骑加地图/图鉴跳转 |
+| 18 | `2d3f473` | 坐骑标注基础数据口径 + 名单切分修正（50 → 52 只） |
+| 19 | `06d5a9d` | 概率公示术语统一为「星彩」+ 11 页按段拆成 32 段 |
+| 20 | `8add972` | 新增「数值底座」板块（移速公式 + 理论极速排行，霆羽兽登顶） |
+| 21 | `d9b63f2` | 角色攻略全量改用 promilia.wiki（23 角色） |
 
 ---
 
-## 4. 用户明确的产品决定
+## 5. 本轮改动全量清单
 
-1. **不要一改就发版**：本地攒，一次发 0.3.0。
-2. **材料汇总样式**：参考用户给的截图（周本素材卡 + 升满总计 + 图标），不要元素微粒。
-3. **奇波冲突**：wiki 打底 + 社区实战修正，**界面上标来源**，不硬选一个。
-   - 已确认：夏儿 → 黄鸭（黄羽阿尔比，社区）；wiki 给的是水灵偶/晶晶萤。
-   - 已确认：佩佩 → 角斗蜥（wiki 与早期结论一致）。
-4. **属性克制图不用画**：用户会自己找图，直接放进「游戏数据」模块第一屏。
-5. **版本活动要“全”**：不能只抓一个页面，要合并官网最新消息 + 活动/关卡页，去重。
+### 5.1 侧边栏「其它 → 游戏数据」（新模块，4 个 tab）
 
----
+入口：`src/modules/gamedata/GameDataView.tsx`（壳 + tab）；侧边栏项在 `src/components/Sidebar.tsx`；`NavModuleId = "gamedata"`（`src/types/app.ts`、`src/stores/useAppStore.ts` 的 `VALID_MODULES` 同步）。
 
-## 5. 待办（按优先级）
-
-### 5.1 新模块「游戏数据」（本轮已完成）
-
-**状态：概率公示 5 板块已落地，已在本地提交（未发版）。属性克制图位已按用户要求删掉，模块打开就是概率表。**
-
-- 侧边栏「其他」首位 `游戏数据`（`NavModuleId = "gamedata"`）；`types/app.ts` / `useAppStore.ts` 的 `VALID_MODULES` / `Sidebar.tsx` / `App.tsx` 四处已同步。
-- 内容：5 个板块 / 11 张明细表 / 2543 行，`public/probability.json`（610KB，2026-12-12 抓取）+ `src/data/probability.ts`（类型 + 运行时 fetch，带缓存）。左侧切板块，右侧切明细页；宽表多行表头 + 分组条，>40 行出现行过滤器，官方附件与韩文说明在页内可开。
-- **属性克制图位已删除**（用户明确不要这个入口）：`AttributeChartPanel.tsx`、`public/game-data/`、README 放图说明全部移除，不要再加回来。
-
-**概率页抓取链（已验证，别再重复试）**
-
-1. `https://azurpromilia.nexon.com/api/community/board/8067/threads?isGroup=false&paginationType=PAGING&pageSize=50&pageNo=1&blockSize=20&reqStr=npsnUser` → 5 条板块公告（**板块 id 是 8067**，不是 `CS_PROBABILITY`）。
-2. `/support/probability/{threadId}` 是客户端渲染，初始 HTML 只有导航 → headless Edge + CDP 渲染后读 DOM：正文表格、`a.thread_files__link`（附件 xlsx）、`a[href*='m.nexon.com/probability/']`（明细页链接）。
-3. 明细页 `https://m.nexon.com/probability/{id}?client_id=MTU0NTc4Ng&language=ko` 是**静态 HTML**（440KB，表格直接在 `<table>` 里），curl/Invoke-WebRequest 即可，不用浏览器。
-
-| 板块 | 明细页 | 表格行数 | 备注 |
+| tab | 前端 | 数据 | 脚本 |
 |---|---|---|---|
-| 관측(픽업) 확률 | 7972 / 7971 / 7949 / 7948 / 7967 | 322 | 命运 / 缘分 / 秩序 / 永恒 / 跃迁观测 |
-| 스타링크 포획 확률 | 8065 | 64 | 捕获概率本体只在附件 xlsx（交互计算器） |
-| 키보 능력치 확률 | 7969 / 7973 / 7970 | 1259 | 综合/详细能力值也只在附件 xlsx |
-| 알 부화 키보 획득 | 7966 | 594 | 含保底型说明 |
-| 키보 획득 시 에코 획득 | 7968 | 284 | 按世界难度 1~7 分列 |
+| 家园奇波 | `HomesteadPanel.tsx` | `public/homestead-kibos.json`（178KB，216 只） | `tools/fetch_homestead_kibos.py` |
+| 坐骑 | `MountPanel.tsx` | `public/mounts.json`（12KB，52 只 + 30 档） | `tools/fetch_mounts.py` |
+| 数值底座 | `MechanicsPanel.tsx` | `public/mechanics-core.json`（13KB） | `tools/fetch_mechanics.py` |
+| 概率公示 | `GameDataView` + `ProbabilityTableView.tsx` | `public/probability.json`（557KB，11 页 / 32 段 / 2513 行） | `tools/fetch_probability.py` + `tools/kibo-name-map.json` |
 
-- 解析要点（`tools/fetch_probability.py`）：官方表格是 Excel 粘进 HTML 的宽表，要展开 `rowspan/colspan`、把相邻同文格子合并回 `colSpan`；`headerRowCount` 取「第一个出现百分比的行」并夹在 3 行内（合并单元格会把表头堆到 184 行）；「一格撑满整行」的行记为 `dividerRows` 渲染成分组条。
-- 翻译策略：只对照确定的术语（板块名 / 表头 / 星级 / 类型），角色与物品名保留韩文原文，界面中文标题 + 韩文小字，**不做机器翻译**。
-- 数据更新：`python tools\fetch_probability.py`（`--no-browser` 可复用 `tools/.cache/probability` 的渲染结果只重跑解析）；依赖 `websockets / beautifulsoup4 / lxml`（本机已装）。
+公共件：`KiboJump.tsx`（奇波「📍地图 / 图鉴」跳转）、`src/data/{homesteadKibos,mounts,mechanics,probability}.ts`（类型 + 运行时加载）。
 
-**中文化进度（2026-12-12 第三轮，最新）**
+#### 家园奇波
 
-- **观测板块已 0 韩文**：`tools/fetch_probability.py` 里有 79 条 `NAME_MAP`（21 角色 / 20 四星灵子 / 23 三星灵子 / 5 五星灵子 / 5 卡池名 / 表内文案），来源是国服官网 5 张官方图；三星与四星灵子用「集合 1:1 对应」（先语义对上确定项，剩余项唯一配对）。卡池名对上国服：弦定 / 羁点 / 恒常 / 恒序 / 始源观测。
-- 涂山小玉的 2 个灵子标题与 5 个五星灵子标题是语义直译（国服图未单列），有官方名时改 `NAME_MAP` 即可。
-- **4 个板块也已全中文**：`tools/kibo-name-map.json` 391 条对照（奇波名、蛋名、回声名、地区、表内文案），按语义对到 wiki 的 208 个国服名（同族按形态阶数：워터링/령/킹 → 水灵仔/水灵偶/汐灵偶）。全表 18599 格 **0 韩文**。
-- 少数纯创意名（如 뚜루→嘟噜、톡톡딩→啵啵丁）是语义对应，若游戏内叫法不同改 `kibo-name-map.json` 即可。
-- 中文名的**已知来源**：国服官网《概率公示》5 篇公告（只有观测卡池，明细是图片），图里能读出官方中文角色 19 个 + 灵子 46 个；其余 4 个板块（星链 / 能力值 / 蛋孵化 / 回声）国服**没有**中文公示。
-- **已排除的取数路径（别再试）**：
-  1. 用户确认：游戏内没有概率公示页面；
-  2. 国服客户端 `E:\AzurPromilia`：42391 个 `.r` bundle + 116 个 `.pak`，grep「概率公示」零命中；`.r` 文件连 UnityFS 头都没有（AES 加密），UnityPy 读不了；
-  3. KR 概率页 `?language=zh` 等参数无效，返回内容与 ko 完全相同。
-- **候选第 3 方源**：`promilia.wiki`（星原档案室）用与客户端相同的 `pet=500068` 这类 id，`thegameswiki.com` 有英文 kibo 列表——如果要继续做名字对照，这两处是目前最有希望的桥。
+- 数据：NGA《公测版本全奇波家园能力值评分与天赋细则》tid=48013187 的附件 `全奇波家园能力值评分与天赋总表_216只.xlsx`（216 只 × 9 工种 + 1~100 分曲线）。
+- 界面：9 工种速查卡（最高分 + T0 名单）、搜索 / 体型 / 只看正式图鉴、9 工种热力表（点表头排序）、右侧「评分实际效果」「世界等级加成」「体型派驻限制」「怎么看这张表」。
+- **世界等级加成（用户实测补充）**：已解锁世界 1/2/3/4~7 → 评分上限 +0/+3/+11/+18、下限 +0/+2/+9/+15，封顶 100，降级保留；可选世界档位，分数按档位显示（75→93、70→88）。
 
-**下一步可做（未做）**
+#### 坐骑
 
-- 观测板块：按国服官方 4 张卡池图把角色/灵子名对上去（约 65 个名字，可核对）。
-- 其余 4 板块实体名：需要一份官方中韩对照，否则只能保留韩文。
-- 附件 xlsx（星链 / 综合 / 详细能力值）目前只给下载入口，没解析；要做需要按输入条件重算，工作量大，建议先问用户是否真需要。
-- 表里的「바로가기」格现在是纯文字，可做成点击跳对应明细页（需要抓取时记录每行链接位置）。
+- 数据：官方概率公示「坐骑奇波速度」明细页，脚本抽成 `mounts.json`：30 档速度修正区间（0.920~1.100 倍，概率合计 100%）+ 52 只奇波基础速度（移动方式 / 奔跑 / 飞行 / 游泳 + 固定获取标注）。
+- 界面：三大类最快卡（陆行 900 炎豹 / 飞行 850 炽煌龙 / 游泳 910 霸王鲨）、30 档分布柱状图（覆盖基准 800 的档位高亮）、搜索 / 移动方式 / 只看固定获取、四种排序。
+- **口径**：顶部标明「速度均为基础值，未计入骑术加成」；只含官方公示的 52 只，森彩灵蝶等不在官方名单（不是漏抓）。
+- 名单切分：官方名单存在名字之间不带逗号（`둥실딩 가두（旅程任务）`），用**图鉴名最长匹配**扫描，保留 序章 / 旅程任务 / 初始场景 / 活动奖励 备注与「星彩的」前缀。
 
-### 5.2 版本活动动态拉取（方案已批准，未实现）
+#### 数值底座
 
-- 目标：应用启动 + 每 6 小时 + 手动刷新，拉取活动数据；失败用缓存；用户自定义的活动保留。
-- 数据源要“全”：官网最新消息 + 活动/关卡页 + 现有 `DEFAULT_VERSION_SCHEDULE` 合并去重。
-- 现有实现：`src/services/staminaBridge.ts` 的 `DEFAULT_VERSION_SCHEDULE`（localStorage 键 `aptools.version_schedule.v4`），只有倒计时每秒刷新，**没有任何联网**。
-- 注意：已存在 localStorage 的用户不会被新默认值覆盖，需要合并策略或“恢复默认”。
+- 数据：NGA《蓝原数据机制导论》v2.17（tid=47985685）§6.6.2 / §6.6.3 / §6.6.4 蒸馏。**正文默认折叠，需点开 65 个 `button[name=collapseSwitchButton]` 才能拿到全量（17 万字符）**。
+- 内容：面板移速 `⌊基础 × K_个体 × (1+B_骑术) × K_饱腹⌋`（100 点 = 1 m/s）；骑术 I/II 各 +5%；个体 0.92~1.10×（2.76 / 68.37 / 24.70 / 4.17%）；冲刺基准 1200；饱腹 ×1.00 / 0.80 / 0.50；霆羽兽 3.02× 爆发 + 4.0s 冷却。
+- 界面：结论卡（霆羽兽 900→1089、冲刺 3624、4.0s）+ 公式 + 三个乘区 + 理论极速排行（默认前 8，可展开 52 只）。
+- **结论**：霆羽兽理论第一（同为 900 的炎豹因无爆发、5.5s 冷却排第二）。
 
-### 5.3 角色攻略剩余替换
+#### 概率公示
 
-- 已完成：培养推荐卡 + 奇波/队伍切换。
-- 2026-12-12 二次调整：右栏重排为「总览 → 培养材料（独立块）→ 左栏（毕业奇波 → 套装副本）/ 右栏（灵子 → 武器）→ 底部通栏队友」，删掉重复的「培养推荐」卡片。
-- 未完成：技能倍率、星赐临阶明细、装备/定弦、旧的手写套装与队友说明——目标是用 wiki 数据逐块替换，删掉没有来源的内容。
+- 数据源：`https://azurpromilia.nexon.com/support/probability`
+  - 板块列表：`/api/community/board/8067/threads?isGroup=false&paginationType=PAGING&pageSize=50&pageNo=1&blockSize=20&reqStr=npsnUser`（**板块 id 8067**，不是 `CS_PROBABILITY`）；
+  - 板块页 `/support/probability/{threadId}` 是**客户端渲染** → headless Edge + CDP 读 DOM（正文表、`a.thread_files__link` 附件、`m.nexon.com/probability/{id}` 明细链接）；
+  - 明细页 `m.nexon.com/probability/{id}?client_id=MTU0NTc4Ng&language=ko` 是**静态 HTML**，直接 HTTP 抓。
+- 中文对照：
+  - `tools/kibo-name-map.json`（391 条）：奇波 / 蛋 / 回声 / 地区 / 表内文案 → 国服名，按语义对到 wiki 的 208 个国服奇波名（同族按形态阶数：`워터링/워터령/워터킹 → 水灵仔/水灵偶/汐灵偶`）。
+  - 观测板块的角色 / 灵子 / 卡池名来自国服官网《概率公示》5 张官方图（`NAME_MAP`，79 条）：弦定 / 羁点 / 恒常 / 恒序 / 始源观测。
+  - 全表 18599 格 **0 韩文**；术语统一为**星彩**（不是星光）。
+- 表格结构：官方一个 `<table>` 常叠多段 → `split_into_blocks()` 三重切段（整行标题 / 上一行是百分比而本行像表头 / 空标题块丢弃），标题单独存 `title`；表头 rowspan 延续并进表头；页面内多表全渲染（`embedded` 模式，外层统一滚动）。11 页 → **32 段**。
+- 修过的坑：表格外层没有高度约束导致「看不到下面数据」（改 `h-full min-h-0 overflow-auto`）；板块头部堆太多把表格挤扁（去掉与页签重复的板块速览表）。
 
-### 5.4 奇波多源核对
+### 5.2 角色养成（角色图鉴页）
 
-- 来源：azurpromiliawiki（可抓）、B 站（视频无字幕、专栏接口限流 `-509` / `-412`，带 cookie 会话可缓解）、NGA（403 需登录）。
-- B 站 API 可用姿势：先 GET `https://www.bilibili.com/` 拿 cookie，再调 `api.bilibili.com/x/web-interface/view?bvid=`、`x/player/wbi/v2`（需 wbi 签名，脚本思路见下）。
-- 视频转写：本机有 `faster-whisper + torch`，但 whisper-small 模型 484MB 在本地网络反复限速（峰值 3MB/s，长文件掉到 100KB/s），三次下载都没完成；要转写需先解决模型下载（分块 Range 也只成功了一部分）。
+- **数据全量改为 promilia.wiki**（用户明确「全权按照他们上面的来」）：`tools/fetch_characters.py` → `public/character-guides.json`（165KB，23 个角色）。
+  - 每人：技能 6 条（标题 + 正文）、专武奇波、四人配队（槽位 / 定位 / 奇波名）、灵子 core + 备选（职业·SSR/SR）、三阶段装备（Lv15 / 30 / 45 各 5 部位）、词条星级区间、属性与标签。
+- 页面：`src/modules/character/CharacterWikiView.tsx`（新）；`App.tsx` 的「角色养成」指向它；**旧的手写 `CharacterGuideView.tsx` 已删除**。
+- 旧的 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与它们的单测**暂时保留**（页面不再引用，仅测试用）。
+- 材料汇总仍取 azurpromiliawiki（promilia 没有该字段），界面标注了来源。
+- 装备图鉴 tab 保留（`EquipmentCodexView.tsx`）。
+
+### 5.3 自动任务（三个独立页面）
+
+- `AutoTaskView.tsx` 只做壳：任务列表（一键家园 / 地图 Boss / 刷银币）+ 运行状态订阅 + 暂停 + 断点刷新。
+- `MapBossPanel.tsx`：选怪队列 / 筛选 / 次数 / 职业策略 / 顺序预览 / 本任务日志 / 标定清单 / 清除断点。
+- `SilverFarmPanel.tsx`：每只次数 / 图鉴筛选 / 五个启动动作 / 本任务日志 / 断点提示。
+- `autoTaskShared.tsx`：状态徽章 + 暂停、日志面板、开关行。
+- 行为不变：`startTask` payload、`emergencyStop`、断点、localStorage 键（`aptools_boss_queue_v1` / `aptools_boss_slot_classes_v1`）全部沿用。
+
+### 5.4 角色页栏位顺序（`ae1ce14`）
+
+总览 → 培养材料（独立块）→ 左栏（毕业奇波 → 套装与掉落副本）/ 右栏（灵子 → 武器）→ 底部通栏队友；删掉重复的「培养推荐」卡。
+注：`d9b63f2` 之后该页已被 promilia 版取代，这条只对应当时实现。
 
 ---
 
-## 6. 常用命令 / 验证
+## 6. 数据管线一览（重跑命令）
+
+| 脚本 | 产物 | 依赖 | 命令 |
+|---|---|---|---|
+| `tools/fetch_probability.py` | `public/probability.json` | Python + `websockets` / `bs4` / `lxml` + Edge | `python tools\fetch_probability.py`（`--no-browser` 复用 `tools/.cache/probability` 渲染结果；`--probe` 只看统计） |
+| `tools/fetch_homestead_kibos.py` | `public/homestead-kibos.json` | Python + `openpyxl`；附件缓存 `tools/.cache/nga/homestead.zip` | `python tools\fetch_homestead_kibos.py [--refresh]` |
+| `tools/fetch_mounts.py` | `public/mounts.json` | 读 `public/probability.json` | `python tools\fetch_mounts.py` |
+| `tools/fetch_mechanics.py` | `public/mechanics-core.json` | 读 `public/mounts.json` | `python tools\fetch_mechanics.py` |
+| `tools/fetch_characters.py` | `public/character-guides.json` | Python 标准库；缓存 `tools/.cache/promilia/heroes/` | `python tools\fetch_characters.py` |
+| `tools/fetch_character_materials.ps1` | `public/character-materials.json` | **pwsh 7** | `pwsh tools\fetch_character_materials.ps1` |
+
+顺序：`probability → mounts → mechanics`；`homestead`、`characters` 独立。
+
+外部数据源速查：
+- 韩网官方概率公示：`https://azurpromilia.nexon.com/support/probability`
+- 国服官网概率公示（只有 5 个观测卡池，明细是图片）：`https://azurpromilia.manjuu.com/home/news/`
+- promilia.wiki（星原档案室）：`https://promilia.wiki/hero`、`/pet/{id}`、`/vehicle`；数据接口 `/content/v2/details/hero/{id}.json.gz`、`/content/v2/details/pet/{id}.json.gz`
+- NGA：`tid=48013187`（家园奇波总表附件）、`tid=47985685`（数据机制导论，折叠正文）
+- azurpromiliawiki：`https://azurpromiliawiki.net/zh-cn/c/{id}/`（材料）
+
+---
+
+## 7. 已知坑（务必看）
+
+1. **文案编码**：`.ps1` 必须用 pwsh 7 跑；Python 脚本内部已把 stdout 切 UTF-8，命令行仍建议 `$env:PYTHONIOENCODING="utf-8"`。
+2. **韩网概率页**：`/api/support/probability`、`/api/community/board/CS_PROBABILITY` 都不存在，别再试；只有 board 8067 + CDP 渲染 + `m.nexon.com` 静态页这三步可用。
+3. **官方概率表是 Excel 贴进 HTML 的宽表**：要展开 `rowspan/colspan`，并按 §5.1 的三重切段处理，否则列会错位。
+4. **术语**：游戏里是**星彩**（不是星光）；奇波 / 灵子 / 回声 / 观测 / 保底 / 综合概率（含保底）都按国服叫法。
+5. **NGA**：直连 403，只能浏览器；长帖正文默认折叠（`button[name=collapseSwitchButton]`），不点开只有目录。
+6. **promilia.wiki**：图标是 `/api/media/v1/{sha256}` 相对路径，前端不引用外链图；角色头像仍用本地 `public/gacha-assets/avatars/{id}.png`。
+7. **国服客户端** `E:\AzurPromilia`：`.r` bundle 是 AES 加密（连 UnityFS 头都没有），UnityPy 读不出；游戏内没有概率公示页面（用户确认）。
+8. **表格滚动**：内容区必须 `h-full min-h-0 overflow-auto`，父级 `overflow:hidden` 会把内容裁掉且无法滚动。
+9. **dev server**：`1420` 端口固定；Vite 挂了会让 public 资源 404。`预览游戏数据.bat` 会先杀掉占用 1420 的 node 再起。
+10. GitHub / CNB 推送凭据已存；CNB Release 附件上传 403 属已知。
+
+---
+
+## 8. 验证命令（改完必跑）
 
 ```powershell
 cd G:\antigravity\AzPrTools
-
 npm run lint          # tsc --noEmit
-npm test              # vitest，9 文件 39 项
+npm test              # vitest：10 文件 / 47 项
 npm run build         # tsc + vite build
-cargo test --lib --manifest-path src-tauri\Cargo.toml   # 15 passed / 2 ignored
-
-# 本地预览（dev 模式，需管理员）
-.\预览最新改动.bat
-# 或
-npm run tauri dev
+cargo test --lib --manifest-path src-tauri\Cargo.toml   # 15 passed / 2 ignored（本轮没动 Rust）
 ```
 
-- dev 模式端口固定 `127.0.0.1:1420`；**Vite 挂了会导致头像等 public 资源 404**（用户遇到过一次），重开即可。
-- 打包发布只在用户说“发版”时执行；发版前确认 `version.json`、`package.json`、`Cargo.toml`、`tauri.conf.json` 版本一致。
+界面自查：双击 `预览游戏数据.bat`，重点看
+`游戏数据 →（家园奇波 / 坐骑 / 数值底座 / 概率公示）` 与 `角色养成`、`自动任务`。
 
 ---
 
-## 7. 已知坑
+## 9. 待办 / 下一步
 
-1. **`.ps1` 编码**：仓库里的抓取脚本必须用 **PowerShell 7（pwsh）** 跑；用 `powershell.exe`（5.1）会按 ANSI 读中文导致解析错误。或者给脚本加 UTF-8 BOM。
-2. `[IO.File]` 用的是进程工作目录，不是 PowerShell 的 `Set-Location`，脚本里一律用绝对路径。
-3. 字符串插值：`"$name: ..."` 会被当成变量作用域，写 `${name}`。
-4. BWiki 已停更（用户明确说“之前的都停了”），不要再拿它当数据源；它有 EdgeOne 限流，连续请求会 567。
-5. 韩网概率页：`/api/support/probability`、`/api/community/board/CS_PROBABILITY` 这些**都不存在**，别再试；能用的只有 §5.1 那三条（board 8067 → CDP 渲染板块页 → `m.nexon.com` 静态明细页）。
-6. `tools/fetch_probability.py` 是 Python 脚本：Windows 控制台默认 GBK，韩文会把进程打崩（`UnicodeEncodeError`），脚本内部已 `reconfigure(encoding="utf-8")`；另跑时设 `$env:PYTHONIOENCODING="utf-8"` 更保险。
-7. 官方概率表是从 Excel 直接粘进 HTML 的宽表（大量 `colspan/rowspan`），别当成语义表格直接读；要按 §5.1 的展开+合并规则处理，否则列会全错位。
-8. GitHub / CNB 推送凭据已存，`git push` 可用；CNB Release 附件上传 403 属已知。
+1. **发版**：用户说「发版」时把这 21 个提交一起发 0.3.0（`version.json`、`package.json`、`Cargo.toml`、`tauri.conf.json` 四处版本一致）。
+2. 概率公示：附件 xlsx（星链 / 综合 / 详细能力值）目前只给下载入口，没解析；表里「바로가기」仍是纯文字。
+3. 角色页：清理已无引用的 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与对应单测；材料块是否也换 promilia 口径待用户决定。
+4. 坐骑：森彩灵蝶等未列入官方名单的奇波，若用户实测可骑，可手动补一条并标「官方未公示」。
+5. 版本活动动态拉取仍未实现（旧方案见 git 历史里的第一版交接文档）。
+6. 奇波多源核对（B 站 / NGA）仍受限于字幕与限流。
 
 ---
 
-## 8. 建议的下个会话开场
+## 10. 建议的下个会话开场
 
-> 读 `docs/SESSION-HANDOFF-2026-12-12.md`。「游戏数据」模块第一版已完成（模块壳 + 属性克制图位 + 5 个概率板块 11 张表）。下一步：用户把属性克制图放到 `public/game-data/attribute-chart.png` 后验收第一屏；再决定是否解析附件 xlsx（星链 / 综合 / 详细能力值）与把表里的「바로가기」做成可点跳转。仍然不要发版。
-
----
-
-## 9. 本次会话还讨论过、但没落地的
-
-- B 站视频总结：已拿到章节（全五星攻略：小玉 00:26 / 末音 02:18 / 兰香子 03:43 / 米砂 04:36 / 红宝石 05:24 / 夏儿·阿比 06:43 / 姬瑟贝露 08:43 / 佩佩·璐璐卡 10:10 / 法兰塔 12:13；奇波攻略：战斗奇波 00:44 / 跑图 04:22 / 家园 05:25 / 抓取 06:01 / 养成 08:34），但字幕为 0、AI 总结接口 403，音频转写因模型下载失败没做成。
-- ResizeObserver 日志噪声：`App.tsx` 全局 error 监听会把 `ResizeObserver loop completed…` 记成错误；已讨论用正则过滤，**未实现**。
-- 抽卡期望 58.3 已在 v0.2.7 上线。
+> 读 `docs/SESSION-HANDOFF-2026-12-12.md`。上一轮把「游戏数据」做成 4 个 tab（家园奇波 / 坐骑 / 数值底座 / 概率公示），角色攻略已全量改用 promilia.wiki，自动任务拆成三页；21 个提交都在本地，没发版。
+> 先 `git log --oneline -3` 确认状态，再按 §9 的待办挑一件做；**不要自己发版**。
