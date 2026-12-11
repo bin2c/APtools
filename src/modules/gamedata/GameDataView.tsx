@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  Home,
   Database,
   ExternalLink,
   FileSpreadsheet,
@@ -22,6 +23,7 @@ import {
 } from "@/data/probability";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { ProbabilityTableView } from "@/modules/gamedata/ProbabilityTableView";
+import { HomesteadPanel } from "@/modules/gamedata/HomesteadPanel";
 
 function openExternal(url: string) {
   const trimmed = (url ?? "").trim();
@@ -53,6 +55,7 @@ export function GameDataView() {
   const [data, setData] = useState<ProbabilityData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [moduleTab, setModuleTab] = useState<"homestead" | "probability">("homestead");
   const [activeSectionId, setActiveSectionId] = useState<string>("gacha");
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
@@ -119,7 +122,7 @@ export function GameDataView() {
               游戏数据
             </h1>
             <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              韩网官方概率公示：观测（UP）/ 星链捕获 / 奇波能力值 / 蛋孵化获取 / 回声获取 5 个板块
+              家园奇波（9 工种能力值热力表 + 派驻限制）+ 韩网官方概率公示 5 个板块
             </p>
           </div>
         </div>
@@ -141,7 +144,37 @@ export function GameDataView() {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col gap-3">
+      {/* 模块内 tab */}
+      <div className="shrink-0 flex items-center gap-1.5">
+        {(
+          [
+            { id: "homestead", label: "家园奇波", icon: Home },
+            { id: "probability", label: "概率公示", icon: Table2 },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = moduleTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setModuleTab(item.id)}
+              className={`h-8 px-3.5 rounded-lg border text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                active
+                  ? "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)]"
+                  : "bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Icon size={14} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {moduleTab === "homestead" && <HomesteadPanel />}
+
+      <div className={`flex-1 min-h-0 flex flex-col gap-3 ${moduleTab === "probability" ? "" : "hidden"}`}>
         {loading && (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 text-[13px] text-[var(--text-muted)]">
             <Loader2 size={20} className="animate-spin" />

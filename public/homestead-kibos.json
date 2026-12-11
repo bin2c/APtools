@@ -1,0 +1,8419 @@
+{
+ "generatedAt": "2026-12-12 02:56",
+ "source": "NGA bbs.nga.cn/read.php?tid=48013187",
+ "sourceTitle": "公测版本全奇波家园能力值评分与天赋细则",
+ "attachment": "https://img.nga.cn/attachments/mon_202611/30/axyzQ90-1id5K1e.zip",
+ "jobs": [
+  "燃火",
+  "手工",
+  "伐木",
+  "元素",
+  "耕作",
+  "浇水",
+  "采矿",
+  "照料",
+  "锻造"
+ ],
+ "sizes": [
+  "小型",
+  "中型",
+  "大型",
+  "超大型"
+ ],
+ "scoreCap": 100,
+ "baseRange": [
+  10,
+  70
+ ],
+ "worldBonus": [
+  {
+   "world": "世界 1",
+   "upper": 0,
+   "lower": 0
+  },
+  {
+   "world": "世界 2",
+   "upper": 3,
+   "lower": 2
+  },
+  {
+   "world": "世界 3",
+   "upper": 11,
+   "lower": 9
+  },
+  {
+   "world": "世界 4~7",
+   "upper": 18,
+   "lower": 15
+  }
+ ],
+ "kibos": [
+  {
+   "codex": "1",
+   "id": "500258",
+   "name": "小芽狐",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "萝冠灵狐系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "2",
+   "id": "500259",
+   "name": "蓬尾狐",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "萝冠灵狐系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "3",
+   "id": "500260",
+   "name": "萝冠灵狐",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "萝冠灵狐系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "4",
+   "id": "500244",
+   "name": "焰哞哞",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "烈焰角牛系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 60",
+   "scores": {
+    "燃火": 60
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "5",
+   "id": "500245",
+   "name": "焰牛牛",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "烈焰角牛系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 60",
+   "scores": {
+    "燃火": 60
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "6",
+   "id": "500246",
+   "name": "烈焰角牛",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "烈焰角牛系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 60",
+   "scores": {
+    "燃火": 60
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "7",
+   "id": "500261",
+   "name": "河狸仔",
+   "element": "水",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "河狸大师系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 60",
+   "scores": {
+    "浇水": 60
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "8",
+   "id": "500262",
+   "name": "波河狸",
+   "element": "水",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "河狸大师系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 60",
+   "scores": {
+    "浇水": 60
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "9",
+   "id": "500263",
+   "name": "河狸大师",
+   "element": "水",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "河狸大师系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "浇水 60",
+   "scores": {
+    "浇水": 60
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "10",
+   "id": "500132",
+   "name": "嘟噜",
+   "element": "地",
+   "race": "普生类",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "嘟噜系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 35",
+   "scores": {
+    "照料": 35
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "顺滑凝脂(720s) / 星质原液(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "011A",
+   "id": "500748",
+   "name": "糖啾啾",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 2,
+   "evo": "糖鸟系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 30",
+   "scores": {
+    "燃火": 30
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": "定制固定:燃火30·熔炼先锋Lv2",
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "12",
+   "id": "500023",
+   "name": "苗鸡",
+   "element": "木",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "菜鸡系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "耕作 30 / 照料 30",
+   "scores": {
+    "耕作": 30,
+    "照料": 30
+   },
+   "talentCount": 4,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉、种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "012A",
+   "id": "500297",
+   "name": "苗鸡",
+   "element": "木",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "菜鸡系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 35",
+   "scores": {
+    "耕作": 35
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "13",
+   "id": "500024",
+   "name": "菜鸡",
+   "element": "木",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "菜鸡系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "耕作 30 / 照料 30",
+   "scores": {
+    "耕作": 30,
+    "照料": 30
+   },
+   "talentCount": 4,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉、种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "013A",
+   "id": "500298",
+   "name": "菜鸡",
+   "element": "木",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "菜鸡系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 35",
+   "scores": {
+    "耕作": 35
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "14",
+   "id": "500817",
+   "name": "椒鸡",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "辣鸡系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "耕作 55 / 燃火 55",
+   "scores": {
+    "燃火": 55,
+    "耕作": 55
+   },
+   "talentCount": 4,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "15",
+   "id": "500818",
+   "name": "辣鸡",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "辣鸡系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "耕作 55 / 燃火 55",
+   "scores": {
+    "燃火": 55,
+    "耕作": 55
+   },
+   "talentCount": 4,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "16",
+   "id": "500896",
+   "name": "蒜绒",
+   "element": "木",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "蒜鸟系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "17",
+   "id": "500897",
+   "name": "蒜鸟",
+   "element": "木",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "蒜鸟系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "18",
+   "id": "500093",
+   "name": "目绒兔",
+   "element": "光",
+   "race": "普生类",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "目绒兔系",
+   "size": "中型",
+   "jobCount": 3,
+   "jobSummary": "耕作 20 / 照料 20 / 手工 20",
+   "scores": {
+    "手工": 20,
+    "耕作": 20,
+    "照料": 20
+   },
+   "talentCount": 10,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉、种植先锋",
+   "customNote": null,
+   "product": "顺滑凝脂(720s) / 星质原液(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "19",
+   "id": "500213",
+   "name": "菇噜噜",
+   "element": "暗",
+   "race": "幻生类·草木族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "菇噜噜系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 30 / 锻造 30",
+   "scores": {
+    "手工": 30,
+    "锻造": 30
+   },
+   "talentCount": 8,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "空脉叶片(720s) / 苔覆土壤(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "20",
+   "id": "500005",
+   "name": "火灵仔",
+   "element": "火",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 1,
+   "evo": "焰灵偶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 45 / 燃火 45",
+   "scores": {
+    "燃火": 45,
+    "元素": 45
+   },
+   "talentCount": 6,
+   "talents": "提炼天性、元素先锋、火元素能手、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "21",
+   "id": "500006",
+   "name": "火灵偶",
+   "element": "火",
+   "race": "幻生类·元素族",
+   "stage": "成长期",
+   "tier": 1,
+   "evo": "焰灵偶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 45 / 燃火 45",
+   "scores": {
+    "燃火": 45,
+    "元素": 45
+   },
+   "talentCount": 6,
+   "talents": "提炼天性、元素先锋、火元素能手、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "22",
+   "id": "500007",
+   "name": "焰灵偶",
+   "element": "火",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "焰灵偶系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 45 / 燃火 45",
+   "scores": {
+    "燃火": 45,
+    "元素": 45
+   },
+   "talentCount": 6,
+   "talents": "提炼天性、元素先锋、火元素能手、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "23",
+   "id": "500126",
+   "name": "风灵仔",
+   "element": "风",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 1,
+   "evo": "岚灵偶系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 40",
+   "scores": {
+    "元素": 40
+   },
+   "talentCount": 3,
+   "talents": "风元素能手、元素先锋、提炼天性",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "24",
+   "id": "500127",
+   "name": "风灵偶",
+   "element": "风",
+   "race": "幻生类·元素族",
+   "stage": "成长期",
+   "tier": 1,
+   "evo": "岚灵偶系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 40",
+   "scores": {
+    "元素": 40
+   },
+   "talentCount": 3,
+   "talents": "风元素能手、元素先锋、提炼天性",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "25",
+   "id": "500128",
+   "name": "岚灵偶",
+   "element": "风",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "岚灵偶系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 40",
+   "scores": {
+    "元素": 40
+   },
+   "talentCount": 3,
+   "talents": "风元素能手、元素先锋、提炼天性",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "26",
+   "id": "500147",
+   "name": "木灵仔",
+   "element": "木",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 1,
+   "evo": "蔓灵偶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 35 / 耕作 35",
+   "scores": {
+    "元素": 35,
+    "耕作": 35
+   },
+   "talentCount": 4,
+   "talents": "木元素能手、提炼天性、元素先锋、种植先锋",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "27",
+   "id": "500148",
+   "name": "木灵偶",
+   "element": "木",
+   "race": "幻生类·元素族",
+   "stage": "成长期",
+   "tier": 1,
+   "evo": "蔓灵偶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 35 / 耕作 35",
+   "scores": {
+    "元素": 35,
+    "耕作": 35
+   },
+   "talentCount": 4,
+   "talents": "木元素能手、提炼天性、元素先锋、种植先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "28",
+   "id": "500149",
+   "name": "蔓灵偶",
+   "element": "木",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "蔓灵偶系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 35 / 耕作 35",
+   "scores": {
+    "元素": 35,
+    "耕作": 35
+   },
+   "talentCount": 4,
+   "talents": "木元素能手、提炼天性、元素先锋、种植先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "29",
+   "id": "500114",
+   "name": "冰灵仔",
+   "element": "冰",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 1,
+   "evo": "霜灵偶系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 35",
+   "scores": {
+    "元素": 35
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、提炼天性、元素先锋",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "30",
+   "id": "500115",
+   "name": "冰灵偶",
+   "element": "冰",
+   "race": "幻生类·元素族",
+   "stage": "成长期",
+   "tier": 1,
+   "evo": "霜灵偶系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 35",
+   "scores": {
+    "元素": 35
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、提炼天性、元素先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "31",
+   "id": "500116",
+   "name": "霜灵偶",
+   "element": "冰",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "霜灵偶系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 35",
+   "scores": {
+    "元素": 35
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、提炼天性、元素先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "32",
+   "id": "500002",
+   "name": "水灵仔",
+   "element": "水",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 1,
+   "evo": "汐灵偶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 30 / 浇水 30",
+   "scores": {
+    "元素": 30,
+    "浇水": 30
+   },
+   "talentCount": 4,
+   "talents": "水元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "33",
+   "id": "500003",
+   "name": "水灵偶",
+   "element": "水",
+   "race": "幻生类·元素族",
+   "stage": "成长期",
+   "tier": 1,
+   "evo": "汐灵偶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 30 / 浇水 30",
+   "scores": {
+    "元素": 30,
+    "浇水": 30
+   },
+   "talentCount": 4,
+   "talents": "水元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "34",
+   "id": "500004",
+   "name": "汐灵偶",
+   "element": "水",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "汐灵偶系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 30 / 浇水 30",
+   "scores": {
+    "元素": 30,
+    "浇水": 30
+   },
+   "talentCount": 4,
+   "talents": "水元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "35",
+   "id": "500173",
+   "name": "雷灵仔",
+   "element": "雷",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 1,
+   "evo": "电灵偶系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 45",
+   "scores": {
+    "元素": 45
+   },
+   "talentCount": 3,
+   "talents": "元素先锋、提炼天性、雷元素能手",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "36",
+   "id": "500174",
+   "name": "雷灵偶",
+   "element": "雷",
+   "race": "幻生类·元素族",
+   "stage": "成长期",
+   "tier": 1,
+   "evo": "电灵偶系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 45",
+   "scores": {
+    "元素": 45
+   },
+   "talentCount": 3,
+   "talents": "元素先锋、提炼天性、雷元素能手",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "37",
+   "id": "500175",
+   "name": "电灵偶",
+   "element": "雷",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 1,
+   "evo": "电灵偶系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 45",
+   "scores": {
+    "元素": 45
+   },
+   "talentCount": 3,
+   "talents": "元素先锋、提炼天性、雷元素能手",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "38",
+   "id": "500120",
+   "name": "哈加",
+   "element": "风",
+   "race": "普生类",
+   "stage": "成熟期",
+   "tier": 2,
+   "evo": "哈加系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "采矿 35",
+   "scores": {
+    "采矿": 35
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "顺滑凝脂(720s) / 星质原液(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "39",
+   "id": "500035",
+   "name": "叶冠驼",
+   "element": "木",
+   "race": "普生类",
+   "stage": "成熟期",
+   "tier": 2,
+   "evo": "叶冠驼系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "伐木 35",
+   "scores": {
+    "伐木": 35
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "顺滑凝脂(720s) / 星质原液(720s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "40",
+   "id": "500123",
+   "name": "风灵苞",
+   "element": "风",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 2,
+   "evo": "岚音花系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 55 / 照料 55",
+   "scores": {
+    "手工": 55,
+    "照料": 55
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "41",
+   "id": "500124",
+   "name": "风灵朵",
+   "element": "风",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 2,
+   "evo": "岚音花系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 55 / 照料 55",
+   "scores": {
+    "手工": 55,
+    "照料": 55
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "42",
+   "id": "500125",
+   "name": "岚音花",
+   "element": "风",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 2,
+   "evo": "岚音花系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "手工 55 / 照料 55",
+   "scores": {
+    "手工": 55,
+    "照料": 55
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "43",
+   "id": "500046",
+   "name": "木灵苞",
+   "element": "木",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 2,
+   "evo": "蔓音花系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 30 / 耕作 30",
+   "scores": {
+    "手工": 30,
+    "耕作": 30
+   },
+   "talentCount": 7,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "44",
+   "id": "500047",
+   "name": "木灵朵",
+   "element": "木",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 2,
+   "evo": "蔓音花系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 30 / 耕作 30",
+   "scores": {
+    "手工": 30,
+    "耕作": 30
+   },
+   "talentCount": 7,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "45",
+   "id": "500048",
+   "name": "蔓音花",
+   "element": "木",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 2,
+   "evo": "蔓音花系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "手工 30 / 耕作 30",
+   "scores": {
+    "手工": 30,
+    "耕作": 30
+   },
+   "talentCount": 7,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "46",
+   "id": "500164",
+   "name": "雷灵苞",
+   "element": "雷",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 2,
+   "evo": "电音花系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 40 / 元素 40",
+   "scores": {
+    "手工": 40,
+    "元素": 40
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、纺织先锋、元素先锋、制革天性、制革先锋、磨制天性、提炼天性、雷元素能手、磨制先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "47",
+   "id": "500165",
+   "name": "雷灵朵",
+   "element": "雷",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 2,
+   "evo": "电音花系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 40 / 元素 40",
+   "scores": {
+    "手工": 40,
+    "元素": 40
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、纺织先锋、元素先锋、制革天性、制革先锋、磨制天性、提炼天性、雷元素能手、磨制先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "48",
+   "id": "500166",
+   "name": "电音花",
+   "element": "雷",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 2,
+   "evo": "电音花系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "手工 40 / 元素 40",
+   "scores": {
+    "手工": 40,
+    "元素": 40
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、纺织先锋、元素先锋、制革天性、制革先锋、磨制天性、提炼天性、雷元素能手、磨制先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "49",
+   "id": "500156",
+   "name": "火花雀",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "火烈鹰系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 35",
+   "scores": {
+    "燃火": 35
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "049A",
+   "id": "500747",
+   "name": "小火球",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "火烈鹰系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 30",
+   "scores": {
+    "燃火": 30
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": "定制固定:燃火30·熔炼先锋Lv2",
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "50",
+   "id": "500157",
+   "name": "焰火雀",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "成长期",
+   "tier": 3,
+   "evo": "火烈鹰系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 35",
+   "scores": {
+    "燃火": 35
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "51",
+   "id": "500158",
+   "name": "火烈鹰",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "火烈鹰系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 50",
+   "scores": {
+    "燃火": 50
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "52",
+   "id": "500064",
+   "name": "柔风鹰",
+   "element": "风",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "风剪鹰系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 50",
+   "scores": {
+    "照料": 50
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "53",
+   "id": "500353",
+   "name": "旋风鹰",
+   "element": "风",
+   "race": "异生类·羽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "风剪鹰系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "照料 50",
+   "scores": {
+    "照料": 50
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "54",
+   "id": "500065",
+   "name": "风剪鹰",
+   "element": "风",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "风剪鹰系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "照料 50",
+   "scores": {
+    "照料": 50
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "054A",
+   "id": "500296",
+   "name": "帕莫拉",
+   "element": "雷/风",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "帕莫拉系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 40",
+   "scores": {
+    "元素": 40
+   },
+   "talentCount": 4,
+   "talents": "雷元素能手、提炼天性、元素先锋、风元素能手",
+   "customNote": "定制固定:元素40·提炼天性Lv2",
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "55",
+   "id": "500092",
+   "name": "伶牙狼",
+   "element": "风",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "迅狼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 35",
+   "scores": {
+    "伐木": 35
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "56",
+   "id": "500001",
+   "name": "迅狼",
+   "element": "风",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "迅狼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 35",
+   "scores": {
+    "伐木": 35
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "57",
+   "id": "500133",
+   "name": "加多利",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "加杜系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "伐木 30 / 采矿 30",
+   "scores": {
+    "伐木": 30,
+    "采矿": 30
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "057A",
+   "id": "500754",
+   "name": "木钉",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "加杜系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "伐木 30 / 采矿 30",
+   "scores": {
+    "伐木": 30,
+    "采矿": 30
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、采伐先锋、小胃口的好帮手(伐木)、伐木直觉、采矿直觉、小胃口的好帮手(采矿)",
+   "customNote": "定制固定:伐木30/采矿30·小胃口的好帮手Lv2",
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "58",
+   "id": "500134",
+   "name": "加杜",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "加杜系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "伐木 30 / 采矿 30",
+   "scores": {
+    "伐木": 30,
+    "采矿": 30
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "59",
+   "id": "500207",
+   "name": "棕木鹿",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "森境鹿系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 45",
+   "scores": {
+    "伐木": 45
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "60",
+   "id": "500208",
+   "name": "松野鹿",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "森境鹿系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 45",
+   "scores": {
+    "伐木": 45
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "61",
+   "id": "500209",
+   "name": "森境鹿",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "森境鹿系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "伐木 45",
+   "scores": {
+    "伐木": 45
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "061A",
+   "id": "500751",
+   "name": "莱朵斯",
+   "element": "木",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "森境鹿系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40(定制30)",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": "定制固定:耕作30·种植先锋Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "62",
+   "id": "500206",
+   "name": "驮驮龙",
+   "element": "光",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "驮驮龙系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 50",
+   "scores": {
+    "耕作": 50
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "63",
+   "id": "500365",
+   "name": "萤萤",
+   "element": "光",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "晶晶萤系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "64",
+   "id": "500366",
+   "name": "闪闪萤",
+   "element": "光",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 3,
+   "evo": "晶晶萤系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "65",
+   "id": "500367",
+   "name": "晶晶萤",
+   "element": "光",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "晶晶萤系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "66",
+   "id": "500129",
+   "name": "呼姆猴",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "环影猴系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 70",
+   "scores": {
+    "手工": 70
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "67",
+   "id": "500130",
+   "name": "环尾猴",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "环影猴系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 70",
+   "scores": {
+    "手工": 70
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "68",
+   "id": "500131",
+   "name": "环影猴",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "环影猴系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "手工 70",
+   "scores": {
+    "手工": 70
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "69",
+   "id": "500095",
+   "name": "雾粘蛙",
+   "element": "暗",
+   "race": "异生类·蜕形族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "雾球蛙系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 45",
+   "scores": {
+    "元素": 45
+   },
+   "talentCount": 3,
+   "talents": "元素先锋、提炼天性、暗元素能手",
+   "customNote": null,
+   "product": "遗落旧蜕(1080s) / 移形软壳(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "70",
+   "id": "500096",
+   "name": "雾球蛙",
+   "element": "暗",
+   "race": "异生类·蜕形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "雾球蛙系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 45",
+   "scores": {
+    "元素": 45
+   },
+   "talentCount": 3,
+   "talents": "元素先锋、提炼天性、暗元素能手",
+   "customNote": null,
+   "product": "遗落旧蜕(720s) / 移形软壳(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "71",
+   "id": "500368",
+   "name": "小音浮",
+   "element": "风/雷",
+   "race": "异生类·蜕形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "音霸蛙系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 40",
+   "scores": {
+    "手工": 40
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "遗落旧蜕(1080s) / 移形软壳(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "72",
+   "id": "500369",
+   "name": "乐乐蛙",
+   "element": "风/雷",
+   "race": "异生类·蜕形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "音霸蛙系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 40",
+   "scores": {
+    "手工": 40
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "遗落旧蜕(720s) / 移形软壳(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "73",
+   "id": "500370",
+   "name": "音霸蛙",
+   "element": "风/雷",
+   "race": "异生类·蜕形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "音霸蛙系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "手工 40",
+   "scores": {
+    "手工": 40
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "遗落旧蜕(720s) / 移形软壳(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "74",
+   "id": "500819",
+   "name": "噼啪丁",
+   "element": "雷",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 3,
+   "evo": "雷雷云系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "浇水 55 / 元素 55",
+   "scores": {
+    "元素": 55,
+    "浇水": 55
+   },
+   "talentCount": 4,
+   "talents": "雷元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "75",
+   "id": "500820",
+   "name": "雷雷云",
+   "element": "雷",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "雷雷云系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "浇水 55 / 元素 55",
+   "scores": {
+    "元素": 55,
+    "浇水": 55
+   },
+   "talentCount": 4,
+   "talents": "雷元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "76",
+   "id": "500357",
+   "name": "啵啵丁",
+   "element": "风/木",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "绒绒云系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "77",
+   "id": "500358",
+   "name": "绒绒云",
+   "element": "风/木",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "绒绒云系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "78",
+   "id": "500037",
+   "name": "焰羊羊",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "炎灼角羊系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 1,
+   "official": "是"
+  },
+  {
+   "codex": "79",
+   "id": "500038",
+   "name": "尾火羊",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "炎灼角羊系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "80",
+   "id": "500039",
+   "name": "炎灼角羊",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "炎灼角羊系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 醇厚的奶(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "81",
+   "id": "500020",
+   "name": "小雪狼",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "霜刃狼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 60",
+   "scores": {
+    "伐木": 60
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 1,
+   "official": "否"
+  },
+  {
+   "codex": "82",
+   "id": "500021",
+   "name": "冰速狼",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "霜刃狼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 60",
+   "scores": {
+    "伐木": 60
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "83",
+   "id": "500022",
+   "name": "霜刃狼",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "霜刃狼系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "伐木 60",
+   "scores": {
+    "伐木": 60
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "083A",
+   "id": "500072",
+   "name": "乌尔",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "霜刃狼系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "伐木 30",
+   "scores": {
+    "伐木": 30
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": "定制固定:伐木30·采伐先锋Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "083B",
+   "id": "500356",
+   "name": "乌尔·狼神降临",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "霜刃狼系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "伐木 40(定制50)",
+   "scores": {
+    "伐木": 40
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": "定制固定:伐木50·伐木直觉Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "84",
+   "id": "500467",
+   "name": "小岩蹄",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "重岩蹄系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "85",
+   "id": "500468",
+   "name": "重岩蹄",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "重岩蹄系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "86",
+   "id": "500371",
+   "name": "摩空球",
+   "element": "风",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "摩空球系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 70",
+   "scores": {
+    "照料": 70
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "87",
+   "id": "500058",
+   "name": "焰翎龙",
+   "element": "火",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "焰翎龙系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 35",
+   "scores": {
+    "燃火": 35
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "88",
+   "id": "500605",
+   "name": "长尾啾",
+   "element": "风",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "飞信雀系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "照料 55 / 耕作 55",
+   "scores": {
+    "耕作": 55,
+    "照料": 55
+   },
+   "talentCount": 4,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉、种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "89",
+   "id": "500606",
+   "name": "飞信雀",
+   "element": "风",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "飞信雀系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "照料 55 / 耕作 55",
+   "scores": {
+    "耕作": 55,
+    "照料": 55
+   },
+   "talentCount": 4,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉、种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "90",
+   "id": "500469",
+   "name": "跳跳稻草人",
+   "element": "地",
+   "race": "幻生类·机偶族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "秋日守望者系",
+   "size": "小型",
+   "jobCount": 3,
+   "jobSummary": "手工 45 / 锻造 45 / 耕作 45",
+   "scores": {
+    "手工": 45,
+    "耕作": 45,
+    "锻造": 45
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋、种植先锋",
+   "customNote": null,
+   "product": "恒定核心(1080s) / 磨损部件(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "91",
+   "id": "500470",
+   "name": "秋日守望者",
+   "element": "地",
+   "race": "幻生类·机偶族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "秋日守望者系",
+   "size": "中型",
+   "jobCount": 3,
+   "jobSummary": "手工 45 / 锻造 45 / 耕作 45",
+   "scores": {
+    "手工": 45,
+    "耕作": 45,
+    "锻造": 45
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋、种植先锋",
+   "customNote": null,
+   "product": "恒定核心(720s) / 磨损部件(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "92",
+   "id": "500815",
+   "name": "幽幽稻草人",
+   "element": "暗/地",
+   "race": "幻生类·机偶族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "暗夜守望者系",
+   "size": "小型",
+   "jobCount": 3,
+   "jobSummary": "手工 45 / 锻造 45 / 元素 45",
+   "scores": {
+    "手工": 45,
+    "元素": 45,
+    "锻造": 45
+   },
+   "talentCount": 12,
+   "talents": "纺织天性、磨制天性、制革天性、地元素能手、提炼天性、元素先锋、制革先锋、纺织先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋、暗元素能手",
+   "customNote": null,
+   "product": "恒定核心(1080s) / 磨损部件(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "93",
+   "id": "500816",
+   "name": "暗夜守望者",
+   "element": "暗/地",
+   "race": "幻生类·机偶族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "暗夜守望者系",
+   "size": "中型",
+   "jobCount": 3,
+   "jobSummary": "手工 45 / 锻造 45 / 元素 45",
+   "scores": {
+    "手工": 45,
+    "元素": 45,
+    "锻造": 45
+   },
+   "talentCount": 12,
+   "talents": "纺织天性、磨制天性、制革天性、地元素能手、提炼天性、元素先锋、纺织先锋、制革先锋、磨制先锋、锻造先锋、小胃口的好帮手(锻造)、暗元素能手",
+   "customNote": null,
+   "product": "恒定核心(720s) / 磨损部件(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "94",
+   "id": "500602",
+   "name": "宝箱怪",
+   "element": "暗",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 3,
+   "evo": "宝箱怪系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 40",
+   "scores": {
+    "手工": 40
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "95",
+   "id": "500247",
+   "name": "茸茸鼠",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "绒翼鼠系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 70",
+   "scores": {
+    "手工": 70
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "96",
+   "id": "500248",
+   "name": "球飞鼠",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "绒翼鼠系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 70",
+   "scores": {
+    "手工": 70
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "97",
+   "id": "500249",
+   "name": "绒翼鼠",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "绒翼鼠系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "手工 70",
+   "scores": {
+    "手工": 70
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "98",
+   "id": "500135",
+   "name": "普隆",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "磐甲兽系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "伐木 60",
+   "scores": {
+    "伐木": 60
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "99",
+   "id": "500137",
+   "name": "磐甲兽",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "磐甲兽系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "伐木 60",
+   "scores": {
+    "伐木": 60
+   },
+   "talentCount": 3,
+   "talents": "采伐先锋、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "100",
+   "id": "500083",
+   "name": "滚地犰",
+   "element": "火/地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "熔岩犰系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "101",
+   "id": "500084",
+   "name": "覆甲犰",
+   "element": "火/地",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "熔岩犰系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "102",
+   "id": "500085",
+   "name": "熔岩犰",
+   "element": "火/地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "熔岩犰系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "103",
+   "id": "500051",
+   "name": "岩甲蜥",
+   "element": "地",
+   "race": "异生类·鳞形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "钻山蜥系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "采矿 50",
+   "scores": {
+    "采矿": 50
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "鳞光薄膜(1080s) / 幽光鳞片(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "104",
+   "id": "500052",
+   "name": "穿甲蜥",
+   "element": "地",
+   "race": "异生类·鳞形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "钻山蜥系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "采矿 50",
+   "scores": {
+    "采矿": 50
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "105",
+   "id": "500053",
+   "name": "钻山蜥",
+   "element": "地",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "钻山蜥系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "采矿 50",
+   "scores": {
+    "采矿": 50
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "106",
+   "id": "500138",
+   "name": "红宝虫",
+   "element": "火/地",
+   "race": "异生类·蜕形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "炎晶甲系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "采矿 30 / 燃火 30",
+   "scores": {
+    "燃火": 30,
+    "采矿": 30
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "遗落旧蜕(1080s) / 移形软壳(1080s) / 焰光石原石(7200s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "107",
+   "id": "500139",
+   "name": "赤晶甲",
+   "element": "火/地",
+   "race": "异生类·蜕形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "炎晶甲系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "采矿 30 / 燃火 30",
+   "scores": {
+    "燃火": 30,
+    "采矿": 30
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、采矿直觉、小胃口的好帮手(采矿)",
+   "customNote": null,
+   "product": "遗落旧蜕(720s) / 移形软壳(720s) / 焰光石原石(7200s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "108",
+   "id": "500140",
+   "name": "炎晶甲",
+   "element": "火/地",
+   "race": "异生类·蜕形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "炎晶甲系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "采矿 45 / 燃火 45",
+   "scores": {
+    "燃火": 45,
+    "采矿": 45
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、采矿直觉、小胃口的好帮手(采矿)",
+   "customNote": null,
+   "product": "遗落旧蜕(720s) / 移形软壳(720s) / 焰光石原石(7200s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "109",
+   "id": "500713",
+   "name": "蓝宝刺",
+   "element": "冰/地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "蓝晶刺系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "采矿 65",
+   "scores": {
+    "采矿": 65
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "110",
+   "id": "500714",
+   "name": "蓝角刺",
+   "element": "冰/地",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "蓝晶刺系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "采矿 65",
+   "scores": {
+    "采矿": 65
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "111",
+   "id": "500715",
+   "name": "蓝晶刺",
+   "element": "冰/地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "蓝晶刺系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "采矿 65",
+   "scores": {
+    "采矿": 65
+   },
+   "talentCount": 3,
+   "talents": "采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "112",
+   "id": "500066",
+   "name": "兔耳鳐",
+   "element": "水",
+   "race": "异生类·鳞形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "星鳐系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 35",
+   "scores": {
+    "浇水": 35
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(1080s) / 幽光鳞片(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "113",
+   "id": "500067",
+   "name": "飞鳐",
+   "element": "水",
+   "race": "异生类·鳞形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "星鳐系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 35",
+   "scores": {
+    "浇水": 35
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "114",
+   "id": "500068",
+   "name": "星鳐",
+   "element": "水",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "星鳐系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "浇水 35",
+   "scores": {
+    "浇水": 35
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "115",
+   "id": "500117",
+   "name": "小星喵",
+   "element": "光",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "落星猫系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 75",
+   "scores": {
+    "照料": 75
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "116",
+   "id": "500118",
+   "name": "落星猫",
+   "element": "光",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "落星猫系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 75",
+   "scores": {
+    "照料": 75
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "116A",
+   "id": "500753",
+   "name": "流光烬灭星喵",
+   "element": "暗/火",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "落星猫系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 40",
+   "scores": {
+    "燃火": 40
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": "定制固定:燃火40·小胃口的好帮手Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "117",
+   "id": "500354",
+   "name": "小暮鸮",
+   "element": "暗",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "夜猫鸮系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "118",
+   "id": "500355",
+   "name": "夜猫鸮",
+   "element": "暗",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "夜猫鸮系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "119",
+   "id": "500179",
+   "name": "竖耳蝠",
+   "element": "暗",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "笑面蝠系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 70 / 锻造 70",
+   "scores": {
+    "手工": 70,
+    "锻造": 70
+   },
+   "talentCount": 8,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "120",
+   "id": "500180",
+   "name": "嘻哈蝠",
+   "element": "暗",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "笑面蝠系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 70 / 锻造 70",
+   "scores": {
+    "手工": 70,
+    "锻造": 70
+   },
+   "talentCount": 8,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "121",
+   "id": "500181",
+   "name": "笑面蝠",
+   "element": "暗",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "笑面蝠系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "手工 70 / 锻造 70",
+   "scores": {
+    "手工": 70,
+    "锻造": 70
+   },
+   "talentCount": 8,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "122",
+   "id": "500557",
+   "name": "小黑小白",
+   "element": "暗",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "黑白无安系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 60 / 元素 60",
+   "scores": {
+    "手工": 60,
+    "元素": 60
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、提炼天性、元素先锋、纺织先锋、制革先锋、磨制先锋、暗元素能手",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "122A",
+   "id": "500750",
+   "name": "大白大黑",
+   "element": "暗",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "黑白无安系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 30 / 元素 30",
+   "scores": {
+    "手工": 30,
+    "元素": 30
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、提炼天性、元素先锋、纺织先锋、制革先锋、磨制先锋、暗元素能手",
+   "customNote": "定制固定:手工30/元素30·暗元素能手Lv2",
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "123",
+   "id": "500558",
+   "name": "黑白无安",
+   "element": "暗",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "黑白无安系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "手工 60 / 元素 60",
+   "scores": {
+    "手工": 60,
+    "元素": 60
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、提炼天性、元素先锋、制革先锋、纺织先锋、磨制先锋、暗元素能手",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "124",
+   "id": "500214",
+   "name": "燃喵",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "烈豹系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "125",
+   "id": "500215",
+   "name": "炎豹",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "烈豹系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "126",
+   "id": "500216",
+   "name": "烈豹",
+   "element": "火",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "烈豹系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "127",
+   "id": "500399",
+   "name": "浮云",
+   "element": "水",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "浮云系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "照料 55 / 浇水 55",
+   "scores": {
+    "浇水": 55,
+    "照料": 55
+   },
+   "talentCount": 4,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉、浇水先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "127A",
+   "id": "500752",
+   "name": "盖娅",
+   "element": "水",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "浮云系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 40(定制30)",
+   "scores": {
+    "浇水": 40
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": "定制固定:浇水30·浇水先锋Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "128",
+   "id": "500599",
+   "name": "咩嗷仔",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 4,
+   "evo": "羊面悍狼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "129",
+   "id": "500600",
+   "name": "咩呜狼",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 4,
+   "evo": "羊面悍狼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "130",
+   "id": "500601",
+   "name": "羊面悍狼",
+   "element": "地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 4,
+   "evo": "羊面悍狼系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "131",
+   "id": "500211",
+   "name": "火岩灵",
+   "element": "火",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "火岩卫系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "燃火 55 / 元素 55",
+   "scores": {
+    "燃火": 55,
+    "元素": 55
+   },
+   "talentCount": 6,
+   "talents": "提炼天性、元素先锋、火元素能手、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "132",
+   "id": "500212",
+   "name": "火岩卫",
+   "element": "火",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "火岩卫系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "燃火 55 / 元素 55",
+   "scores": {
+    "燃火": 55,
+    "元素": 55
+   },
+   "talentCount": 6,
+   "talents": "提炼天性、元素先锋、火元素能手、熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "133",
+   "id": "500097",
+   "name": "水岩灵",
+   "element": "水",
+   "race": "幻生类·元素族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "水岩卫系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 浇水 70",
+   "scores": {
+    "元素": 70,
+    "浇水": 70
+   },
+   "talentCount": 4,
+   "talents": "水元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "本质之砂(1080s) / 元素凝质(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "134",
+   "id": "500098",
+   "name": "水岩卫",
+   "element": "水",
+   "race": "幻生类·元素族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "水岩卫系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 浇水 70",
+   "scores": {
+    "元素": 70,
+    "浇水": 70
+   },
+   "talentCount": 4,
+   "talents": "水元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "本质之砂(720s) / 元素凝质(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "135",
+   "id": "500932",
+   "name": "耶罗达",
+   "element": "光",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "黄羽阿尔比系",
+   "size": "小型",
+   "jobCount": 3,
+   "jobSummary": "手工 45 / 元素 45 / 浇水 45",
+   "scores": {
+    "手工": 45,
+    "元素": 45,
+    "浇水": 45
+   },
+   "talentCount": 10,
+   "talents": "提炼天性、元素先锋、纺织天性、纺织先锋、制革天性、制革先锋、磨制天性、磨制先锋、浇水先锋、光元素能手",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "136",
+   "id": "500933",
+   "name": "黄羽阿尔比",
+   "element": "光",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "黄羽阿尔比系",
+   "size": "中型",
+   "jobCount": 3,
+   "jobSummary": "手工 45 / 元素 45 / 浇水 45",
+   "scores": {
+    "手工": 45,
+    "元素": 45,
+    "浇水": 45
+   },
+   "talentCount": 10,
+   "talents": "提炼天性、元素先锋、纺织天性、纺织先锋、制革天性、制革先锋、磨制天性、磨制先锋、浇水先锋、光元素能手",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "137",
+   "id": "500186",
+   "name": "布鲁达",
+   "element": "水",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "蓝羽西格尼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 60",
+   "scores": {
+    "浇水": 60
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "138",
+   "id": "500187",
+   "name": "蓝羽西格尼",
+   "element": "水",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "蓝羽西格尼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "浇水 60",
+   "scores": {
+    "浇水": 60
+   },
+   "talentCount": 1,
+   "talents": "浇水先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "139",
+   "id": "500419",
+   "name": "粒粒蜥",
+   "element": "木/地",
+   "race": "异生类·鳞形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "粒粒大王系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(1080s) / 幽光鳞片(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "140",
+   "id": "500420",
+   "name": "粒扎德",
+   "element": "木/地",
+   "race": "异生类·鳞形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "粒粒大王系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "141",
+   "id": "500421",
+   "name": "粒粒大王",
+   "element": "木/地",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "粒粒大王系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "耕作 60",
+   "scores": {
+    "耕作": 60
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "142",
+   "id": "500254",
+   "name": "稚牙虎",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "利牙虎系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 65",
+   "scores": {
+    "元素": 65
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、提炼天性、元素先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "143",
+   "id": "500255",
+   "name": "尖牙虎",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "利牙虎系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 65",
+   "scores": {
+    "元素": 65
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、提炼天性、元素先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "144",
+   "id": "500256",
+   "name": "利牙虎",
+   "element": "冰",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "利牙虎系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 65",
+   "scores": {
+    "元素": 65
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、提炼天性、元素先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "145",
+   "id": "500057",
+   "name": "猪古力",
+   "element": "雷/地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "铁鬃霸主系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 35",
+   "scores": {
+    "耕作": 35
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "145A",
+   "id": "500091",
+   "name": "拱拱",
+   "element": "雷/地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "铁鬃霸主系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": "定制固定:耕作40·种植先锋Lv2",
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "146",
+   "id": "500025",
+   "name": "拉加野猪",
+   "element": "雷/地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "铁鬃霸主系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "耕作 35",
+   "scores": {
+    "耕作": 35
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "147",
+   "id": "500231",
+   "name": "铁鬃霸主",
+   "element": "雷/地",
+   "race": "异生类·兽形族",
+   "stage": "完全体",
+   "tier": 5,
+   "evo": "铁鬃霸主系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "耕作 40",
+   "scores": {
+    "耕作": 40
+   },
+   "talentCount": 1,
+   "talents": "种植先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "148",
+   "id": "500812",
+   "name": "猪勇力",
+   "element": "火/地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "炎鬃霸主系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "149",
+   "id": "500813",
+   "name": "灼加野猪",
+   "element": "火/地",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "炎鬃霸主系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "150",
+   "id": "500814",
+   "name": "炎鬃霸主",
+   "element": "火/地",
+   "race": "异生类·兽形族",
+   "stage": "完全体",
+   "tier": 5,
+   "evo": "炎鬃霸主系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "燃火 75",
+   "scores": {
+    "燃火": 75
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "151",
+   "id": "500516",
+   "name": "木兜兜",
+   "element": "木",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "森浮浮系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 65 / 耕作 65",
+   "scores": {
+    "手工": 65,
+    "耕作": 65
+   },
+   "talentCount": 7,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "152",
+   "id": "500517",
+   "name": "林蓬蓬",
+   "element": "木",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "森浮浮系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 65 / 耕作 65",
+   "scores": {
+    "手工": 65,
+    "耕作": 65
+   },
+   "talentCount": 7,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "153",
+   "id": "500518",
+   "name": "森浮浮",
+   "element": "木",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "森浮浮系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "手工 65 / 耕作 65",
+   "scores": {
+    "手工": 65,
+    "耕作": 65
+   },
+   "talentCount": 7,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "154",
+   "id": "500293",
+   "name": "爆爆鲨",
+   "element": "水/火",
+   "race": "异生类·鳞形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "猎燃狂鲨系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "浇水 60 / 燃火 60",
+   "scores": {
+    "燃火": 60,
+    "浇水": 60
+   },
+   "talentCount": 4,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(1080s) / 幽光鳞片(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "155",
+   "id": "500294",
+   "name": "烈猛鲨",
+   "element": "水/火",
+   "race": "异生类·鳞形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "猎燃狂鲨系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "浇水 60 / 燃火 60",
+   "scores": {
+    "燃火": 60,
+    "浇水": 60
+   },
+   "talentCount": 4,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "156",
+   "id": "500295",
+   "name": "猎燃狂鲨",
+   "element": "水/火",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "猎燃狂鲨系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "浇水 60 / 燃火 60",
+   "scores": {
+    "燃火": 60,
+    "浇水": 60
+   },
+   "talentCount": 4,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋、浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "157",
+   "id": "500319",
+   "name": "笑般若",
+   "element": "暗/火",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "狱鬼面系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "锻造 70 / 元素 70",
+   "scores": {
+    "元素": 70,
+    "锻造": 70
+   },
+   "talentCount": 6,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋、元素先锋、提炼天性、暗元素能手、火元素能手",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "158",
+   "id": "500320",
+   "name": "嗔怨坊",
+   "element": "暗/火",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "狱鬼面系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "锻造 70 / 元素 70",
+   "scores": {
+    "元素": 70,
+    "锻造": 70
+   },
+   "talentCount": 6,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋、元素先锋、提炼天性、暗元素能手、火元素能手",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "159",
+   "id": "500321",
+   "name": "狱鬼面",
+   "element": "暗/火",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "狱鬼面系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "锻造 70 / 元素 70",
+   "scores": {
+    "元素": 70,
+    "锻造": 70
+   },
+   "talentCount": 6,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋、元素先锋、提炼天性、暗元素能手、火元素能手",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "160",
+   "id": "500040",
+   "name": "铁球蜥",
+   "element": "地",
+   "race": "异生类·鳞形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "角斗蜥系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "采矿 35 / 伐木 35",
+   "scores": {
+    "伐木": 35,
+    "采矿": 35
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "鳞光薄膜(1080s) / 幽光鳞片(1080s)",
+   "appetite": 100,
+   "speed": 2,
+   "official": "否"
+  },
+  {
+   "codex": "161",
+   "id": "500041",
+   "name": "三角蜥",
+   "element": "地",
+   "race": "异生类·鳞形族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "角斗蜥系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "采矿 35 / 伐木 35",
+   "scores": {
+    "伐木": 35,
+    "采矿": 35
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "162",
+   "id": "500042",
+   "name": "角斗蜥",
+   "element": "地",
+   "race": "异生类·鳞形族",
+   "stage": "完全体",
+   "tier": 6,
+   "evo": "角斗蜥系",
+   "size": "大型",
+   "jobCount": 2,
+   "jobSummary": "采矿 40 / 伐木 40",
+   "scores": {
+    "伐木": 40,
+    "采矿": 40
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "163",
+   "id": "500576",
+   "name": "雷咚咚",
+   "element": "雷/地",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "雷冠牦系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "伐木 60 / 采矿 60",
+   "scores": {
+    "伐木": 60,
+    "采矿": 60
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "164",
+   "id": "500082",
+   "name": "雷冠牦",
+   "element": "雷/地",
+   "race": "异生类·兽形族",
+   "stage": "完全体",
+   "tier": 5,
+   "evo": "雷冠牦系",
+   "size": "大型",
+   "jobCount": 2,
+   "jobSummary": "采矿 65 / 伐木 65",
+   "scores": {
+    "伐木": 65,
+    "采矿": 65
+   },
+   "talentCount": 6,
+   "talents": "采伐先锋、伐木直觉、小胃口的好帮手(伐木)、采矿先锋、小胃口的好帮手(采矿)、采矿直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "165A",
+   "id": "500309",
+   "name": "洛伊莱",
+   "element": "光",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "游星天马系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "元素 40",
+   "scores": {
+    "元素": 40
+   },
+   "talentCount": 3,
+   "talents": "光元素能手、提炼天性、元素先锋",
+   "customNote": "定制固定:元素40·元素先锋Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "166",
+   "id": "500167",
+   "name": "幼雷爪翼",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "霆羽兽系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 采矿 70",
+   "scores": {
+    "元素": 70,
+    "采矿": 70
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、雷元素能手、元素先锋、提炼天性、采矿直觉、小胃口的好帮手(采矿)",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "166A",
+   "id": "500490",
+   "name": "阿兹莱霆",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "霆羽兽系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 30 / 采矿 30",
+   "scores": {
+    "元素": 30,
+    "采矿": 30
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、雷元素能手、元素先锋、提炼天性、采矿直觉、小胃口的好帮手(采矿)",
+   "customNote": "定制固定:元素30/采矿30·采矿先锋Lv2",
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "167",
+   "id": "500168",
+   "name": "霆羽兽",
+   "element": "雷",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "霆羽兽系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 采矿 70",
+   "scores": {
+    "元素": 70,
+    "采矿": 70
+   },
+   "talentCount": 6,
+   "talents": "采矿先锋、雷元素能手、元素先锋、提炼天性、采矿直觉、小胃口的好帮手(采矿)",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "168",
+   "id": "500043",
+   "name": "小浮蝶",
+   "element": "风/光",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "森彩灵蝶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 40 / 照料 40",
+   "scores": {
+    "手工": 40,
+    "照料": 40
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "169",
+   "id": "500044",
+   "name": "浮蝶",
+   "element": "风/光",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "森彩灵蝶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 40 / 照料 40",
+   "scores": {
+    "手工": 40,
+    "照料": 40
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "是"
+  },
+  {
+   "codex": "170",
+   "id": "500045",
+   "name": "幻蝶",
+   "element": "风/光",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "森彩灵蝶系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 40 / 照料 40",
+   "scores": {
+    "手工": 40,
+    "照料": 40
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、狩猎先锋、促进孵化、纺织先锋、制革先锋、磨制先锋、狩猎直觉",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s) / 蜜汁(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "171",
+   "id": "500185",
+   "name": "森彩灵蝶",
+   "element": "风/光",
+   "race": "幻生类·精怪族",
+   "stage": "完全体",
+   "tier": 6,
+   "evo": "森彩灵蝶系",
+   "size": "大型",
+   "jobCount": 1,
+   "jobSummary": "锻造 50",
+   "scores": {
+    "锻造": 50
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "172",
+   "id": "500573",
+   "name": "小夜蝠",
+   "element": "暗/风",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 5,
+   "evo": "怯影之翼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "锻造 45",
+   "scores": {
+    "锻造": 45
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "173",
+   "id": "500574",
+   "name": "夜蝠",
+   "element": "暗/风",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 5,
+   "evo": "怯影之翼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "锻造 45",
+   "scores": {
+    "锻造": 45
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "174",
+   "id": "500575",
+   "name": "影蝠",
+   "element": "暗/风",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 5,
+   "evo": "怯影之翼系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "锻造 45",
+   "scores": {
+    "锻造": 45
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "175",
+   "id": "500360",
+   "name": "怯影之翼",
+   "element": "暗/风",
+   "race": "幻生类·精怪族",
+   "stage": "完全体",
+   "tier": 6,
+   "evo": "怯影之翼系",
+   "size": "大型",
+   "jobCount": 2,
+   "jobSummary": "手工 45 / 锻造 45",
+   "scores": {
+    "手工": 45,
+    "锻造": 45
+   },
+   "talentCount": 6,
+   "talents": "纺织天性、制革天性、纺织先锋、制革先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "176",
+   "id": "500069",
+   "name": "导电螳",
+   "element": "雷/光",
+   "race": "异生类·蜕形族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "电锯螳系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 伐木 70",
+   "scores": {
+    "伐木": 70,
+    "元素": 70
+   },
+   "talentCount": 7,
+   "talents": "采伐先锋、元素先锋、提炼天性、雷元素能手、光元素能手、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "遗落旧蜕(1080s) / 移形软壳(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "177",
+   "id": "500070",
+   "name": "电锯螳",
+   "element": "雷/光",
+   "race": "异生类·蜕形族",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "电锯螳系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 伐木 70",
+   "scores": {
+    "伐木": 70,
+    "元素": 70
+   },
+   "talentCount": 7,
+   "talents": "采伐先锋、元素先锋、提炼天性、雷元素能手、光元素能手、小胃口的好帮手(伐木)、伐木直觉",
+   "customNote": null,
+   "product": "遗落旧蜕(720s) / 移形软壳(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "178",
+   "id": "500079",
+   "name": "雪球",
+   "element": "冰",
+   "race": "幻生类·精怪族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "碎冰兔系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "元素 70",
+   "scores": {
+    "元素": 70
+   },
+   "talentCount": 3,
+   "talents": "冰元素能手、元素先锋、提炼天性",
+   "customNote": null,
+   "product": "凝形晶核(1080s) / 密文轮盘(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "179",
+   "id": "500080",
+   "name": "绒耳",
+   "element": "冰",
+   "race": "幻生类·精怪族",
+   "stage": "成长期",
+   "tier": 6,
+   "evo": "碎冰兔系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 手工 70",
+   "scores": {
+    "手工": 70,
+    "元素": 70
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、元素先锋、提炼天性、冰元素能手、纺织先锋、磨制先锋、制革先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "180",
+   "id": "500081",
+   "name": "碎冰兔",
+   "element": "冰",
+   "race": "幻生类·精怪族",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "碎冰兔系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "元素 70 / 手工 70",
+   "scores": {
+    "手工": 70,
+    "元素": 70
+   },
+   "talentCount": 9,
+   "talents": "纺织天性、磨制天性、制革天性、元素先锋、提炼天性、冰元素能手、纺织先锋、制革先锋、磨制先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "181",
+   "id": "500609",
+   "name": "青华幼狐",
+   "element": "火/风",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "梦华九尾系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "182",
+   "id": "500610",
+   "name": "绮华灵狐",
+   "element": "火/风",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 6,
+   "evo": "梦华九尾系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "183",
+   "id": "500611",
+   "name": "梦华九尾",
+   "element": "火/风",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "梦华九尾系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "燃火 70",
+   "scores": {
+    "燃火": 70
+   },
+   "talentCount": 3,
+   "talents": "熔炼天性、小胃口的好帮手(燃火)、熔炼先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "184",
+   "id": "500054",
+   "name": "鹰嘴兽",
+   "element": "风/光",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "风翼狮鹫系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 75",
+   "scores": {
+    "照料": 75
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "兽灵之角(1080s) / 细密软绒(1080s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "184A",
+   "id": "500544",
+   "name": "雪绒花",
+   "element": "风/光",
+   "race": "异生类·兽形族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "风翼狮鹫系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 30",
+   "scores": {
+    "照料": 30
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": "定制固定:照料30·狩猎先锋Lv2",
+   "product": "兽灵之角(1080s) / 细密软绒(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "185",
+   "id": "500055",
+   "name": "小狮鹫",
+   "element": "风/光",
+   "race": "异生类·兽形族",
+   "stage": "成长期",
+   "tier": 6,
+   "evo": "风翼狮鹫系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "照料 75",
+   "scores": {
+    "照料": 75
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "186",
+   "id": "500056",
+   "name": "风翼狮鹫",
+   "element": "风/光",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "风翼狮鹫系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "照料 75",
+   "scores": {
+    "照料": 75
+   },
+   "talentCount": 3,
+   "talents": "狩猎先锋、促进孵化、狩猎直觉",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s) / 新鲜的蛋(1800s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "187",
+   "id": "500304",
+   "name": "库库",
+   "element": "风/水",
+   "race": "异生类·羽形族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "库库尔克系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "锻造 60",
+   "scores": {
+    "锻造": 60
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "锋锐利喙(1080s) / 斑斓飞羽(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "188",
+   "id": "500305",
+   "name": "库库尔",
+   "element": "风/水",
+   "race": "异生类·羽形族",
+   "stage": "成长期",
+   "tier": 6,
+   "evo": "库库尔克系",
+   "size": "小型",
+   "jobCount": 1,
+   "jobSummary": "锻造 60",
+   "scores": {
+    "锻造": 60
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "189",
+   "id": "500306",
+   "name": "库库尔克",
+   "element": "风/水",
+   "race": "异生类·羽形族",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "库库尔克系",
+   "size": "中型",
+   "jobCount": 1,
+   "jobSummary": "锻造 60",
+   "scores": {
+    "锻造": 60
+   },
+   "talentCount": 2,
+   "talents": "小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "锋锐利喙(720s) / 斑斓飞羽(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "190",
+   "id": "500110",
+   "name": "宝蓝雏龙",
+   "element": "水/木",
+   "race": "特殊类",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "碧羽灵龙系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "浇水 70 / 耕作 70",
+   "scores": {
+    "耕作": 70,
+    "浇水": 70
+   },
+   "talentCount": 2,
+   "talents": "种植先锋、浇水先锋",
+   "customNote": null,
+   "product": "顺滑凝脂(1080s) / 星质原液(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "191",
+   "id": "500111",
+   "name": "碧空幼龙",
+   "element": "水/木",
+   "race": "特殊类",
+   "stage": "成长期",
+   "tier": 6,
+   "evo": "碧羽灵龙系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "浇水 70 / 耕作 70",
+   "scores": {
+    "耕作": 70,
+    "浇水": 70
+   },
+   "talentCount": 2,
+   "talents": "种植先锋、浇水先锋",
+   "customNote": null,
+   "product": "顺滑凝脂(720s) / 星质原液(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "192",
+   "id": "500026",
+   "name": "碧羽灵龙",
+   "element": "水/木",
+   "race": "特殊类",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "碧羽灵龙系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "浇水 70 / 耕作 70",
+   "scores": {
+    "耕作": 70,
+    "浇水": 70
+   },
+   "talentCount": 2,
+   "talents": "种植先锋、浇水先锋",
+   "customNote": null,
+   "product": "顺滑凝脂(720s) / 星质原液(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "193",
+   "id": "500764",
+   "name": "炽龙仔",
+   "element": "火",
+   "race": "异生类·鳞形族",
+   "stage": "幼年期",
+   "tier": 6,
+   "evo": "燎焰炽龙系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "锻造 70 / 采矿 70",
+   "scores": {
+    "采矿": 70,
+    "锻造": 70
+   },
+   "talentCount": 5,
+   "talents": "采矿先锋、采矿直觉、小胃口的好帮手(采矿)、锻造先锋、小胃口的好帮手(锻造)",
+   "customNote": null,
+   "product": "鳞光薄膜(1080s) / 幽光鳞片(1080s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "194",
+   "id": "500765",
+   "name": "炽煌龙",
+   "element": "火",
+   "race": "异生类·鳞形族",
+   "stage": "成长期",
+   "tier": 6,
+   "evo": "燎焰炽龙系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "锻造 70 / 采矿 70",
+   "scores": {
+    "采矿": 70,
+    "锻造": 70
+   },
+   "talentCount": 5,
+   "talents": "采矿先锋、采矿直觉、小胃口的好帮手(采矿)、锻造先锋、小胃口的好帮手(锻造)",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "195",
+   "id": "500766",
+   "name": "燎焰炽龙",
+   "element": "火",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 6,
+   "evo": "燎焰炽龙系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "锻造 70 / 采矿 70",
+   "scores": {
+    "采矿": 70,
+    "锻造": 70
+   },
+   "talentCount": 5,
+   "talents": "采矿先锋、采矿直觉、小胃口的好帮手(采矿)、锻造先锋、小胃口的好帮手(锻造)",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "196",
+   "id": "500537",
+   "name": "柯瑞夏",
+   "element": "木/光",
+   "race": "幻生类·精怪族",
+   "stage": "完全体",
+   "tier": 8,
+   "evo": "柯瑞夏系",
+   "size": "大型",
+   "jobCount": 2,
+   "jobSummary": "手工 60 / 耕作 60",
+   "scores": {
+    "手工": 60,
+    "耕作": 60
+   },
+   "talentCount": 5,
+   "talents": "纺织天性、制革天性、纺织先锋、制革先锋、种植先锋",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "197",
+   "id": "500364",
+   "name": "阿玛尔蒂亚",
+   "element": "水/光",
+   "race": "异生类·兽形族",
+   "stage": "完全体",
+   "tier": 8,
+   "evo": "阿玛尔蒂亚系",
+   "size": "超大型",
+   "jobCount": 2,
+   "jobSummary": "浇水 60 / 耕作 60",
+   "scores": {
+    "耕作": 60,
+    "浇水": 60
+   },
+   "talentCount": 2,
+   "talents": "种植先锋、浇水先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "198",
+   "id": "500871",
+   "name": "玉鳞玄龙",
+   "element": "冰",
+   "race": "异生类·鳞形族",
+   "stage": "成熟期",
+   "tier": 8,
+   "evo": "玉鳞玄龙系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "浇水 70 / 元素 70",
+   "scores": {
+    "元素": 70,
+    "浇水": 70
+   },
+   "talentCount": 4,
+   "talents": "冰元素能手、元素先锋、提炼天性、浇水先锋",
+   "customNote": null,
+   "product": "鳞光薄膜(720s) / 幽光鳞片(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "199",
+   "id": "500220",
+   "name": "星云伊欧",
+   "element": "暗/雷",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 9,
+   "evo": "星云伊欧系",
+   "size": "小型",
+   "jobCount": 3,
+   "jobSummary": "元素 45 / 采矿 45 / 锻造 45",
+   "scores": {
+    "元素": 45,
+    "采矿": 45,
+    "锻造": 45
+   },
+   "talentCount": 9,
+   "talents": "采矿先锋、元素先锋、提炼天性、雷元素能手、小胃口的好帮手(采矿)、采矿直觉、小胃口的好帮手(锻造)、锻造先锋、暗元素能手",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "200",
+   "id": "500313",
+   "name": "绒心布里尼",
+   "element": "光/火",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 9,
+   "evo": "绒心布里尼系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 55 / 锻造 55",
+   "scores": {
+    "手工": 55,
+    "锻造": 55
+   },
+   "talentCount": 8,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": null,
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "200A",
+   "id": "500755",
+   "name": "丝绒",
+   "element": "光/火",
+   "race": "异生类·兽形族",
+   "stage": "成熟期",
+   "tier": 9,
+   "evo": "绒心布里尼系",
+   "size": "小型",
+   "jobCount": 2,
+   "jobSummary": "手工 30(定制40) / 锻造 30",
+   "scores": {
+    "手工": 30,
+    "锻造": 30
+   },
+   "talentCount": 8,
+   "talents": "纺织天性、磨制天性、制革天性、纺织先锋、制革先锋、磨制先锋、小胃口的好帮手(锻造)、锻造先锋",
+   "customNote": "定制固定:手工40/锻造30·制革先锋Lv2",
+   "product": "兽灵之角(720s) / 细密软绒(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  },
+  {
+   "codex": "未入pet表",
+   "id": "500639",
+   "name": "狱鬼面系(ID:500639遗留)",
+   "element": "—",
+   "race": "—",
+   "stage": "—",
+   "tier": 0,
+   "evo": "狱鬼面系",
+   "size": "中型",
+   "jobCount": 2,
+   "jobSummary": "锻造 40 / 元素 20",
+   "scores": {
+    "元素": 20,
+    "锻造": 40
+   },
+   "talentCount": 6,
+   "talents": "元素先锋、提炼天性、暗元素能手、火元素能手、锻造先锋、小胃口的好帮手(锻造)",
+   "customNote": null,
+   "product": "凝形晶核(720s) / 密文轮盘(720s)",
+   "appetite": 100,
+   "speed": 3,
+   "official": "否"
+  }
+ ],
+ "curve": [
+  {
+   "score": 1,
+   "加工": {
+    "shorten": 0.01,
+    "ui": 0.01,
+    "mult": "1.01x"
+   },
+   "锻造": {
+    "shorten": 0.1667,
+    "ui": 0.2,
+    "mult": "1.20x"
+   },
+   "采集与牧场": {
+    "shorten": 0.01,
+    "ui": 0.01,
+    "mult": "1.01x"
+   },
+   "浇水": {
+    "shorten": 0.01,
+    "ui": 0.01,
+    "mult": "1.01x"
+   },
+   "孵化": {
+    "shorten": 0.1667,
+    "ui": 0.2,
+    "mult": "1.20x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.01,
+    "mult": null
+   }
+  },
+  {
+   "score": 2,
+   "加工": {
+    "shorten": 0.02,
+    "ui": 0.02,
+    "mult": "1.02x"
+   },
+   "锻造": {
+    "shorten": 0.173,
+    "ui": 0.209,
+    "mult": "1.21x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0131,
+    "ui": 0.013,
+    "mult": "1.01x"
+   },
+   "浇水": {
+    "shorten": 0.0115,
+    "ui": 0.012,
+    "mult": "1.01x"
+   },
+   "孵化": {
+    "shorten": 0.1777,
+    "ui": 0.216,
+    "mult": "1.22x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.012,
+    "mult": null
+   }
+  },
+  {
+   "score": 3,
+   "加工": {
+    "shorten": 0.03,
+    "ui": 0.031,
+    "mult": "1.03x"
+   },
+   "锻造": {
+    "shorten": 0.1793,
+    "ui": 0.218,
+    "mult": "1.22x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0162,
+    "ui": 0.016,
+    "mult": "1.02x"
+   },
+   "浇水": {
+    "shorten": 0.013,
+    "ui": 0.013,
+    "mult": "1.01x"
+   },
+   "孵化": {
+    "shorten": 0.1887,
+    "ui": 0.233,
+    "mult": "1.23x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.014,
+    "mult": null
+   }
+  },
+  {
+   "score": 4,
+   "加工": {
+    "shorten": 0.04,
+    "ui": 0.042,
+    "mult": "1.04x"
+   },
+   "锻造": {
+    "shorten": 0.1856,
+    "ui": 0.228,
+    "mult": "1.23x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0193,
+    "ui": 0.02,
+    "mult": "1.02x"
+   },
+   "浇水": {
+    "shorten": 0.0145,
+    "ui": 0.015,
+    "mult": "1.01x"
+   },
+   "孵化": {
+    "shorten": 0.1997,
+    "ui": 0.25,
+    "mult": "1.25x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.016,
+    "mult": null
+   }
+  },
+  {
+   "score": 5,
+   "加工": {
+    "shorten": 0.05,
+    "ui": 0.053,
+    "mult": "1.05x"
+   },
+   "锻造": {
+    "shorten": 0.1919,
+    "ui": 0.237,
+    "mult": "1.24x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0224,
+    "ui": 0.023,
+    "mult": "1.02x"
+   },
+   "浇水": {
+    "shorten": 0.016,
+    "ui": 0.016,
+    "mult": "1.02x"
+   },
+   "孵化": {
+    "shorten": 0.2107,
+    "ui": 0.267,
+    "mult": "1.27x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.018,
+    "mult": null
+   }
+  },
+  {
+   "score": 6,
+   "加工": {
+    "shorten": 0.06,
+    "ui": 0.064,
+    "mult": "1.06x"
+   },
+   "锻造": {
+    "shorten": 0.1982,
+    "ui": 0.247,
+    "mult": "1.25x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0255,
+    "ui": 0.026,
+    "mult": "1.03x"
+   },
+   "浇水": {
+    "shorten": 0.0175,
+    "ui": 0.018,
+    "mult": "1.02x"
+   },
+   "孵化": {
+    "shorten": 0.2217,
+    "ui": 0.285,
+    "mult": "1.28x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.02,
+    "mult": null
+   }
+  },
+  {
+   "score": 7,
+   "加工": {
+    "shorten": 0.07,
+    "ui": 0.075,
+    "mult": "1.08x"
+   },
+   "锻造": {
+    "shorten": 0.2045,
+    "ui": 0.257,
+    "mult": "1.26x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0286,
+    "ui": 0.029,
+    "mult": "1.03x"
+   },
+   "浇水": {
+    "shorten": 0.019,
+    "ui": 0.019,
+    "mult": "1.02x"
+   },
+   "孵化": {
+    "shorten": 0.2327,
+    "ui": 0.303,
+    "mult": "1.30x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.022,
+    "mult": null
+   }
+  },
+  {
+   "score": 8,
+   "加工": {
+    "shorten": 0.08,
+    "ui": 0.087,
+    "mult": "1.09x"
+   },
+   "锻造": {
+    "shorten": 0.2108,
+    "ui": 0.267,
+    "mult": "1.27x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0317,
+    "ui": 0.033,
+    "mult": "1.03x"
+   },
+   "浇水": {
+    "shorten": 0.0205,
+    "ui": 0.021,
+    "mult": "1.02x"
+   },
+   "孵化": {
+    "shorten": 0.2437,
+    "ui": 0.322,
+    "mult": "1.32x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.024,
+    "mult": null
+   }
+  },
+  {
+   "score": 9,
+   "加工": {
+    "shorten": 0.09,
+    "ui": 0.099,
+    "mult": "1.10x"
+   },
+   "锻造": {
+    "shorten": 0.2171,
+    "ui": 0.277,
+    "mult": "1.28x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0348,
+    "ui": 0.036,
+    "mult": "1.04x"
+   },
+   "浇水": {
+    "shorten": 0.022,
+    "ui": 0.022,
+    "mult": "1.02x"
+   },
+   "孵化": {
+    "shorten": 0.2547,
+    "ui": 0.342,
+    "mult": "1.34x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.026,
+    "mult": null
+   }
+  },
+  {
+   "score": 10,
+   "加工": {
+    "shorten": 0.1,
+    "ui": 0.111,
+    "mult": "1.11x"
+   },
+   "锻造": {
+    "shorten": 0.2234,
+    "ui": 0.288,
+    "mult": "1.29x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0379,
+    "ui": 0.039,
+    "mult": "1.04x"
+   },
+   "浇水": {
+    "shorten": 0.0235,
+    "ui": 0.024,
+    "mult": "1.02x"
+   },
+   "孵化": {
+    "shorten": 0.2657,
+    "ui": 0.362,
+    "mult": "1.36x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.028,
+    "mult": null
+   }
+  },
+  {
+   "score": 11,
+   "加工": {
+    "shorten": 0.11,
+    "ui": 0.124,
+    "mult": "1.12x"
+   },
+   "锻造": {
+    "shorten": 0.2297,
+    "ui": 0.298,
+    "mult": "1.30x"
+   },
+   "采集与牧场": {
+    "shorten": 0.041,
+    "ui": 0.043,
+    "mult": "1.04x"
+   },
+   "浇水": {
+    "shorten": 0.025,
+    "ui": 0.026,
+    "mult": "1.03x"
+   },
+   "孵化": {
+    "shorten": 0.2767,
+    "ui": 0.383,
+    "mult": "1.38x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.03,
+    "mult": null
+   }
+  },
+  {
+   "score": 12,
+   "加工": {
+    "shorten": 0.12,
+    "ui": 0.136,
+    "mult": "1.14x"
+   },
+   "锻造": {
+    "shorten": 0.236,
+    "ui": 0.309,
+    "mult": "1.31x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0441,
+    "ui": 0.046,
+    "mult": "1.05x"
+   },
+   "浇水": {
+    "shorten": 0.0265,
+    "ui": 0.027,
+    "mult": "1.03x"
+   },
+   "孵化": {
+    "shorten": 0.2877,
+    "ui": 0.404,
+    "mult": "1.40x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.032,
+    "mult": null
+   }
+  },
+  {
+   "score": 13,
+   "加工": {
+    "shorten": 0.13,
+    "ui": 0.149,
+    "mult": "1.15x"
+   },
+   "锻造": {
+    "shorten": 0.2423,
+    "ui": 0.32,
+    "mult": "1.32x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0472,
+    "ui": 0.05,
+    "mult": "1.05x"
+   },
+   "浇水": {
+    "shorten": 0.028,
+    "ui": 0.029,
+    "mult": "1.03x"
+   },
+   "孵化": {
+    "shorten": 0.2987,
+    "ui": 0.426,
+    "mult": "1.43x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.034,
+    "mult": null
+   }
+  },
+  {
+   "score": 14,
+   "加工": {
+    "shorten": 0.14,
+    "ui": 0.163,
+    "mult": "1.16x"
+   },
+   "锻造": {
+    "shorten": 0.2486,
+    "ui": 0.331,
+    "mult": "1.33x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0503,
+    "ui": 0.053,
+    "mult": "1.05x"
+   },
+   "浇水": {
+    "shorten": 0.0295,
+    "ui": 0.03,
+    "mult": "1.03x"
+   },
+   "孵化": {
+    "shorten": 0.3097,
+    "ui": 0.449,
+    "mult": "1.45x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.036,
+    "mult": null
+   }
+  },
+  {
+   "score": 15,
+   "加工": {
+    "shorten": 0.15,
+    "ui": 0.176,
+    "mult": "1.18x"
+   },
+   "锻造": {
+    "shorten": 0.2549,
+    "ui": 0.342,
+    "mult": "1.34x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0534,
+    "ui": 0.056,
+    "mult": "1.06x"
+   },
+   "浇水": {
+    "shorten": 0.031,
+    "ui": 0.032,
+    "mult": "1.03x"
+   },
+   "孵化": {
+    "shorten": 0.3207,
+    "ui": 0.472,
+    "mult": "1.47x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.038,
+    "mult": null
+   }
+  },
+  {
+   "score": 16,
+   "加工": {
+    "shorten": 0.16,
+    "ui": 0.19,
+    "mult": "1.19x"
+   },
+   "锻造": {
+    "shorten": 0.2612,
+    "ui": 0.354,
+    "mult": "1.35x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0565,
+    "ui": 0.06,
+    "mult": "1.06x"
+   },
+   "浇水": {
+    "shorten": 0.0325,
+    "ui": 0.034,
+    "mult": "1.03x"
+   },
+   "孵化": {
+    "shorten": 0.3317,
+    "ui": 0.496,
+    "mult": "1.50x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.04,
+    "mult": null
+   }
+  },
+  {
+   "score": 17,
+   "加工": {
+    "shorten": 0.17,
+    "ui": 0.205,
+    "mult": "1.20x"
+   },
+   "锻造": {
+    "shorten": 0.2675,
+    "ui": 0.365,
+    "mult": "1.37x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0596,
+    "ui": 0.063,
+    "mult": "1.06x"
+   },
+   "浇水": {
+    "shorten": 0.034,
+    "ui": 0.035,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.3427,
+    "ui": 0.521,
+    "mult": "1.52x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.042,
+    "mult": null
+   }
+  },
+  {
+   "score": 18,
+   "加工": {
+    "shorten": 0.18,
+    "ui": 0.22,
+    "mult": "1.22x"
+   },
+   "锻造": {
+    "shorten": 0.2738,
+    "ui": 0.377,
+    "mult": "1.38x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0627,
+    "ui": 0.067,
+    "mult": "1.07x"
+   },
+   "浇水": {
+    "shorten": 0.0355,
+    "ui": 0.037,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.3537,
+    "ui": 0.547,
+    "mult": "1.55x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.044,
+    "mult": null
+   }
+  },
+  {
+   "score": 19,
+   "加工": {
+    "shorten": 0.19,
+    "ui": 0.235,
+    "mult": "1.23x"
+   },
+   "锻造": {
+    "shorten": 0.2801,
+    "ui": 0.389,
+    "mult": "1.39x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0658,
+    "ui": 0.07,
+    "mult": "1.07x"
+   },
+   "浇水": {
+    "shorten": 0.037,
+    "ui": 0.038,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.3647,
+    "ui": 0.574,
+    "mult": "1.57x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.046,
+    "mult": null
+   }
+  },
+  {
+   "score": 20,
+   "加工": {
+    "shorten": 0.2,
+    "ui": 0.25,
+    "mult": "1.25x"
+   },
+   "锻造": {
+    "shorten": 0.2857,
+    "ui": 0.4,
+    "mult": "1.40x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0689,
+    "ui": 0.074,
+    "mult": "1.07x"
+   },
+   "浇水": {
+    "shorten": 0.0385,
+    "ui": 0.04,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.375,
+    "ui": 0.6,
+    "mult": "1.60x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.048,
+    "mult": null
+   }
+  },
+  {
+   "score": 21,
+   "加工": {
+    "shorten": 0.21,
+    "ui": 0.266,
+    "mult": "1.27x"
+   },
+   "锻造": {
+    "shorten": 0.2964,
+    "ui": 0.421,
+    "mult": "1.42x"
+   },
+   "采集与牧场": {
+    "shorten": 0.072,
+    "ui": 0.078,
+    "mult": "1.08x"
+   },
+   "浇水": {
+    "shorten": 0.0398,
+    "ui": 0.041,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.3813,
+    "ui": 0.616,
+    "mult": "1.62x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0499,
+    "mult": null
+   }
+  },
+  {
+   "score": 22,
+   "加工": {
+    "shorten": 0.22,
+    "ui": 0.282,
+    "mult": "1.28x"
+   },
+   "锻造": {
+    "shorten": 0.3071,
+    "ui": 0.443,
+    "mult": "1.44x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0751,
+    "ui": 0.081,
+    "mult": "1.08x"
+   },
+   "浇水": {
+    "shorten": 0.0411,
+    "ui": 0.043,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.3876,
+    "ui": 0.633,
+    "mult": "1.63x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0518,
+    "mult": null
+   }
+  },
+  {
+   "score": 23,
+   "加工": {
+    "shorten": 0.23,
+    "ui": 0.299,
+    "mult": "1.30x"
+   },
+   "锻造": {
+    "shorten": 0.3178,
+    "ui": 0.466,
+    "mult": "1.47x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0782,
+    "ui": 0.085,
+    "mult": "1.08x"
+   },
+   "浇水": {
+    "shorten": 0.0424,
+    "ui": 0.044,
+    "mult": "1.04x"
+   },
+   "孵化": {
+    "shorten": 0.3939,
+    "ui": 0.65,
+    "mult": "1.65x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0537,
+    "mult": null
+   }
+  },
+  {
+   "score": 24,
+   "加工": {
+    "shorten": 0.24,
+    "ui": 0.316,
+    "mult": "1.32x"
+   },
+   "锻造": {
+    "shorten": 0.3285,
+    "ui": 0.489,
+    "mult": "1.49x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0813,
+    "ui": 0.088,
+    "mult": "1.09x"
+   },
+   "浇水": {
+    "shorten": 0.0437,
+    "ui": 0.046,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.4002,
+    "ui": 0.667,
+    "mult": "1.67x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0556,
+    "mult": null
+   }
+  },
+  {
+   "score": 25,
+   "加工": {
+    "shorten": 0.25,
+    "ui": 0.333,
+    "mult": "1.33x"
+   },
+   "锻造": {
+    "shorten": 0.3392,
+    "ui": 0.513,
+    "mult": "1.51x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0844,
+    "ui": 0.092,
+    "mult": "1.09x"
+   },
+   "浇水": {
+    "shorten": 0.045,
+    "ui": 0.047,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.4065,
+    "ui": 0.685,
+    "mult": "1.68x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0575,
+    "mult": null
+   }
+  },
+  {
+   "score": 26,
+   "加工": {
+    "shorten": 0.26,
+    "ui": 0.351,
+    "mult": "1.35x"
+   },
+   "锻造": {
+    "shorten": 0.3499,
+    "ui": 0.538,
+    "mult": "1.54x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0875,
+    "ui": 0.096,
+    "mult": "1.10x"
+   },
+   "浇水": {
+    "shorten": 0.0463,
+    "ui": 0.049,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.4128,
+    "ui": 0.703,
+    "mult": "1.70x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0594,
+    "mult": null
+   }
+  },
+  {
+   "score": 27,
+   "加工": {
+    "shorten": 0.27,
+    "ui": 0.37,
+    "mult": "1.37x"
+   },
+   "锻造": {
+    "shorten": 0.3606,
+    "ui": 0.564,
+    "mult": "1.56x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0906,
+    "ui": 0.1,
+    "mult": "1.10x"
+   },
+   "浇水": {
+    "shorten": 0.0476,
+    "ui": 0.05,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.4191,
+    "ui": 0.721,
+    "mult": "1.72x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0613,
+    "mult": null
+   }
+  },
+  {
+   "score": 28,
+   "加工": {
+    "shorten": 0.28,
+    "ui": 0.389,
+    "mult": "1.39x"
+   },
+   "锻造": {
+    "shorten": 0.3713,
+    "ui": 0.591,
+    "mult": "1.59x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0937,
+    "ui": 0.103,
+    "mult": "1.10x"
+   },
+   "浇水": {
+    "shorten": 0.0489,
+    "ui": 0.051,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.4254,
+    "ui": 0.74,
+    "mult": "1.74x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0632,
+    "mult": null
+   }
+  },
+  {
+   "score": 29,
+   "加工": {
+    "shorten": 0.29,
+    "ui": 0.408,
+    "mult": "1.41x"
+   },
+   "锻造": {
+    "shorten": 0.382,
+    "ui": 0.618,
+    "mult": "1.62x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0968,
+    "ui": 0.107,
+    "mult": "1.11x"
+   },
+   "浇水": {
+    "shorten": 0.0502,
+    "ui": 0.053,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.4317,
+    "ui": 0.76,
+    "mult": "1.76x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0651,
+    "mult": null
+   }
+  },
+  {
+   "score": 30,
+   "加工": {
+    "shorten": 0.3,
+    "ui": 0.429,
+    "mult": "1.43x"
+   },
+   "锻造": {
+    "shorten": 0.3927,
+    "ui": 0.647,
+    "mult": "1.65x"
+   },
+   "采集与牧场": {
+    "shorten": 0.0999,
+    "ui": 0.111,
+    "mult": "1.11x"
+   },
+   "浇水": {
+    "shorten": 0.0515,
+    "ui": 0.054,
+    "mult": "1.05x"
+   },
+   "孵化": {
+    "shorten": 0.438,
+    "ui": 0.779,
+    "mult": "1.78x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.067,
+    "mult": null
+   }
+  },
+  {
+   "score": 31,
+   "加工": {
+    "shorten": 0.31,
+    "ui": 0.449,
+    "mult": "1.45x"
+   },
+   "锻造": {
+    "shorten": 0.4034,
+    "ui": 0.676,
+    "mult": "1.68x"
+   },
+   "采集与牧场": {
+    "shorten": 0.103,
+    "ui": 0.115,
+    "mult": "1.11x"
+   },
+   "浇水": {
+    "shorten": 0.0528,
+    "ui": 0.056,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4443,
+    "ui": 0.8,
+    "mult": "1.80x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0689,
+    "mult": null
+   }
+  },
+  {
+   "score": 32,
+   "加工": {
+    "shorten": 0.32,
+    "ui": 0.471,
+    "mult": "1.47x"
+   },
+   "锻造": {
+    "shorten": 0.4141,
+    "ui": 0.707,
+    "mult": "1.71x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1061,
+    "ui": 0.119,
+    "mult": "1.12x"
+   },
+   "浇水": {
+    "shorten": 0.0541,
+    "ui": 0.057,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4506,
+    "ui": 0.82,
+    "mult": "1.82x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0708,
+    "mult": null
+   }
+  },
+  {
+   "score": 33,
+   "加工": {
+    "shorten": 0.33,
+    "ui": 0.493,
+    "mult": "1.49x"
+   },
+   "锻造": {
+    "shorten": 0.4248,
+    "ui": 0.739,
+    "mult": "1.74x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1092,
+    "ui": 0.123,
+    "mult": "1.12x"
+   },
+   "浇水": {
+    "shorten": 0.0554,
+    "ui": 0.059,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4569,
+    "ui": 0.841,
+    "mult": "1.84x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0727,
+    "mult": null
+   }
+  },
+  {
+   "score": 34,
+   "加工": {
+    "shorten": 0.34,
+    "ui": 0.515,
+    "mult": "1.52x"
+   },
+   "锻造": {
+    "shorten": 0.4355,
+    "ui": 0.771,
+    "mult": "1.77x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1123,
+    "ui": 0.127,
+    "mult": "1.13x"
+   },
+   "浇水": {
+    "shorten": 0.0567,
+    "ui": 0.06,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4632,
+    "ui": 0.863,
+    "mult": "1.86x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0746,
+    "mult": null
+   }
+  },
+  {
+   "score": 35,
+   "加工": {
+    "shorten": 0.35,
+    "ui": 0.538,
+    "mult": "1.54x"
+   },
+   "锻造": {
+    "shorten": 0.4462,
+    "ui": 0.806,
+    "mult": "1.81x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1154,
+    "ui": 0.13,
+    "mult": "1.13x"
+   },
+   "浇水": {
+    "shorten": 0.058,
+    "ui": 0.062,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4695,
+    "ui": 0.885,
+    "mult": "1.89x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0765,
+    "mult": null
+   }
+  },
+  {
+   "score": 36,
+   "加工": {
+    "shorten": 0.36,
+    "ui": 0.563,
+    "mult": "1.56x"
+   },
+   "锻造": {
+    "shorten": 0.4569,
+    "ui": 0.841,
+    "mult": "1.84x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1185,
+    "ui": 0.134,
+    "mult": "1.13x"
+   },
+   "浇水": {
+    "shorten": 0.0593,
+    "ui": 0.063,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4758,
+    "ui": 0.908,
+    "mult": "1.91x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0784,
+    "mult": null
+   }
+  },
+  {
+   "score": 37,
+   "加工": {
+    "shorten": 0.37,
+    "ui": 0.587,
+    "mult": "1.59x"
+   },
+   "锻造": {
+    "shorten": 0.4676,
+    "ui": 0.878,
+    "mult": "1.88x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1216,
+    "ui": 0.138,
+    "mult": "1.14x"
+   },
+   "浇水": {
+    "shorten": 0.0606,
+    "ui": 0.065,
+    "mult": "1.06x"
+   },
+   "孵化": {
+    "shorten": 0.4821,
+    "ui": 0.931,
+    "mult": "1.93x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0803,
+    "mult": null
+   }
+  },
+  {
+   "score": 38,
+   "加工": {
+    "shorten": 0.38,
+    "ui": 0.613,
+    "mult": "1.61x"
+   },
+   "锻造": {
+    "shorten": 0.4783,
+    "ui": 0.917,
+    "mult": "1.92x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1247,
+    "ui": 0.142,
+    "mult": "1.14x"
+   },
+   "浇水": {
+    "shorten": 0.0619,
+    "ui": 0.066,
+    "mult": "1.07x"
+   },
+   "孵化": {
+    "shorten": 0.4884,
+    "ui": 0.955,
+    "mult": "1.95x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0822,
+    "mult": null
+   }
+  },
+  {
+   "score": 39,
+   "加工": {
+    "shorten": 0.39,
+    "ui": 0.639,
+    "mult": "1.64x"
+   },
+   "锻造": {
+    "shorten": 0.489,
+    "ui": 0.957,
+    "mult": "1.96x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1278,
+    "ui": 0.147,
+    "mult": "1.15x"
+   },
+   "浇水": {
+    "shorten": 0.0632,
+    "ui": 0.067,
+    "mult": "1.07x"
+   },
+   "孵化": {
+    "shorten": 0.4947,
+    "ui": 0.979,
+    "mult": "1.98x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0841,
+    "mult": null
+   }
+  },
+  {
+   "score": 40,
+   "加工": {
+    "shorten": 0.4,
+    "ui": 0.667,
+    "mult": "1.67x"
+   },
+   "锻造": {
+    "shorten": 0.5,
+    "ui": 1,
+    "mult": "2.00x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1309,
+    "ui": 0.151,
+    "mult": "1.15x"
+   },
+   "浇水": {
+    "shorten": 0.0654,
+    "ui": 0.07,
+    "mult": "1.07x"
+   },
+   "孵化": {
+    "shorten": 0.5,
+    "ui": 1,
+    "mult": "2.00x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.086,
+    "mult": null
+   }
+  },
+  {
+   "score": 41,
+   "加工": {
+    "shorten": 0.41,
+    "ui": 0.695,
+    "mult": "1.69x"
+   },
+   "锻造": {
+    "shorten": 0.505,
+    "ui": 1.02,
+    "mult": "2.02x"
+   },
+   "采集与牧场": {
+    "shorten": 0.134,
+    "ui": 0.155,
+    "mult": "1.15x"
+   },
+   "浇水": {
+    "shorten": 0.0667,
+    "ui": 0.071,
+    "mult": "1.07x"
+   },
+   "孵化": {
+    "shorten": 0.5042,
+    "ui": 1.017,
+    "mult": "2.02x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0879,
+    "mult": null
+   }
+  },
+  {
+   "score": 42,
+   "加工": {
+    "shorten": 0.42,
+    "ui": 0.724,
+    "mult": "1.72x"
+   },
+   "锻造": {
+    "shorten": 0.51,
+    "ui": 1.041,
+    "mult": "2.04x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1371,
+    "ui": 0.159,
+    "mult": "1.16x"
+   },
+   "浇水": {
+    "shorten": 0.068,
+    "ui": 0.073,
+    "mult": "1.07x"
+   },
+   "孵化": {
+    "shorten": 0.5084,
+    "ui": 1.034,
+    "mult": "2.03x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0898,
+    "mult": null
+   }
+  },
+  {
+   "score": 43,
+   "加工": {
+    "shorten": 0.43,
+    "ui": 0.754,
+    "mult": "1.75x"
+   },
+   "锻造": {
+    "shorten": 0.515,
+    "ui": 1.062,
+    "mult": "2.06x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1402,
+    "ui": 0.163,
+    "mult": "1.16x"
+   },
+   "浇水": {
+    "shorten": 0.0693,
+    "ui": 0.074,
+    "mult": "1.07x"
+   },
+   "孵化": {
+    "shorten": 0.5126,
+    "ui": 1.052,
+    "mult": "2.05x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0917,
+    "mult": null
+   }
+  },
+  {
+   "score": 44,
+   "加工": {
+    "shorten": 0.44,
+    "ui": 0.786,
+    "mult": "1.79x"
+   },
+   "锻造": {
+    "shorten": 0.52,
+    "ui": 1.083,
+    "mult": "2.08x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1433,
+    "ui": 0.167,
+    "mult": "1.17x"
+   },
+   "浇水": {
+    "shorten": 0.0706,
+    "ui": 0.076,
+    "mult": "1.08x"
+   },
+   "孵化": {
+    "shorten": 0.5168,
+    "ui": 1.07,
+    "mult": "2.07x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0936,
+    "mult": null
+   }
+  },
+  {
+   "score": 45,
+   "加工": {
+    "shorten": 0.45,
+    "ui": 0.818,
+    "mult": "1.82x"
+   },
+   "锻造": {
+    "shorten": 0.525,
+    "ui": 1.105,
+    "mult": "2.11x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1464,
+    "ui": 0.172,
+    "mult": "1.17x"
+   },
+   "浇水": {
+    "shorten": 0.0719,
+    "ui": 0.077,
+    "mult": "1.08x"
+   },
+   "孵化": {
+    "shorten": 0.521,
+    "ui": 1.088,
+    "mult": "2.09x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0955,
+    "mult": null
+   }
+  },
+  {
+   "score": 46,
+   "加工": {
+    "shorten": 0.46,
+    "ui": 0.852,
+    "mult": "1.85x"
+   },
+   "锻造": {
+    "shorten": 0.53,
+    "ui": 1.128,
+    "mult": "2.13x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1495,
+    "ui": 0.176,
+    "mult": "1.18x"
+   },
+   "浇水": {
+    "shorten": 0.0732,
+    "ui": 0.079,
+    "mult": "1.08x"
+   },
+   "孵化": {
+    "shorten": 0.5252,
+    "ui": 1.106,
+    "mult": "2.11x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0974,
+    "mult": null
+   }
+  },
+  {
+   "score": 47,
+   "加工": {
+    "shorten": 0.47,
+    "ui": 0.887,
+    "mult": "1.89x"
+   },
+   "锻造": {
+    "shorten": 0.535,
+    "ui": 1.151,
+    "mult": "2.15x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1526,
+    "ui": 0.18,
+    "mult": "1.18x"
+   },
+   "浇水": {
+    "shorten": 0.0745,
+    "ui": 0.08,
+    "mult": "1.08x"
+   },
+   "孵化": {
+    "shorten": 0.5294,
+    "ui": 1.125,
+    "mult": "2.12x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.0993,
+    "mult": null
+   }
+  },
+  {
+   "score": 48,
+   "加工": {
+    "shorten": 0.48,
+    "ui": 0.923,
+    "mult": "1.92x"
+   },
+   "锻造": {
+    "shorten": 0.54,
+    "ui": 1.174,
+    "mult": "2.17x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1557,
+    "ui": 0.184,
+    "mult": "1.18x"
+   },
+   "浇水": {
+    "shorten": 0.0758,
+    "ui": 0.082,
+    "mult": "1.08x"
+   },
+   "孵化": {
+    "shorten": 0.5336,
+    "ui": 1.144,
+    "mult": "2.14x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1012,
+    "mult": null
+   }
+  },
+  {
+   "score": 49,
+   "加工": {
+    "shorten": 0.49,
+    "ui": 0.961,
+    "mult": "1.96x"
+   },
+   "锻造": {
+    "shorten": 0.545,
+    "ui": 1.198,
+    "mult": "2.20x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1588,
+    "ui": 0.189,
+    "mult": "1.19x"
+   },
+   "浇水": {
+    "shorten": 0.0771,
+    "ui": 0.084,
+    "mult": "1.08x"
+   },
+   "孵化": {
+    "shorten": 0.5378,
+    "ui": 1.164,
+    "mult": "2.16x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1031,
+    "mult": null
+   }
+  },
+  {
+   "score": 50,
+   "加工": {
+    "shorten": 0.5,
+    "ui": 1,
+    "mult": "2.00x"
+   },
+   "锻造": {
+    "shorten": 0.55,
+    "ui": 1.222,
+    "mult": "2.22x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1619,
+    "ui": 0.193,
+    "mult": "1.19x"
+   },
+   "浇水": {
+    "shorten": 0.0784,
+    "ui": 0.085,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.542,
+    "ui": 1.183,
+    "mult": "2.18x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.105,
+    "mult": null
+   }
+  },
+  {
+   "score": 51,
+   "加工": {
+    "shorten": 0.51,
+    "ui": 1.041,
+    "mult": "2.04x"
+   },
+   "锻造": {
+    "shorten": 0.555,
+    "ui": 1.247,
+    "mult": "2.25x"
+   },
+   "采集与牧场": {
+    "shorten": 0.165,
+    "ui": 0.198,
+    "mult": "1.20x"
+   },
+   "浇水": {
+    "shorten": 0.0797,
+    "ui": 0.087,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.5462,
+    "ui": 1.204,
+    "mult": "2.20x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1069,
+    "mult": null
+   }
+  },
+  {
+   "score": 52,
+   "加工": {
+    "shorten": 0.52,
+    "ui": 1.083,
+    "mult": "2.08x"
+   },
+   "锻造": {
+    "shorten": 0.56,
+    "ui": 1.273,
+    "mult": "2.27x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1681,
+    "ui": 0.202,
+    "mult": "1.20x"
+   },
+   "浇水": {
+    "shorten": 0.081,
+    "ui": 0.088,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.5504,
+    "ui": 1.224,
+    "mult": "2.22x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1088,
+    "mult": null
+   }
+  },
+  {
+   "score": 53,
+   "加工": {
+    "shorten": 0.53,
+    "ui": 1.128,
+    "mult": "2.13x"
+   },
+   "锻造": {
+    "shorten": 0.565,
+    "ui": 1.299,
+    "mult": "2.30x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1712,
+    "ui": 0.207,
+    "mult": "1.21x"
+   },
+   "浇水": {
+    "shorten": 0.0823,
+    "ui": 0.09,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.5546,
+    "ui": 1.245,
+    "mult": "2.25x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1107,
+    "mult": null
+   }
+  },
+  {
+   "score": 54,
+   "加工": {
+    "shorten": 0.54,
+    "ui": 1.174,
+    "mult": "2.17x"
+   },
+   "锻造": {
+    "shorten": 0.57,
+    "ui": 1.326,
+    "mult": "2.33x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1743,
+    "ui": 0.211,
+    "mult": "1.21x"
+   },
+   "浇水": {
+    "shorten": 0.0836,
+    "ui": 0.091,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.5588,
+    "ui": 1.267,
+    "mult": "2.27x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1126,
+    "mult": null
+   }
+  },
+  {
+   "score": 55,
+   "加工": {
+    "shorten": 0.55,
+    "ui": 1.222,
+    "mult": "2.22x"
+   },
+   "锻造": {
+    "shorten": 0.575,
+    "ui": 1.353,
+    "mult": "2.35x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1774,
+    "ui": 0.216,
+    "mult": "1.22x"
+   },
+   "浇水": {
+    "shorten": 0.0849,
+    "ui": 0.093,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.563,
+    "ui": 1.288,
+    "mult": "2.29x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1145,
+    "mult": null
+   }
+  },
+  {
+   "score": 56,
+   "加工": {
+    "shorten": 0.56,
+    "ui": 1.273,
+    "mult": "2.27x"
+   },
+   "锻造": {
+    "shorten": 0.58,
+    "ui": 1.381,
+    "mult": "2.38x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1805,
+    "ui": 0.22,
+    "mult": "1.22x"
+   },
+   "浇水": {
+    "shorten": 0.0862,
+    "ui": 0.094,
+    "mult": "1.09x"
+   },
+   "孵化": {
+    "shorten": 0.5672,
+    "ui": 1.311,
+    "mult": "2.31x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1164,
+    "mult": null
+   }
+  },
+  {
+   "score": 57,
+   "加工": {
+    "shorten": 0.57,
+    "ui": 1.326,
+    "mult": "2.33x"
+   },
+   "锻造": {
+    "shorten": 0.585,
+    "ui": 1.41,
+    "mult": "2.41x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1836,
+    "ui": 0.225,
+    "mult": "1.22x"
+   },
+   "浇水": {
+    "shorten": 0.0875,
+    "ui": 0.096,
+    "mult": "1.10x"
+   },
+   "孵化": {
+    "shorten": 0.5714,
+    "ui": 1.333,
+    "mult": "2.33x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1183,
+    "mult": null
+   }
+  },
+  {
+   "score": 58,
+   "加工": {
+    "shorten": 0.58,
+    "ui": 1.381,
+    "mult": "2.38x"
+   },
+   "锻造": {
+    "shorten": 0.59,
+    "ui": 1.439,
+    "mult": "2.44x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1867,
+    "ui": 0.23,
+    "mult": "1.23x"
+   },
+   "浇水": {
+    "shorten": 0.0888,
+    "ui": 0.097,
+    "mult": "1.10x"
+   },
+   "孵化": {
+    "shorten": 0.5756,
+    "ui": 1.356,
+    "mult": "2.36x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1202,
+    "mult": null
+   }
+  },
+  {
+   "score": 59,
+   "加工": {
+    "shorten": 0.59,
+    "ui": 1.439,
+    "mult": "2.44x"
+   },
+   "锻造": {
+    "shorten": 0.595,
+    "ui": 1.469,
+    "mult": "2.47x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1898,
+    "ui": 0.234,
+    "mult": "1.23x"
+   },
+   "浇水": {
+    "shorten": 0.0901,
+    "ui": 0.099,
+    "mult": "1.10x"
+   },
+   "孵化": {
+    "shorten": 0.5798,
+    "ui": 1.38,
+    "mult": "2.38x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1221,
+    "mult": null
+   }
+  },
+  {
+   "score": 60,
+   "加工": {
+    "shorten": 0.6,
+    "ui": 1.5,
+    "mult": "2.50x"
+   },
+   "锻造": {
+    "shorten": 0.6,
+    "ui": 1.5,
+    "mult": "2.50x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1929,
+    "ui": 0.239,
+    "mult": "1.24x"
+   },
+   "浇水": {
+    "shorten": 0.0909,
+    "ui": 0.1,
+    "mult": "1.10x"
+   },
+   "孵化": {
+    "shorten": 0.5833,
+    "ui": 1.4,
+    "mult": "2.40x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.124,
+    "mult": null
+   }
+  },
+  {
+   "score": 61,
+   "加工": {
+    "shorten": 0.61,
+    "ui": 1.564,
+    "mult": "2.56x"
+   },
+   "锻造": {
+    "shorten": 0.6067,
+    "ui": 1.543,
+    "mult": "2.54x"
+   },
+   "采集与牧场": {
+    "shorten": 0.196,
+    "ui": 0.244,
+    "mult": "1.24x"
+   },
+   "浇水": {
+    "shorten": 0.0933,
+    "ui": 0.103,
+    "mult": "1.10x"
+   },
+   "孵化": {
+    "shorten": 0.5879,
+    "ui": 1.427,
+    "mult": "2.43x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1259,
+    "mult": null
+   }
+  },
+  {
+   "score": 62,
+   "加工": {
+    "shorten": 0.62,
+    "ui": 1.632,
+    "mult": "2.63x"
+   },
+   "锻造": {
+    "shorten": 0.6134,
+    "ui": 1.587,
+    "mult": "2.59x"
+   },
+   "采集与牧场": {
+    "shorten": 0.1991,
+    "ui": 0.249,
+    "mult": "1.25x"
+   },
+   "浇水": {
+    "shorten": 0.0957,
+    "ui": 0.106,
+    "mult": "1.11x"
+   },
+   "孵化": {
+    "shorten": 0.5925,
+    "ui": 1.454,
+    "mult": "2.45x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1278,
+    "mult": null
+   }
+  },
+  {
+   "score": 63,
+   "加工": {
+    "shorten": 0.63,
+    "ui": 1.703,
+    "mult": "2.70x"
+   },
+   "锻造": {
+    "shorten": 0.6201,
+    "ui": 1.632,
+    "mult": "2.63x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2022,
+    "ui": 0.253,
+    "mult": "1.25x"
+   },
+   "浇水": {
+    "shorten": 0.0981,
+    "ui": 0.109,
+    "mult": "1.11x"
+   },
+   "孵化": {
+    "shorten": 0.5971,
+    "ui": 1.482,
+    "mult": "2.48x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1297,
+    "mult": null
+   }
+  },
+  {
+   "score": 64,
+   "加工": {
+    "shorten": 0.64,
+    "ui": 1.778,
+    "mult": "2.78x"
+   },
+   "锻造": {
+    "shorten": 0.6268,
+    "ui": 1.68,
+    "mult": "2.68x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2053,
+    "ui": 0.258,
+    "mult": "1.26x"
+   },
+   "浇水": {
+    "shorten": 0.1005,
+    "ui": 0.112,
+    "mult": "1.11x"
+   },
+   "孵化": {
+    "shorten": 0.6017,
+    "ui": 1.511,
+    "mult": "2.51x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1316,
+    "mult": null
+   }
+  },
+  {
+   "score": 65,
+   "加工": {
+    "shorten": 0.65,
+    "ui": 1.857,
+    "mult": "2.86x"
+   },
+   "锻造": {
+    "shorten": 0.6335,
+    "ui": 1.729,
+    "mult": "2.73x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2084,
+    "ui": 0.263,
+    "mult": "1.26x"
+   },
+   "浇水": {
+    "shorten": 0.1029,
+    "ui": 0.115,
+    "mult": "1.11x"
+   },
+   "孵化": {
+    "shorten": 0.6063,
+    "ui": 1.54,
+    "mult": "2.54x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1335,
+    "mult": null
+   }
+  },
+  {
+   "score": 66,
+   "加工": {
+    "shorten": 0.66,
+    "ui": 1.941,
+    "mult": "2.94x"
+   },
+   "锻造": {
+    "shorten": 0.6402,
+    "ui": 1.779,
+    "mult": "2.78x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2115,
+    "ui": 0.268,
+    "mult": "1.27x"
+   },
+   "浇水": {
+    "shorten": 0.1053,
+    "ui": 0.118,
+    "mult": "1.12x"
+   },
+   "孵化": {
+    "shorten": 0.6109,
+    "ui": 1.57,
+    "mult": "2.57x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1354,
+    "mult": null
+   }
+  },
+  {
+   "score": 67,
+   "加工": {
+    "shorten": 0.67,
+    "ui": 2.03,
+    "mult": "3.03x"
+   },
+   "锻造": {
+    "shorten": 0.6469,
+    "ui": 1.832,
+    "mult": "2.83x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2146,
+    "ui": 0.273,
+    "mult": "1.27x"
+   },
+   "浇水": {
+    "shorten": 0.1077,
+    "ui": 0.121,
+    "mult": "1.12x"
+   },
+   "孵化": {
+    "shorten": 0.6155,
+    "ui": 1.601,
+    "mult": "2.60x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1373,
+    "mult": null
+   }
+  },
+  {
+   "score": 68,
+   "加工": {
+    "shorten": 0.68,
+    "ui": 2.125,
+    "mult": "3.13x"
+   },
+   "锻造": {
+    "shorten": 0.6536,
+    "ui": 1.887,
+    "mult": "2.89x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2177,
+    "ui": 0.278,
+    "mult": "1.28x"
+   },
+   "浇水": {
+    "shorten": 0.1101,
+    "ui": 0.124,
+    "mult": "1.12x"
+   },
+   "孵化": {
+    "shorten": 0.6201,
+    "ui": 1.632,
+    "mult": "2.63x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1392,
+    "mult": null
+   }
+  },
+  {
+   "score": 69,
+   "加工": {
+    "shorten": 0.69,
+    "ui": 2.226,
+    "mult": "3.23x"
+   },
+   "锻造": {
+    "shorten": 0.6603,
+    "ui": 1.944,
+    "mult": "2.94x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2208,
+    "ui": 0.283,
+    "mult": "1.28x"
+   },
+   "浇水": {
+    "shorten": 0.1125,
+    "ui": 0.127,
+    "mult": "1.13x"
+   },
+   "孵化": {
+    "shorten": 0.6247,
+    "ui": 1.665,
+    "mult": "2.66x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1411,
+    "mult": null
+   }
+  },
+  {
+   "score": 70,
+   "加工": {
+    "shorten": 0.7,
+    "ui": 2.333,
+    "mult": "3.33x"
+   },
+   "锻造": {
+    "shorten": 0.6667,
+    "ui": 2,
+    "mult": "3.00x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2239,
+    "ui": 0.288,
+    "mult": "1.29x"
+   },
+   "浇水": {
+    "shorten": 0.115,
+    "ui": 0.13,
+    "mult": "1.13x"
+   },
+   "孵化": {
+    "shorten": 0.6296,
+    "ui": 1.7,
+    "mult": "2.70x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.143,
+    "mult": null
+   }
+  },
+  {
+   "score": 71,
+   "加工": {
+    "shorten": 0.71,
+    "ui": 2.448,
+    "mult": "3.45x"
+   },
+   "锻造": {
+    "shorten": 0.6715,
+    "ui": 2.044,
+    "mult": "3.04x"
+   },
+   "采集与牧场": {
+    "shorten": 0.227,
+    "ui": 0.294,
+    "mult": "1.29x"
+   },
+   "浇水": {
+    "shorten": 0.118,
+    "ui": 0.134,
+    "mult": "1.13x"
+   },
+   "孵化": {
+    "shorten": 0.6333,
+    "ui": 1.727,
+    "mult": "2.73x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1449,
+    "mult": null
+   }
+  },
+  {
+   "score": 72,
+   "加工": {
+    "shorten": 0.72,
+    "ui": 2.571,
+    "mult": "3.57x"
+   },
+   "锻造": {
+    "shorten": 0.6763,
+    "ui": 2.089,
+    "mult": "3.09x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2301,
+    "ui": 0.299,
+    "mult": "1.30x"
+   },
+   "浇水": {
+    "shorten": 0.121,
+    "ui": 0.138,
+    "mult": "1.14x"
+   },
+   "孵化": {
+    "shorten": 0.637,
+    "ui": 1.755,
+    "mult": "2.75x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1468,
+    "mult": null
+   }
+  },
+  {
+   "score": 73,
+   "加工": {
+    "shorten": 0.73,
+    "ui": 2.704,
+    "mult": "3.70x"
+   },
+   "锻造": {
+    "shorten": 0.6811,
+    "ui": 2.136,
+    "mult": "3.14x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2332,
+    "ui": 0.304,
+    "mult": "1.30x"
+   },
+   "浇水": {
+    "shorten": 0.124,
+    "ui": 0.142,
+    "mult": "1.14x"
+   },
+   "孵化": {
+    "shorten": 0.6407,
+    "ui": 1.783,
+    "mult": "2.78x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1487,
+    "mult": null
+   }
+  },
+  {
+   "score": 74,
+   "加工": {
+    "shorten": 0.74,
+    "ui": 2.846,
+    "mult": "3.85x"
+   },
+   "锻造": {
+    "shorten": 0.6859,
+    "ui": 2.184,
+    "mult": "3.18x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2363,
+    "ui": 0.309,
+    "mult": "1.31x"
+   },
+   "浇水": {
+    "shorten": 0.127,
+    "ui": 0.145,
+    "mult": "1.15x"
+   },
+   "孵化": {
+    "shorten": 0.6444,
+    "ui": 1.812,
+    "mult": "2.81x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1506,
+    "mult": null
+   }
+  },
+  {
+   "score": 75,
+   "加工": {
+    "shorten": 0.75,
+    "ui": 3,
+    "mult": "4.00x"
+   },
+   "锻造": {
+    "shorten": 0.6907,
+    "ui": 2.233,
+    "mult": "3.23x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2394,
+    "ui": 0.315,
+    "mult": "1.31x"
+   },
+   "浇水": {
+    "shorten": 0.13,
+    "ui": 0.149,
+    "mult": "1.15x"
+   },
+   "孵化": {
+    "shorten": 0.6481,
+    "ui": 1.842,
+    "mult": "2.84x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1525,
+    "mult": null
+   }
+  },
+  {
+   "score": 76,
+   "加工": {
+    "shorten": 0.76,
+    "ui": 3.167,
+    "mult": "4.17x"
+   },
+   "锻造": {
+    "shorten": 0.6955,
+    "ui": 2.284,
+    "mult": "3.28x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2425,
+    "ui": 0.32,
+    "mult": "1.32x"
+   },
+   "浇水": {
+    "shorten": 0.133,
+    "ui": 0.153,
+    "mult": "1.15x"
+   },
+   "孵化": {
+    "shorten": 0.6518,
+    "ui": 1.872,
+    "mult": "2.87x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1544,
+    "mult": null
+   }
+  },
+  {
+   "score": 77,
+   "加工": {
+    "shorten": 0.77,
+    "ui": 3.348,
+    "mult": "4.35x"
+   },
+   "锻造": {
+    "shorten": 0.7003,
+    "ui": 2.337,
+    "mult": "3.34x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2456,
+    "ui": 0.326,
+    "mult": "1.33x"
+   },
+   "浇水": {
+    "shorten": 0.136,
+    "ui": 0.157,
+    "mult": "1.16x"
+   },
+   "孵化": {
+    "shorten": 0.6555,
+    "ui": 1.903,
+    "mult": "2.90x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1563,
+    "mult": null
+   }
+  },
+  {
+   "score": 78,
+   "加工": {
+    "shorten": 0.78,
+    "ui": 3.545,
+    "mult": "4.55x"
+   },
+   "锻造": {
+    "shorten": 0.7051,
+    "ui": 2.391,
+    "mult": "3.39x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2487,
+    "ui": 0.331,
+    "mult": "1.33x"
+   },
+   "浇水": {
+    "shorten": 0.139,
+    "ui": 0.161,
+    "mult": "1.16x"
+   },
+   "孵化": {
+    "shorten": 0.6592,
+    "ui": 1.934,
+    "mult": "2.93x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1582,
+    "mult": null
+   }
+  },
+  {
+   "score": 79,
+   "加工": {
+    "shorten": 0.79,
+    "ui": 3.762,
+    "mult": "4.76x"
+   },
+   "锻造": {
+    "shorten": 0.7099,
+    "ui": 2.447,
+    "mult": "3.45x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2518,
+    "ui": 0.337,
+    "mult": "1.34x"
+   },
+   "浇水": {
+    "shorten": 0.142,
+    "ui": 0.166,
+    "mult": "1.17x"
+   },
+   "孵化": {
+    "shorten": 0.6629,
+    "ui": 1.966,
+    "mult": "2.97x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1601,
+    "mult": null
+   }
+  },
+  {
+   "score": 80,
+   "加工": {
+    "shorten": 0.8,
+    "ui": 4,
+    "mult": "5.00x"
+   },
+   "锻造": {
+    "shorten": 0.7143,
+    "ui": 2.5,
+    "mult": "3.50x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2549,
+    "ui": 0.342,
+    "mult": "1.34x"
+   },
+   "浇水": {
+    "shorten": 0.1453,
+    "ui": 0.17,
+    "mult": "1.17x"
+   },
+   "孵化": {
+    "shorten": 0.6667,
+    "ui": 2,
+    "mult": "3.00x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.162,
+    "mult": null
+   }
+  },
+  {
+   "score": 81,
+   "加工": {
+    "shorten": 0.805,
+    "ui": 4.128,
+    "mult": "5.13x"
+   },
+   "锻造": {
+    "shorten": 0.7179,
+    "ui": 2.545,
+    "mult": "3.54x"
+   },
+   "采集与牧场": {
+    "shorten": 0.258,
+    "ui": 0.348,
+    "mult": "1.35x"
+   },
+   "浇水": {
+    "shorten": 0.1481,
+    "ui": 0.174,
+    "mult": "1.17x"
+   },
+   "孵化": {
+    "shorten": 0.6697,
+    "ui": 2.028,
+    "mult": "3.03x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1639,
+    "mult": null
+   }
+  },
+  {
+   "score": 82,
+   "加工": {
+    "shorten": 0.81,
+    "ui": 4.263,
+    "mult": "5.26x"
+   },
+   "锻造": {
+    "shorten": 0.7215,
+    "ui": 2.591,
+    "mult": "3.59x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2611,
+    "ui": 0.353,
+    "mult": "1.35x"
+   },
+   "浇水": {
+    "shorten": 0.1509,
+    "ui": 0.178,
+    "mult": "1.18x"
+   },
+   "孵化": {
+    "shorten": 0.6727,
+    "ui": 2.055,
+    "mult": "3.06x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1658,
+    "mult": null
+   }
+  },
+  {
+   "score": 83,
+   "加工": {
+    "shorten": 0.815,
+    "ui": 4.405,
+    "mult": "5.41x"
+   },
+   "锻造": {
+    "shorten": 0.7251,
+    "ui": 2.638,
+    "mult": "3.64x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2642,
+    "ui": 0.359,
+    "mult": "1.36x"
+   },
+   "浇水": {
+    "shorten": 0.1537,
+    "ui": 0.182,
+    "mult": "1.18x"
+   },
+   "孵化": {
+    "shorten": 0.6757,
+    "ui": 2.084,
+    "mult": "3.08x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1677,
+    "mult": null
+   }
+  },
+  {
+   "score": 84,
+   "加工": {
+    "shorten": 0.82,
+    "ui": 4.556,
+    "mult": "5.56x"
+   },
+   "锻造": {
+    "shorten": 0.7287,
+    "ui": 2.686,
+    "mult": "3.69x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2673,
+    "ui": 0.365,
+    "mult": "1.36x"
+   },
+   "浇水": {
+    "shorten": 0.1565,
+    "ui": 0.186,
+    "mult": "1.19x"
+   },
+   "孵化": {
+    "shorten": 0.6787,
+    "ui": 2.112,
+    "mult": "3.11x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1696,
+    "mult": null
+   }
+  },
+  {
+   "score": 85,
+   "加工": {
+    "shorten": 0.825,
+    "ui": 4.714,
+    "mult": "5.71x"
+   },
+   "锻造": {
+    "shorten": 0.7323,
+    "ui": 2.736,
+    "mult": "3.74x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2704,
+    "ui": 0.371,
+    "mult": "1.37x"
+   },
+   "浇水": {
+    "shorten": 0.1593,
+    "ui": 0.189,
+    "mult": "1.19x"
+   },
+   "孵化": {
+    "shorten": 0.6817,
+    "ui": 2.142,
+    "mult": "3.14x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1715,
+    "mult": null
+   }
+  },
+  {
+   "score": 86,
+   "加工": {
+    "shorten": 0.83,
+    "ui": 4.882,
+    "mult": "5.88x"
+   },
+   "锻造": {
+    "shorten": 0.7359,
+    "ui": 2.786,
+    "mult": "3.79x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2735,
+    "ui": 0.376,
+    "mult": "1.38x"
+   },
+   "浇水": {
+    "shorten": 0.1621,
+    "ui": 0.193,
+    "mult": "1.19x"
+   },
+   "孵化": {
+    "shorten": 0.6847,
+    "ui": 2.172,
+    "mult": "3.17x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1734,
+    "mult": null
+   }
+  },
+  {
+   "score": 87,
+   "加工": {
+    "shorten": 0.835,
+    "ui": 5.061,
+    "mult": "6.06x"
+   },
+   "锻造": {
+    "shorten": 0.7395,
+    "ui": 2.839,
+    "mult": "3.84x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2766,
+    "ui": 0.382,
+    "mult": "1.38x"
+   },
+   "浇水": {
+    "shorten": 0.1649,
+    "ui": 0.197,
+    "mult": "1.20x"
+   },
+   "孵化": {
+    "shorten": 0.6877,
+    "ui": 2.202,
+    "mult": "3.20x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1753,
+    "mult": null
+   }
+  },
+  {
+   "score": 88,
+   "加工": {
+    "shorten": 0.84,
+    "ui": 5.25,
+    "mult": "6.25x"
+   },
+   "锻造": {
+    "shorten": 0.7431,
+    "ui": 2.893,
+    "mult": "3.89x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2798,
+    "ui": 0.389,
+    "mult": "1.39x"
+   },
+   "浇水": {
+    "shorten": 0.1677,
+    "ui": 0.201,
+    "mult": "1.20x"
+   },
+   "孵化": {
+    "shorten": 0.6907,
+    "ui": 2.233,
+    "mult": "3.23x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1772,
+    "mult": null
+   }
+  },
+  {
+   "score": 89,
+   "加工": {
+    "shorten": 0.845,
+    "ui": 5.452,
+    "mult": "6.45x"
+   },
+   "锻造": {
+    "shorten": 0.7467,
+    "ui": 2.948,
+    "mult": "3.95x"
+   },
+   "采集与牧场": {
+    "shorten": 0.283,
+    "ui": 0.395,
+    "mult": "1.39x"
+   },
+   "浇水": {
+    "shorten": 0.1705,
+    "ui": 0.206,
+    "mult": "1.21x"
+   },
+   "孵化": {
+    "shorten": 0.6937,
+    "ui": 2.265,
+    "mult": "3.26x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1791,
+    "mult": null
+   }
+  },
+  {
+   "score": 90,
+   "加工": {
+    "shorten": 0.85,
+    "ui": 5.667,
+    "mult": "6.67x"
+   },
+   "锻造": {
+    "shorten": 0.75,
+    "ui": 3,
+    "mult": "4.00x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2862,
+    "ui": 0.401,
+    "mult": "1.40x"
+   },
+   "浇水": {
+    "shorten": 0.1736,
+    "ui": 0.21,
+    "mult": "1.21x"
+   },
+   "孵化": {
+    "shorten": 0.697,
+    "ui": 2.3,
+    "mult": "3.30x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.181,
+    "mult": null
+   }
+  },
+  {
+   "score": 91,
+   "加工": {
+    "shorten": 0.855,
+    "ui": 5.897,
+    "mult": "6.90x"
+   },
+   "锻造": {
+    "shorten": 0.755,
+    "ui": 3.082,
+    "mult": "4.08x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2894,
+    "ui": 0.407,
+    "mult": "1.41x"
+   },
+   "浇水": {
+    "shorten": 0.1762,
+    "ui": 0.214,
+    "mult": "1.21x"
+   },
+   "孵化": {
+    "shorten": 0.6995,
+    "ui": 2.328,
+    "mult": "3.33x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1829,
+    "mult": null
+   }
+  },
+  {
+   "score": 92,
+   "加工": {
+    "shorten": 0.86,
+    "ui": 6.143,
+    "mult": "7.14x"
+   },
+   "锻造": {
+    "shorten": 0.76,
+    "ui": 3.167,
+    "mult": "4.17x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2926,
+    "ui": 0.414,
+    "mult": "1.41x"
+   },
+   "浇水": {
+    "shorten": 0.1788,
+    "ui": 0.218,
+    "mult": "1.22x"
+   },
+   "孵化": {
+    "shorten": 0.702,
+    "ui": 2.356,
+    "mult": "3.36x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1848,
+    "mult": null
+   }
+  },
+  {
+   "score": 93,
+   "加工": {
+    "shorten": 0.865,
+    "ui": 6.407,
+    "mult": "7.41x"
+   },
+   "锻造": {
+    "shorten": 0.765,
+    "ui": 3.255,
+    "mult": "4.26x"
+   },
+   "采集与牧场": {
+    "shorten": 0.2958,
+    "ui": 0.42,
+    "mult": "1.42x"
+   },
+   "浇水": {
+    "shorten": 0.1814,
+    "ui": 0.222,
+    "mult": "1.22x"
+   },
+   "孵化": {
+    "shorten": 0.7045,
+    "ui": 2.384,
+    "mult": "3.38x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1867,
+    "mult": null
+   }
+  },
+  {
+   "score": 94,
+   "加工": {
+    "shorten": 0.87,
+    "ui": 6.692,
+    "mult": "7.69x"
+   },
+   "锻造": {
+    "shorten": 0.77,
+    "ui": 3.348,
+    "mult": "4.35x"
+   },
+   "采集与牧场": {
+    "shorten": 0.299,
+    "ui": 0.427,
+    "mult": "1.43x"
+   },
+   "浇水": {
+    "shorten": 0.184,
+    "ui": 0.225,
+    "mult": "1.23x"
+   },
+   "孵化": {
+    "shorten": 0.707,
+    "ui": 2.413,
+    "mult": "3.41x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1886,
+    "mult": null
+   }
+  },
+  {
+   "score": 95,
+   "加工": {
+    "shorten": 0.875,
+    "ui": 7,
+    "mult": "8.00x"
+   },
+   "锻造": {
+    "shorten": 0.775,
+    "ui": 3.444,
+    "mult": "4.44x"
+   },
+   "采集与牧场": {
+    "shorten": 0.3022,
+    "ui": 0.433,
+    "mult": "1.43x"
+   },
+   "浇水": {
+    "shorten": 0.1866,
+    "ui": 0.229,
+    "mult": "1.23x"
+   },
+   "孵化": {
+    "shorten": 0.7095,
+    "ui": 2.442,
+    "mult": "3.44x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1905,
+    "mult": null
+   }
+  },
+  {
+   "score": 96,
+   "加工": {
+    "shorten": 0.88,
+    "ui": 7.333,
+    "mult": "8.33x"
+   },
+   "锻造": {
+    "shorten": 0.78,
+    "ui": 3.545,
+    "mult": "4.55x"
+   },
+   "采集与牧场": {
+    "shorten": 0.3054,
+    "ui": 0.44,
+    "mult": "1.44x"
+   },
+   "浇水": {
+    "shorten": 0.1892,
+    "ui": 0.233,
+    "mult": "1.23x"
+   },
+   "孵化": {
+    "shorten": 0.712,
+    "ui": 2.472,
+    "mult": "3.47x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1924,
+    "mult": null
+   }
+  },
+  {
+   "score": 97,
+   "加工": {
+    "shorten": 0.885,
+    "ui": 7.696,
+    "mult": "8.70x"
+   },
+   "锻造": {
+    "shorten": 0.785,
+    "ui": 3.651,
+    "mult": "4.65x"
+   },
+   "采集与牧场": {
+    "shorten": 0.3086,
+    "ui": 0.446,
+    "mult": "1.45x"
+   },
+   "浇水": {
+    "shorten": 0.1918,
+    "ui": 0.237,
+    "mult": "1.24x"
+   },
+   "孵化": {
+    "shorten": 0.7145,
+    "ui": 2.503,
+    "mult": "3.50x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1943,
+    "mult": null
+   }
+  },
+  {
+   "score": 98,
+   "加工": {
+    "shorten": 0.89,
+    "ui": 8.091,
+    "mult": "9.09x"
+   },
+   "锻造": {
+    "shorten": 0.79,
+    "ui": 3.762,
+    "mult": "4.76x"
+   },
+   "采集与牧场": {
+    "shorten": 0.3118,
+    "ui": 0.453,
+    "mult": "1.45x"
+   },
+   "浇水": {
+    "shorten": 0.1944,
+    "ui": 0.241,
+    "mult": "1.24x"
+   },
+   "孵化": {
+    "shorten": 0.717,
+    "ui": 2.534,
+    "mult": "3.53x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1962,
+    "mult": null
+   }
+  },
+  {
+   "score": 99,
+   "加工": {
+    "shorten": 0.895,
+    "ui": 8.524,
+    "mult": "9.52x"
+   },
+   "锻造": {
+    "shorten": 0.795,
+    "ui": 3.878,
+    "mult": "4.88x"
+   },
+   "采集与牧场": {
+    "shorten": 0.315,
+    "ui": 0.46,
+    "mult": "1.46x"
+   },
+   "浇水": {
+    "shorten": 0.197,
+    "ui": 0.245,
+    "mult": "1.25x"
+   },
+   "孵化": {
+    "shorten": 0.7195,
+    "ui": 2.565,
+    "mult": "3.57x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.1981,
+    "mult": null
+   }
+  },
+  {
+   "score": 100,
+   "加工": {
+    "shorten": 0.9,
+    "ui": 9,
+    "mult": "10.00x"
+   },
+   "锻造": {
+    "shorten": 0.8,
+    "ui": 4,
+    "mult": "5.00x"
+   },
+   "采集与牧场": {
+    "shorten": 0.3182,
+    "ui": 0.467,
+    "mult": "1.47x"
+   },
+   "浇水": {
+    "shorten": 0.2,
+    "ui": 0.25,
+    "mult": "1.25x"
+   },
+   "孵化": {
+    "shorten": 0.7222,
+    "ui": 2.6,
+    "mult": "3.60x"
+   },
+   "耕作": {
+    "shorten": null,
+    "ui": 0.2,
+    "mult": null
+   }
+  }
+ ]
+}
