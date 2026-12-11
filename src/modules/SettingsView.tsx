@@ -183,7 +183,7 @@ export function SettingsView() {
             { id: "general", label: "常规与外观", icon: Sliders },
             { id: "alarms", label: "闹钟与提醒", icon: Bell },
             { id: "automation", label: "热键与后台捕获", icon: Keyboard },
-            { id: "updater", label: "内置更新器", icon: Download },
+            { id: "updater", label: "更新设置", icon: Download },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
