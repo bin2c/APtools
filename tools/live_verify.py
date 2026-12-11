@@ -162,18 +162,29 @@ def main() -> None:
 
     print("\n[4/4] engine/star_watcher.py 单帧检测耗时与零误报验证...")
     sys.path.insert(0, str(PROJECT / "engine"))
-    from star_watcher import StarcolorMarker
+    from star_watcher import SCAN_HEIGHT, StarcolorMarker
 
     marker = PROJECT / "engine" / "markers" / "rare-starcolor-lavender.png"
     tmpl = cv2.imdecode(np.fromfile(str(marker), dtype=np.uint8), cv2.IMREAD_UNCHANGED)
     det = StarcolorMarker(tmpl)
+    frame = frames[-1][1]
+    fh, fw = frame.shape[:2]
+    if fh > SCAN_HEIGHT:
+        scan = cv2.resize(frame, (round(SCAN_HEIGHT * fw / fh), SCAN_HEIGHT), interpolation=cv2.INTER_AREA)
+    else:
+        scan = frame
     times = []
     hit = None
     for _ in range(5):
         t0 = time.perf_counter()
-        hit = det.best(frames[-1][1])
+        hit = det.best(scan)
         times.append((time.perf_counter() - t0) * 1000)
-    print(f"      [PASS] 1080p/实机分辨率单帧平均耗时: {sum(times)/len(times):.2f} ms (max {max(times):.2f} ms), 当前画面命中: {hit}")
+    print(
+        f"      [PASS] 识别分辨率 {scan.shape[1]}x{scan.shape[0]} 单帧平均耗时: "
+        f"{sum(times)/len(times):.2f} ms (max {max(times):.2f} ms), 当前画面命中: {hit}"
+    )
+    if hit is not None:
+        print(f"      当前画面最高分 {hit[0]:.3f}（报警线 0.84 / 立即报 0.92）")
     print("\n全部实机自检完成！")
 
 

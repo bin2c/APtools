@@ -45,7 +45,13 @@ KERNEL32.CloseHandle.restype = wt.BOOL
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 GAME_EXES = ("azurpromilia.exe", "azurpromilia_win64.exe")
-ICON_HEIGHTS = (*range(10, 25), 27, 30, 33, 36, 40, 44, 49, 54, 60, 67, 75, 84, 94)
+ICON_HEIGHTS = (*range(10, 25), 27, 30, 33, 36, 40, 44, 49, 54, 60, 67, 75)
+# 与 ShinyHelper 的 watch.py / run.py 对齐：先把画面缩到 641 高再识别，
+# 阈值 0.79 起、0.92 立即报，其余要连续两帧同一位置才报。
+SCAN_HEIGHT = 641
+BASE_THRESHOLD = 0.84
+IMMEDIATE_SCORE = 0.92
+CONFIRM_DISTANCE = 48.0
 
 
 def _log(msg: str) -> None:
@@ -91,17 +97,11 @@ def find_game_window() -> int | None:
 
 
 class StarcolorMarker:
-    """多尺度紫金图标检测。
+    """紫金图标多尺度颜色检测（与 ShinyHelper 的 starcolor_marker.py 同算法）。
 
-    全分辨率逐候选评分在 2560×1440 上要 1.3~1.4 秒，监控告警因此会晚好几秒。
-    这里改成两段式：先用 12 个采样点给全部候选粗排，只对前 64 名做完整评分；
-    候选像素按 2 像素步长抽样；命中阈值后立即返回。实测约 0.15~0.25 秒，
-    合成样本的位置误差仍 ≤ 1.5 像素。
+    只做候选颜色掩膜筛选 + 96 点归一化颜色相关，不做灰度模板；
+    画面先由调用方缩到 641 高，单帧约 80~200ms。
     """
-
-    COARSE_POINTS = 12
-    TOP_K = 64
-    STRIDE = 2
 
     def __init__(self, source_bgra: np.ndarray):
         self.templates = []
@@ -121,12 +121,12 @@ class StarcolorMarker:
             if norm <= 1:
                 continue
             colors /= norm
+            # 这两个点分别落在紫色身体与金色边缘上
             lavender = round(scaled_width * 0.41), round(size * 0.51)
             gold = round(scaled_width * 0.57), round(size * 0.84)
-            coarse = np.linspace(0, len(ys) - 1, min(self.COARSE_POINTS, len(ys)), dtype=int)
-            self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors, coarse))
+            self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
 
-    def best(self, frame_bgr: np.ndarray, early_stop: float | None = None):
+    def best(self, frame_bgr: np.ndarray):
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
         lavender = cv2.inRange(hsv, (104, 36, 110), (155, 255, 255))
         gold = cv2.inRange(hsv, (11, 44, 128), (40, 255, 255))
@@ -135,7 +135,7 @@ class StarcolorMarker:
         gold = cv2.dilate(gold, None)
         height, width = frame_bgr.shape[:2]
         best = None
-        for h, w, (px, py), (gx, gy), ys, xs, colors, coarse in self.templates:
+        for h, w, (px, py), (gx, gy), ys, xs, colors in self.templates:
             rows, cols = height - h + 1, width - w + 1
             if rows <= 0 or cols <= 0:
                 continue
@@ -147,39 +147,16 @@ class StarcolorMarker:
             if coords is None:
                 continue
             coords = coords.reshape(-1, 2)
-            if self.STRIDE > 1:
-                coords = coords[:: self.STRIDE]
-            if len(coords) == 0:
-                continue
-
-            # 第一段：12 个采样点粗排全部候选（只做一次颜色相关性）
-            cys, cxs = ys[coarse], xs[coarse]
-            ccol = colors[coarse]
-            coarse_scores = np.empty(len(coords), dtype=np.float32)
             for start in range(0, len(coords), 4096):
                 x, y = coords[start : start + 4096].T
-                patches = frame_bgr[y[:, None] + cys, x[:, None] + cxs, :3].astype(np.float32)
+                patches = frame_bgr[y[:, None] + ys, x[:, None] + xs, :3].astype(np.float32)
                 patches -= patches.mean(axis=1, keepdims=True)
                 norms = np.sqrt(np.sum(patches * patches, axis=(1, 2)))
-                coarse_scores[start : start + 4096] = np.sum(
-                    patches * ccol, axis=(1, 2)
-                ) / np.maximum(norms, 1)
-
-            # 第二段：只对粗排前 K 名做完整 96 点评分
-            keep = min(self.TOP_K, len(coords))
-            top = np.argpartition(coarse_scores, -keep)[-keep:] if keep < len(coords) else np.arange(len(coords))
-            for idx in top:
-                x, y = coords[idx]
-                patch = frame_bgr[y + ys, x + xs, :3].astype(np.float32)
-                patch -= patch.mean(axis=0, keepdims=True)
-                norm = np.sqrt(np.sum(patch * patch))
-                if norm <= 1:
-                    continue
-                score = float(np.sum(patch * colors) / norm)
+                scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
+                idx = int(np.argmax(scores))
+                score = float(scores[idx])
                 if best is None or score > best[0]:
-                    best = (score, float(x) + w / 2, float(y) + h / 2)
-                    if early_stop is not None and score >= early_stop:
-                        return best
+                    best = (score, float(x[idx]) + w / 2, float(y[idx]) + h / 2)
         return best
 
 
@@ -252,7 +229,7 @@ def main() -> None:
             @cap.event
             def on_frame_arrived(frame, _ctrl):
                 now_mono = time.monotonic()
-                if now_mono - last_copy_mono[0] < 0.08:
+                if now_mono - last_copy_mono[0] < 0.05:
                     return
                 last_copy_mono[0] = now_mono
                 latest_frame[0] = (now_mono, frame.frame_buffer[:, :, :3].copy())
@@ -266,10 +243,12 @@ def main() -> None:
             control = None
 
     last_alert_mono = 0.0
-    weak_streak = 0
-    # Real in-game shiny markers at 15-25m typically score 0.84-0.91 against the reference PNG
-    immediate_threshold = min(args.threshold, 0.84)
-    weak_threshold = max(0.76, immediate_threshold - 0.06)
+    previous_hit: tuple[float, float, float] | None = None
+    # 与 ShinyHelper 对齐：识别阈值最高只到 0.84（设置里拉高也不会更宽松），
+    # 0.92 以上立即报，其余必须连续两帧落在同一位置 ±48px 才报。
+    threshold = min(max(args.threshold, 0.79), BASE_THRESHOLD)
+    immediate = max(threshold, IMMEDIATE_SCORE)
+    _log(f"detect threshold={threshold:.2f} immediate={immediate:.2f} scanHeight={SCAN_HEIGHT}")
 
     try:
         while not stop_flag.is_set():
@@ -287,37 +266,50 @@ def main() -> None:
                 continue
 
             frame = item[1]
-            hit = detector.best(frame, early_stop=immediate_threshold + 0.02)
+            fh, fw = frame.shape[:2]
+            if fh > SCAN_HEIGHT:
+                sw = max(1, round(SCAN_HEIGHT * fw / fh))
+                scan = cv2.resize(frame, (sw, SCAN_HEIGHT), interpolation=cv2.INTER_AREA)
+            else:
+                scan = frame
+            sh, sw = scan.shape[:2]
+
+            started = time.perf_counter()
+            hit = detector.best(scan)
+            detect_ms = (time.perf_counter() - started) * 1000.0
             now = time.monotonic()
 
-            if hit is not None:
+            triggered = False
+            if hit is not None and hit[0] >= threshold:
                 score, cx, cy = hit
-                triggered = False
-                if score >= immediate_threshold:
+                if score >= immediate:
                     triggered = True
-                    weak_streak = 0
-                elif score >= weak_threshold:
-                    weak_streak += 1
-                    if weak_streak >= 2:
+                elif previous_hit is not None:
+                    dx = cx - previous_hit[1]
+                    dy = cy - previous_hit[2]
+                    if (dx * dx + dy * dy) ** 0.5 < CONFIRM_DISTANCE:
                         triggered = True
-                        weak_streak = 0
-                else:
-                    weak_streak = 0
-
-                if triggered and (now - last_alert_mono >= args.cooldown):
-                    last_alert_mono = now
-                    _log(f"ALERT score={score:.3f} pos=({cx:.1f},{cy:.1f})")
-                    emit({
-                        "type": "alert",
-                        "confidence": round(score, 3),
-                        "screenX": round(cx, 1),
-                        "screenY": round(cy, 1),
-                    })
+                previous_hit = (score, cx, cy)
             else:
-                weak_streak = 0
+                previous_hit = None
 
-            # 检测一帧现在约 0.15~0.25 秒，睡眠压到 0.08 秒让有效帧率接近 3~5 FPS
-            time.sleep(0.08)
+            if triggered and (now - last_alert_mono >= args.cooldown):
+                last_alert_mono = now
+                # 缩略图坐标换回整帧坐标，横幅/截图定位仍按 2560×1440
+                fx = cx * fw / sw
+                fy = cy * fh / sh
+                _log(
+                    f"ALERT score={score:.3f} pos=({fx:.0f},{fy:.0f}) "
+                    f"scan={sw}x{sh} detect={detect_ms:.0f}ms"
+                )
+                emit({
+                    "type": "alert",
+                    "confidence": round(score, 3),
+                    "screenX": round(fx, 1),
+                    "screenY": round(fy, 1),
+                })
+
+            time.sleep(0.07)
     finally:
         if control is not None:
             try:
