@@ -91,6 +91,18 @@ def find_game_window() -> int | None:
 
 
 class StarcolorMarker:
+    """多尺度紫金图标检测。
+
+    全分辨率逐候选评分在 2560×1440 上要 1.3~1.4 秒，监控告警因此会晚好几秒。
+    这里改成两段式：先用 12 个采样点给全部候选粗排，只对前 64 名做完整评分；
+    候选像素按 2 像素步长抽样；命中阈值后立即返回。实测约 0.15~0.25 秒，
+    合成样本的位置误差仍 ≤ 1.5 像素。
+    """
+
+    COARSE_POINTS = 12
+    TOP_K = 64
+    STRIDE = 2
+
     def __init__(self, source_bgra: np.ndarray):
         self.templates = []
         height, width = source_bgra.shape[:2]
@@ -111,9 +123,10 @@ class StarcolorMarker:
             colors /= norm
             lavender = round(scaled_width * 0.41), round(size * 0.51)
             gold = round(scaled_width * 0.57), round(size * 0.84)
-            self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
+            coarse = np.linspace(0, len(ys) - 1, min(self.COARSE_POINTS, len(ys)), dtype=int)
+            self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors, coarse))
 
-    def best(self, frame_bgr: np.ndarray):
+    def best(self, frame_bgr: np.ndarray, early_stop: float | None = None):
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
         lavender = cv2.inRange(hsv, (104, 36, 110), (155, 255, 255))
         gold = cv2.inRange(hsv, (11, 44, 128), (40, 255, 255))
@@ -122,7 +135,7 @@ class StarcolorMarker:
         gold = cv2.dilate(gold, None)
         height, width = frame_bgr.shape[:2]
         best = None
-        for h, w, (px, py), (gx, gy), ys, xs, colors in self.templates:
+        for h, w, (px, py), (gx, gy), ys, xs, colors, coarse in self.templates:
             rows, cols = height - h + 1, width - w + 1
             if rows <= 0 or cols <= 0:
                 continue
@@ -134,16 +147,39 @@ class StarcolorMarker:
             if coords is None:
                 continue
             coords = coords.reshape(-1, 2)
+            if self.STRIDE > 1:
+                coords = coords[:: self.STRIDE]
+            if len(coords) == 0:
+                continue
+
+            # 第一段：12 个采样点粗排全部候选（只做一次颜色相关性）
+            cys, cxs = ys[coarse], xs[coarse]
+            ccol = colors[coarse]
+            coarse_scores = np.empty(len(coords), dtype=np.float32)
             for start in range(0, len(coords), 4096):
                 x, y = coords[start : start + 4096].T
-                patches = frame_bgr[y[:, None] + ys, x[:, None] + xs, :3].astype(np.float32)
+                patches = frame_bgr[y[:, None] + cys, x[:, None] + cxs, :3].astype(np.float32)
                 patches -= patches.mean(axis=1, keepdims=True)
                 norms = np.sqrt(np.sum(patches * patches, axis=(1, 2)))
-                scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
-                idx = int(np.argmax(scores))
-                score = float(scores[idx])
+                coarse_scores[start : start + 4096] = np.sum(
+                    patches * ccol, axis=(1, 2)
+                ) / np.maximum(norms, 1)
+
+            # 第二段：只对粗排前 K 名做完整 96 点评分
+            keep = min(self.TOP_K, len(coords))
+            top = np.argpartition(coarse_scores, -keep)[-keep:] if keep < len(coords) else np.arange(len(coords))
+            for idx in top:
+                x, y = coords[idx]
+                patch = frame_bgr[y + ys, x + xs, :3].astype(np.float32)
+                patch -= patch.mean(axis=0, keepdims=True)
+                norm = np.sqrt(np.sum(patch * patch))
+                if norm <= 1:
+                    continue
+                score = float(np.sum(patch * colors) / norm)
                 if best is None or score > best[0]:
-                    best = (score, float(x[idx]) + w / 2, float(y[idx]) + h / 2)
+                    best = (score, float(x) + w / 2, float(y) + h / 2)
+                    if early_stop is not None and score >= early_stop:
+                        return best
         return best
 
 
@@ -216,7 +252,7 @@ def main() -> None:
             @cap.event
             def on_frame_arrived(frame, _ctrl):
                 now_mono = time.monotonic()
-                if now_mono - last_copy_mono[0] < 0.12:
+                if now_mono - last_copy_mono[0] < 0.08:
                     return
                 last_copy_mono[0] = now_mono
                 latest_frame[0] = (now_mono, frame.frame_buffer[:, :, :3].copy())
@@ -251,7 +287,7 @@ def main() -> None:
                 continue
 
             frame = item[1]
-            hit = detector.best(frame)
+            hit = detector.best(frame, early_stop=immediate_threshold + 0.02)
             now = time.monotonic()
 
             if hit is not None:
@@ -280,8 +316,8 @@ def main() -> None:
             else:
                 weak_streak = 0
 
-            # ~4 FPS low-CPU polling
-            time.sleep(0.25)
+            # 检测一帧现在约 0.15~0.25 秒，睡眠压到 0.08 秒让有效帧率接近 3~5 FPS
+            time.sleep(0.08)
     finally:
         if control is not None:
             try:

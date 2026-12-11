@@ -162,6 +162,7 @@ export function MapAssistantView({
     const list: MapSourceDescriptor[] = [
       { id: "base:xysg", label: "新芽山谷", region: "xysg", kind: "base" },
       { id: "base:fls", label: "弗利斯城邦", region: "fls", kind: "base" },
+      { id: "base:xll", label: "夏露露村", region: "xll", kind: "base" },
       { id: "scan:xysg", label: "新芽山谷扫图路线", region: "xysg", kind: "builtin_scan" },
       { id: "scan:fls", label: "弗利斯扫图路线", region: "fls", kind: "builtin_scan" },
     ];
@@ -375,14 +376,15 @@ export function MapAssistantView({
     }
 
     if (followPlayer) {
-      const liveRegion: RegionId = livePos.region === "xll" ? "xysg" : livePos.region;
+      const liveRegion: RegionId = livePos.region;
       if (liveRegion !== region) {
         setRegion(liveRegion);
         setActiveSourceId((prevId) => {
           const prevSrc = sourceOptions.find((s) => s.id === prevId);
           if (prevSrc?.region === liveRegion) return prevId;
           if (prevSrc?.kind === "builtin_scan") {
-            return `scan:${liveRegion}`;
+            const scanId = `scan:${liveRegion}`;
+            if (sourceOptions.some((s) => s.id === scanId)) return scanId;
           }
           return `base:${liveRegion}`;
         });
@@ -394,10 +396,23 @@ export function MapAssistantView({
         if (Math.abs(nextCx - prev.cx) < 0.2 && Math.abs(nextCy - prev.cy) < 0.2) {
           return prev;
         }
+        const wrap = canvasWrapRef.current;
+        const viewW = wrap?.clientWidth ?? 800;
+        const viewH = wrap?.clientHeight ?? 600;
+        const halfW = viewW / (2 * prev.scale);
+        const halfH = viewH / (2 * prev.scale);
+        const clampX =
+          halfW * 2 >= MAP_SIZE
+            ? MAP_SIZE / 2
+            : Math.min(MAP_SIZE - halfW, Math.max(halfW, nextCx));
+        const clampY =
+          halfH * 2 >= MAP_SIZE
+            ? MAP_SIZE / 2
+            : Math.min(MAP_SIZE - halfH, Math.max(halfH, nextCy));
         return {
           ...prev,
-          cx: nextCx,
-          cy: nextCy,
+          cx: clampX,
+          cy: clampY,
         };
       });
     }
@@ -1077,13 +1092,16 @@ export function MapAssistantView({
                     : "--"}
                 </span>
               </div>
-              {livePos.region && livePos.region !== "xll" && livePos.region !== region && livePos.x !== null && (
+              {livePos.region && livePos.region !== region && livePos.x !== null && (
                 <button
                   type="button"
                   onClick={() => {
                     const targetRegion = livePos.region!;
                     setRegion(targetRegion);
-                    setActiveSourceId(`scan:${targetRegion}`);
+                    const scanId = `scan:${targetRegion}`;
+                    setActiveSourceId(
+                      sourceOptions.some((s) => s.id === scanId) ? scanId : `base:${targetRegion}`,
+                    );
                     setFollowPlayer(true);
                   }}
                   className="w-full h-7 mt-1 rounded-md border border-[var(--accent)] bg-[var(--bg-active)] text-[11.5px] font-medium text-[var(--accent)] cursor-pointer"

@@ -272,7 +272,7 @@ class BigMapAligner:
     """Detect whether the in-game M big map ('冒险地图') is open and compute its exact viewport."""
 
     def __init__(self, maps: dict[str, np.ndarray]):
-        self.orb = cv2.ORB_create(nfeatures=1500, scaleFactor=1.18, nlevels=10)
+        self.orb = cv2.ORB_create(nfeatures=1000, scaleFactor=1.2, nlevels=8)
         self.bf = cv2.BFMatcher(cv2.NORM_HAMMING)
         self.ref_features: dict[str, tuple[list, np.ndarray, float]] = {}
         self.ref_grays: dict[str, np.ndarray] = {}
@@ -296,7 +296,7 @@ class BigMapAligner:
         orig_h, orig_w = frame.shape[:2]
         if orig_w < 320 or orig_h < 180:
             return None
-        ds = min(1.0, 840.0 / float(orig_w))
+        ds = min(1.0, 720.0 / float(orig_w))
         if ds < 0.98:
             small = cv2.resize(frame, (round(orig_w * ds), round(orig_h * ds)), interpolation=cv2.INTER_AREA)
         else:
@@ -803,6 +803,8 @@ def main() -> None:
         emit({"type": "ready", "regions": list(maps.keys()), "engine": engine_tag})
 
         pool = ThreadPoolExecutor(max_workers=2)
+        # 大地图 ORB 对齐单独一条线程：和每帧的小地图搜索抢线程池会让按 M 的路线叠层明显迟到
+        big_pool = ThreadPoolExecutor(max_workers=1)
         bsm_tracker = bsm["locator"].Tracker(bsm["matcher"], None) if bsm else None
         bsm_circle = None
         bsm_size = None
@@ -825,6 +827,13 @@ def main() -> None:
         smooth_y: float | None = None
         smooth_heading: float | None = None
         smooth_world_radius: float | None = None
+        # 朝向以「位移方向」为主：小地图箭头在部分光照/UI 下检不出来或跳角，
+        # 而坐标是经过多级校验的，位移方向反而是最稳的朝向来源。
+        motion_hist: list[tuple[float, float, float]] = []
+        motion_region: str | None = None
+        motion_heading: float | None = None
+        motion_heading_at = float("-inf")
+        pending_jump: tuple[float, float] | None = None
         locked_circle_ctx: tuple[int | None, int, int] | None = None
         locked_circle: tuple[int, int, int] | None = None
         MINIMAP_HOLD_GRACE_SEC = 5.0
@@ -1014,23 +1023,23 @@ def main() -> None:
                             big_map_state = aligned
                             big_map_miss_streak = 0
                             last_known_region = aligned["region"]
-                            big_map_next_check = tick + 0.06
+                            big_map_next_check = tick + 0.10
                         else:
                             if big_map_state is not None:
                                 big_map_miss_streak += 1
                                 if big_map_miss_streak >= 3:
                                     big_map_state = None
                                     big_map_aligner.reset_motion()
-                            big_map_next_check = tick + (0.06 if big_map_state is not None else 0.45)
+                            big_map_next_check = tick + (0.10 if big_map_state is not None else 0.25)
 
                     if big_map_future is None and (
                         (big_map_state is not None and tick >= big_map_next_check)
                         or (position is None and tick >= big_map_next_check)
                     ):
-                        big_map_future = pool.submit(
+                        big_map_future = big_pool.submit(
                             big_map_aligner.align, frame.copy(), last_known_region
                         )
-                        big_map_next_check = tick + (0.06 if big_map_state is not None else 0.45)
+                        big_map_next_check = tick + (0.10 if big_map_state is not None else 0.25)
 
                 if position is not None and big_map_state is not None:
                     big_map_state = None
@@ -1058,6 +1067,54 @@ def main() -> None:
                 elif position is not None:
                     reg, px, py = position
                     last_known_region = reg
+
+                    # 坏匹配会把坐标瞬移到几百像素外，地图跟随就会「飘到地图外」。
+                    # 超过 420 画布像素（≈107 m）的跳变先挂起，下一帧落在附近才认；
+                    # 确认前冻结显示位置，避免视口被一帧坏数据拉走。
+                    frozen = False
+                    if smooth_region == reg and smooth_x is not None and smooth_y is not None:
+                        jump = hypot(px - smooth_x, py - smooth_y)
+                        if jump > 420.0:
+                            if pending_jump is not None and hypot(
+                                px - pending_jump[0], py - pending_jump[1]
+                            ) < 120.0:
+                                pending_jump = None
+                            else:
+                                pending_jump = (px, py)
+                                frozen = True
+                                px, py = smooth_x, smooth_y
+                        else:
+                            pending_jump = None
+
+                    if not frozen:
+                        if motion_region != reg:
+                            motion_hist.clear()
+                            motion_region = reg
+                            motion_heading = None
+                            pending_jump = None
+                        motion_hist.append((tick, px, py))
+                        while len(motion_hist) > 1 and tick - motion_hist[0][0] > 0.55:
+                            motion_hist.pop(0)
+                        if len(motion_hist) >= 3:
+                            t0, x0, y0 = motion_hist[0]
+                            span = tick - t0
+                            dist = hypot(px - x0, py - y0)
+                            if span >= 0.12 and dist >= 6.0 and dist / span >= 6.0:
+                                angle = degrees(atan2(px - x0, -(py - y0))) % 360.0
+                                if motion_heading is None:
+                                    motion_heading = angle
+                                else:
+                                    diff = ((angle - motion_heading + 180.0) % 360.0) - 180.0
+                                    motion_heading = (motion_heading + 0.6 * diff) % 360.0
+                                motion_heading_at = tick
+
+                    if motion_heading is not None:
+                        heading_val = (
+                            motion_heading if tick - motion_heading_at <= 0.45 else None
+                        )
+                    # 还没有任何位移（刚锁定、原地站着）时沿用箭头估计；一旦有位移历史，
+                    # 站着不动就冻结最后一次朝向，不再被抖动的箭头带偏。
+
                     if heading_val is not None:
                         last_heading = float(heading_val)
                         heading_at = tick
@@ -1173,6 +1230,7 @@ def main() -> None:
         finally:
             grabber.close()
             pool.shutdown(wait=False)
+            big_pool.shutdown(wait=False)
     except Exception as exc:
         emit({
             "type": "error",
