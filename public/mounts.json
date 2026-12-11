@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-12 03:21",
+ "generatedAt": "2026-12-12 03:32",
  "source": "官方概率公示 · 坐骑奇波速度",
  "pageTitle": "坐骑奇波速度概率",
  "pageUrl": "https://m.nexon.com/probability/7970?client_id=MTU0NTc4Ng&language=ko",
@@ -551,7 +551,7 @@
    "swim": null
   },
   {
-   "name": "星光的加杜",
+   "name": "星彩的加杜",
    "fixed": true,
    "note": "初始场景",
    "moves": [
@@ -662,7 +662,7 @@
    "swim": null
   },
   {
-   "name": "星光的浮云",
+   "name": "星彩的浮云",
    "fixed": true,
    "note": "活动奖励",
    "moves": [

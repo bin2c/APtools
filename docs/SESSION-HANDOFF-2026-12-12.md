@@ -8,7 +8,7 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 18 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
+- 本地 `main` 比 `github/main` **多 19 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
 - 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
 
 ```text
@@ -33,7 +33,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ---
 
-## 3. 本地未发布的 18 个提交（就是“这批”）
+## 3. 本地未发布的 19 个提交（就是“这批”）
 
 | commit | 内容 | 主要文件 |
 |---|---|---|
@@ -54,7 +54,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | 第 15 条 | 游戏数据新增「家园奇波」板块（216 只 × 9 工种热力表 + 世界等级加成） | `tools/fetch_homestead_kibos.py`、`public/homestead-kibos.json`、`HomesteadPanel.tsx` |
 | 第 16 条 | 游戏数据新增「坐骑」板块（30 档速度分布 + 50 条奇波基础速度）+ 预览 bat | `tools/fetch_mounts.py`、`public/mounts.json`、`MountPanel.tsx`、`预览游戏数据.bat` |
 | 第 17 条 | 星链表按段拆分 + 家园/坐骑加地图/图鉴跳转 | `tools/fetch_probability.py`、`ProbabilityTableView.tsx`、`KiboJump.tsx`、`KiboCodexView.tsx` |
-| 第 18 条（HEAD） | 坐骑补「基础数据」说明 + 名单切分修正（50 → 52 只） | `tools/fetch_mounts.py`、`public/mounts.json`、`MountPanel.tsx` |
+| 第 18 条 | 坐骑补「基础数据」说明 + 名单切分修正（50 → 52 只） | `tools/fetch_mounts.py`、`public/mounts.json`、`MountPanel.tsx` |
+| 第 19 条（HEAD） | 概率公示术语改为「星彩」+ 按段拆成 32 段（表头与内容对齐） | `tools/fetch_probability.py`、`public/probability.json`、`ProbabilityTableView.tsx`、`GameDataView.tsx` |
 
 ### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
 

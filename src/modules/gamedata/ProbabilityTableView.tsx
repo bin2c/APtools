@@ -87,6 +87,11 @@ export function ProbabilityTableView({ table, keyword = "", embedded = false }: 
             </tr>
           )}
           {visibleBody.map(({ row, index: absoluteIndex }) => {
+            // 表头 rowspan 会延续到第一行数据里，重复的标签不再渲染
+            const headerTail = header.length > 0 ? mergeRepeatedCells(header[header.length - 1]) : [];
+            const repeatHeaderCell = (startCol: number, text: string) =>
+              absoluteIndex === header.length &&
+              headerTail.some((cell) => cell.startCol === startCol && cell.text === text);
             if (dividerRows.has(absoluteIndex)) {
               const label = [...new Set(row.filter((cell) => cell.trim()))].join(" · ");
               return (
@@ -110,6 +115,7 @@ export function ProbabilityTableView({ table, keyword = "", embedded = false }: 
                 className="border-b border-[var(--border-subtle)] last:border-b-0 hover:bg-[var(--bg-hover)]"
               >
                 {mergeRepeatedCells(row).map((cell) => {
+                  const isRepeat = repeatHeaderCell(cell.startCol, cell.text);
                   const percent = isPercentCell(cell.text);
                   return (
                     <td
@@ -121,7 +127,11 @@ export function ProbabilityTableView({ table, keyword = "", embedded = false }: 
                           : "text-left text-[var(--text-primary)]"
                       }`}
                     >
-                      {cell.text || <span className="text-[var(--text-muted)]">—</span>}
+                      {isRepeat ? (
+                        <span className="text-[var(--text-muted)]">—</span>
+                      ) : (
+                        cell.text || <span className="text-[var(--text-muted)]">—</span>
+                      )}
                     </td>
                   );
                 })}

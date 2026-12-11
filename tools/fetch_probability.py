@@ -116,7 +116,7 @@ TERMS: dict[str, str] = {
     "하우징": "家园",
     "탈것": "坐骑",
     "속도": "速度",
-    "별빛": "星光",
+    "별빛": "星彩",
     "이색": "异色",
     "월드 난이도": "世界难度",
     "탐험 레벨": "探索等级",
@@ -139,7 +139,7 @@ TERMS: dict[str, str] = {
     "알 부화 시 키보별 작업 종류 및 점수 범위": "蛋孵化时各奇波的工作种类与分数范围",
     "포획 시 키보별 에코 획득 확률": "捕获时各奇波的回声获取概率",
     "알별 기본 확률 · 종합 확률": "各蛋的基础概率·综合概率",
-    "분류별 이색 · 별빛 부여 확률": "按分类的异色·星光赋予概率",
+    "분류별 이색 · 별빛 부여 확률": "按分类的异色·星彩赋予概率",
     "누적 50 회 , 250 회 , 450 회 … ( 이후 200 회마다 )": "累计 50 / 250 / 450 抽…（此后每 200 抽）",
     "5 성 캐릭터 선택 보상 및 90 회 확정 보장": "五星角色自选奖励与 90 抽必得",
     "5 성 캐릭터 연속 89 회 미획득 후 다음 관측": "连续 89 抽未获五星后的下一抽",
@@ -165,7 +165,7 @@ TERMS: dict[str, str] = {
     "적용 조건": "适用条件",
     "키보 분류": "奇波分类",
     "이색 부여 확률": "异色赋予概率",
-    "별빛 부여 확률": "星光赋予概率",
+    "별빛 부여 확률": "星彩赋予概率",
     "알 유형": "蛋类型",
     "알 이름": "蛋名称",
     "획득 키보": "获取奇波",
@@ -204,7 +204,7 @@ TERMS: dict[str, str] = {
     "건강한": "健康的",
     "평범한": "普通的",
     "희귀한": "稀有的",
-    "별빛 보장": "星光保底",
+    "별빛 보장": "星彩保底",
     "선택": "选择",
     "보상": "奖励",
     "확정": "必定",
@@ -255,7 +255,7 @@ TITLE_PHRASES: dict[str, str] = {
     "관측 확률": "观测概率",
     "확률 정보": "概率信息",
     "환상의 스타링크 포획 확률": "幻想星链捕获概率",
-    "분류별 이색 · 별빛 부여 확률": "按分类的异色·星光赋予概率",
+    "분류별 이색 · 별빛 부여 확률": "按分类的异色·星彩赋予概率",
     "스타링크 포획 확률": "星链捕获概率",
     "알 부화 키보 획득 확률": "蛋孵化奇波获取概率",
     "키보 에코 획득 확률": "奇波回声获取概率",
@@ -654,8 +654,12 @@ def translate_cell(cell: str) -> str:
     return unit_fixed
 
 
-def build_table_from_grid(rows: list[list[str]], single_span: list[bool] | None = None) -> dict:
-    head_n = header_row_count(rows)
+def build_table_from_grid(
+    rows: list[list[str]],
+    single_span: list[bool] | None = None,
+    head_override: int | None = None,
+) -> dict:
+    head_n = header_row_count(rows) if head_override is None else max(0, min(head_override, len(rows)))
     translated = [[translate_cell(cell) for cell in row] for row in rows]
     header_zh = [[translate(cell) or "" for cell in row] for row in rows[:head_n]]
     if not any(cell for row in header_zh for cell in row):
@@ -682,11 +686,18 @@ LABEL_HINTS = (
 )
 
 
+def _has_percent(row: list[str]) -> bool:
+    return any(PERCENT_RE.search(c) for c in row)
+
+
 def _looks_like_label_row(row: list[str]) -> bool:
     cells = [c for c in row if c.strip()]
-    return bool(cells) and all(len(c) <= 8 for c in cells) and any(
-        hint in " ".join(cells) for hint in LABEL_HINTS
-    )
+    if not cells:
+        return False
+    if all(len(c) <= 20 for c in cells) and any(hint in " ".join(cells) for hint in LABEL_HINTS):
+        return True
+    # 没有关键词但每格都短、且是多段表头（如「기본 확률 / 4 성 이상 보장 회차」）
+    return len(cells) <= 4 and all(len(c) <= 16 for c in cells)
 
 
 def split_into_blocks(rows: list[list[str]], single_span: list[bool] | None) -> list[dict]:
@@ -701,6 +712,14 @@ def split_into_blocks(rows: list[list[str]], single_span: list[bool] | None) -> 
     bounds = [0]
     for i in range(1, len(rows)):
         if flags[i] and any(not flags[j] for j in range(bounds[-1], i)):
+            bounds.append(i)
+            continue
+        if (
+            not flags[i]
+            and not _has_percent(rows[i])
+            and _has_percent(rows[i - 1])
+            and _looks_like_label_row(rows[i])
+        ):
             bounds.append(i)
     bounds.append(len(rows))
 
@@ -717,10 +736,6 @@ def split_into_blocks(rows: list[list[str]], single_span: list[bool] | None) -> 
             idx += 1
         body = chunk[idx:]
         if not body:
-            if titles:
-                blocks.append(
-                    {"title": " · ".join(titles), "headerRowCount": 0, "headerZh": None, "dividerRows": [], "rows": []}
-                )
             continue
         body_flags = chunk_flags[idx:]
         if any(PERCENT_RE.search(c) for row in body for c in row):
@@ -735,6 +750,22 @@ def split_into_blocks(rows: list[list[str]], single_span: list[bool] | None) -> 
             table["dividerRows"] = [
                 i for i, flag in enumerate(body_flags[: len(body)]) if flag and i >= head_n
             ]
+        # 表头 rowspan 会延续到紧跟的一行：该行若重复表头的前几列标签，就并进表头
+        while head_n > 0 and len(body) > head_n:
+            last_head = body[head_n - 1]
+            nxt = body[head_n]
+            dup = [
+                ci
+                for ci in range(min(len(last_head), len(nxt)))
+                if nxt[ci] and nxt[ci] == last_head[ci]
+            ]
+            if len(dup) < 2:
+                break
+            for ci in dup:
+                nxt[ci] = ""
+            head_n += 1
+        if head_n != table["headerRowCount"]:
+            table = build_table_from_grid(body, body_flags, head_n)
         if titles:
             merged = " · ".join(titles)
             table["title"] = translate_cell(merged) if translate_cell(merged) else merged
