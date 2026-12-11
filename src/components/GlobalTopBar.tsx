@@ -1,0 +1,1108 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Eye,
+  FolderOpen,
+  Gamepad2,
+  Minus,
+  Pencil,
+  Pin,
+  PinOff,
+  Play,
+  Plus,
+  RefreshCw,
+  Square,
+  Trash2,
+  UserCheck,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { nativeBridge } from "@/services/nativeBridge";
+import { useAppStore } from "@/stores/useAppStore";
+
+export function GlobalTopBar() {
+  const settings = useAppStore((s) => s.settings);
+  const updateSettings = useAppStore((s) => s.updateSettings);
+  const availableWindows = useAppStore((s) => s.availableWindows);
+  const loadingWindows = useAppStore((s) => s.loadingWindows);
+  const boundWindow = useAppStore((s) => s.boundWindow);
+  const refreshWindows = useAppStore((s) => s.refreshWindows);
+  const bindWindow = useAppStore((s) => s.bindWindow);
+  const starMonitor = useAppStore((s) => s.starMonitor);
+  const toggleStarMonitor = useAppStore((s) => s.toggleStarMonitor);
+  const triggerStarTestAlert = useAppStore((s) => s.triggerStarTestAlert);
+  const acknowledgeStarAlert = useAppStore((s) => s.acknowledgeStarAlert);
+  const updateStarTodayCount = useAppStore((s) => s.updateStarTodayCount);
+  const availableLaunchers = useAppStore((s) => s.availableLaunchers);
+  const loadingLaunchers = useAppStore((s) => s.loadingLaunchers);
+  const refreshLaunchers = useAppStore((s) => s.refreshLaunchers);
+  const launchGame = useAppStore((s) => s.launchGame);
+  const focusGameWindow = useAppStore((s) => s.focusGameWindow);
+  const browseCustomLauncher = useAppStore((s) => s.browseCustomLauncher);
+  const accounts = useAppStore((s) => s.accounts);
+  const loadingAccounts = useAppStore((s) => s.loadingAccounts);
+  const refreshAccounts = useAppStore((s) => s.refreshAccounts);
+  const switchAccount = useAppStore((s) => s.switchAccount);
+  const renameAccount = useAppStore((s) => s.renameAccount);
+  const deleteAccount = useAppStore((s) => s.deleteAccount);
+  const notify = useAppStore((s) => s.notify);
+
+  const [windowMenuOpen, setWindowMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [opacityMenuOpen, setOpacityMenuOpen] = useState(false);
+  const [starCountMenuOpen, setStarCountMenuOpen] = useState(false);
+  const [launcherMenuOpen, setLauncherMenuOpen] = useState(false);
+  const [starCountDraft, setStarCountDraft] = useState("0");
+  const [customPathDraft, setCustomPathDraft] = useState("");
+  const [newUidDraft, setNewUidDraft] = useState("");
+  const [newLabelDraft, setNewLabelDraft] = useState("");
+  const [editingAccountUid, setEditingAccountUid] = useState<string | null>(null);
+  const [editingLabelDraft, setEditingLabelDraft] = useState("");
+
+  const windowBtnRef = useRef<HTMLButtonElement>(null);
+  const accountBtnRef = useRef<HTMLButtonElement>(null);
+  const opacityBtnRef = useRef<HTMLButtonElement>(null);
+  const starCountBtnRef = useRef<HTMLButtonElement>(null);
+  const launcherBtnRef = useRef<HTMLDivElement>(null);
+  const [windowPopoverPos, setWindowPopoverPos] = useState<{ left: number; top: number }>({
+    left: 20,
+    top: 86,
+  });
+  const [accountPopoverPos, setAccountPopoverPos] = useState<{ left: number; top: number }>({
+    left: 260,
+    top: 86,
+  });
+  const [opacityPopoverPos, setOpacityPopoverPos] = useState<{ right: number; top: number }>({
+    right: 24,
+    top: 86,
+  });
+  const [starCountPopoverPos, setStarCountPopoverPos] = useState<{ right: number; top: number }>({
+    right: 240,
+    top: 86,
+  });
+  const [launcherPopoverPos, setLauncherPopoverPos] = useState<{ right: number; top: number }>({
+    right: 16,
+    top: 86,
+  });
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        windowMenuOpen &&
+        !target.closest("[data-popover='window-picker']") &&
+        !windowBtnRef.current?.contains(target)
+      ) {
+        setWindowMenuOpen(false);
+      }
+      if (
+        accountMenuOpen &&
+        !target.closest("[data-popover='account-picker']") &&
+        !accountBtnRef.current?.contains(target)
+      ) {
+        setAccountMenuOpen(false);
+      }
+      if (
+        opacityMenuOpen &&
+        !target.closest("[data-popover='opacity-picker']") &&
+        !opacityBtnRef.current?.contains(target)
+      ) {
+        setOpacityMenuOpen(false);
+      }
+      if (
+        starCountMenuOpen &&
+        !target.closest("[data-popover='star-count-picker']") &&
+        !starCountBtnRef.current?.contains(target)
+      ) {
+        setStarCountMenuOpen(false);
+      }
+      if (
+        launcherMenuOpen &&
+        !target.closest("[data-popover='launcher-picker']") &&
+        !launcherBtnRef.current?.contains(target)
+      ) {
+        setLauncherMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setWindowMenuOpen(false);
+        setAccountMenuOpen(false);
+        setOpacityMenuOpen(false);
+        setStarCountMenuOpen(false);
+        setLauncherMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [windowMenuOpen, accountMenuOpen, opacityMenuOpen, starCountMenuOpen, launcherMenuOpen]);
+
+  const openWindowMenu = () => {
+    if (!windowMenuOpen) {
+      const rect = windowBtnRef.current?.getBoundingClientRect();
+      if (rect) {
+        setWindowPopoverPos({ left: rect.left, top: rect.bottom + 8 });
+      }
+      void refreshWindows();
+    }
+    setAccountMenuOpen(false);
+    setOpacityMenuOpen(false);
+    setStarCountMenuOpen(false);
+    setLauncherMenuOpen(false);
+    setWindowMenuOpen((v) => !v);
+  };
+
+  const openAccountMenu = () => {
+    if (!accountMenuOpen) {
+      const rect = accountBtnRef.current?.getBoundingClientRect();
+      if (rect) {
+        setAccountPopoverPos({
+          left: Math.min(rect.left, Math.max(16, window.innerWidth - 390)),
+          top: rect.bottom + 8,
+        });
+      }
+      void refreshAccounts();
+    }
+    setWindowMenuOpen(false);
+    setOpacityMenuOpen(false);
+    setStarCountMenuOpen(false);
+    setLauncherMenuOpen(false);
+    setAccountMenuOpen((v) => !v);
+  };
+
+  const openOpacityMenu = () => {
+    if (!opacityMenuOpen) {
+      const rect = opacityBtnRef.current?.getBoundingClientRect();
+      if (rect) {
+        setOpacityPopoverPos({
+          right: Math.max(16, window.innerWidth - rect.right),
+          top: rect.bottom + 8,
+        });
+      }
+    }
+    setWindowMenuOpen(false);
+    setAccountMenuOpen(false);
+    setStarCountMenuOpen(false);
+    setLauncherMenuOpen(false);
+    setOpacityMenuOpen((v) => !v);
+  };
+
+  const openStarCountMenu = () => {
+    if (!starCountMenuOpen) {
+      const rect = starCountBtnRef.current?.getBoundingClientRect();
+      if (rect) {
+        setStarCountPopoverPos({
+          right: Math.max(16, window.innerWidth - rect.right),
+          top: rect.bottom + 8,
+        });
+      }
+      setStarCountDraft(String(starMonitor.todayCount));
+    }
+    setWindowMenuOpen(false);
+    setAccountMenuOpen(false);
+    setOpacityMenuOpen(false);
+    setLauncherMenuOpen(false);
+    setStarCountMenuOpen((v) => !v);
+  };
+
+  const openLauncherMenu = () => {
+    if (!launcherMenuOpen) {
+      const rect = launcherBtnRef.current?.getBoundingClientRect();
+      if (rect) {
+        setLauncherPopoverPos({
+          right: Math.max(16, window.innerWidth - rect.right),
+          top: rect.bottom + 8,
+        });
+      }
+      setCustomPathDraft(settings.customLauncherPath ?? "");
+      void refreshLaunchers();
+    }
+    setWindowMenuOpen(false);
+    setAccountMenuOpen(false);
+    setOpacityMenuOpen(false);
+    setStarCountMenuOpen(false);
+    setLauncherMenuOpen((v) => !v);
+  };
+
+  const submitStarCount = async (nextVal?: number) => {
+    const parsed = nextVal ?? Number(starCountDraft);
+    const safe = Number.isFinite(parsed) ? Math.max(0, Math.min(999, Math.round(parsed))) : 0;
+    await updateStarTodayCount(safe);
+    setStarCountMenuOpen(false);
+  };
+
+  const windowStatusColor = !boundWindow.bound
+    ? "var(--text-muted)"
+    : !boundWindow.isAlive
+      ? "var(--danger)"
+      : boundWindow.isMinimized
+        ? "var(--warning)"
+        : "var(--success)";
+
+  const boundTitle = !boundWindow.bound
+    ? "未绑定游戏窗口"
+    : !boundWindow.isAlive
+      ? "窗口已关闭"
+      : boundWindow.title || boundWindow.processName || "已绑定窗口";
+
+  const boundMeta = !boundWindow.bound
+    ? "点击选择"
+    : boundWindow.isMinimized
+      ? "已最小化"
+      : `${boundWindow.width}×${boundWindow.height}`;
+
+  return (
+    <>
+      <header className="shrink-0 select-none">
+        {/* Row 1: Pure Titlebar (38px) — Title + Window Controls ONLY */}
+        <div
+          className="az-glass-titlebar h-[38px] px-4 flex items-center justify-between border-b"
+          style={{
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div data-tauri-drag-region className="flex items-center gap-2.5 flex-1 h-full">
+            <span
+              className="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 pointer-events-none"
+              style={{
+                backgroundColor: "var(--bg-panel)",
+                borderColor: "var(--border-subtle)",
+                boxShadow: "var(--shadow-card)",
+              }}
+            >
+              <img
+                src="/app-icon.png"
+                alt="APtools"
+                className="w-[18px] h-[18px] rounded object-contain pointer-events-none"
+              />
+            </span>
+            <span className="text-[14px] font-bold tracking-[-0.01em] text-[var(--text-primary)]">
+              APtools
+            </span>
+            <span
+              className="px-2 py-0.5 rounded-md border text-[11px] font-medium tabular"
+              style={{
+                backgroundColor: "var(--bg-panel)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              v0.1.0
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => void nativeBridge.minimizeWindow()}
+              aria-label="最小化"
+              className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void nativeBridge.toggleMaximizeWindow()}
+              aria-label="最大化或还原"
+              className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Square className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void nativeBridge.closeWindow()}
+              aria-label={settings.closeToTray ? "最小化到托盘" : "关闭应用"}
+              title={settings.closeToTray ? "最小化到托盘" : "关闭应用"}
+              className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Global Navigation & Control Bar (50px) — Window, Monitor, Pin, Opacity */}
+        <div
+          className="az-glass-bar h-[50px] px-4 flex items-center justify-between gap-4 border-b"
+          style={{
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          {/* Left: Game Window Selector + UID Account Switcher */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              ref={windowBtnRef}
+              type="button"
+              onClick={openWindowMenu}
+              title="选择游戏窗口"
+              className="h-9 px-3.5 rounded-xl border flex items-center gap-2.5 hover:bg-[var(--bg-hover)] cursor-pointer max-w-[340px]"
+              style={{
+                backgroundColor: "var(--bg-panel)",
+                borderColor: boundWindow.bound && boundWindow.isAlive ? "var(--border-strong)" : "var(--border-subtle)",
+                boxShadow: "var(--shadow-card)",
+              }}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: windowStatusColor }}
+              />
+              <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                {boundTitle}
+              </span>
+              <span className="text-[13px] text-[var(--text-muted)] tabular shrink-0">
+                {boundMeta}
+              </span>
+              <ChevronDown className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+            </button>
+
+            <button
+              ref={accountBtnRef}
+              type="button"
+              onClick={openAccountMenu}
+              title="切换游戏账号 UID（不同 UID 数据独立保存）"
+              className="h-9 px-3 rounded-xl border flex items-center gap-2 hover:bg-[var(--bg-hover)] cursor-pointer max-w-[210px] shrink-0"
+              style={{
+                backgroundColor: "var(--bg-panel)",
+                borderColor: "var(--border-subtle)",
+                boxShadow: "var(--shadow-card)",
+              }}
+            >
+              <UserCheck className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              <span className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate tabular">
+                {(() => {
+                  const uid = settings.activeUid || "default";
+                  const acct = accounts.find((a) => a.uid === uid);
+                  if (acct?.label && acct.label !== `UID ${uid}`) {
+                    return acct.label;
+                  }
+                  return uid === "default" ? "默认账号" : `UID ${uid}`;
+                })()}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+            </button>
+          </div>
+
+          {/* Right: Special Kibo Monitor + Always-on-Top + Opacity */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <div
+                className={`h-9 rounded-xl border flex items-center ${
+                  starMonitor.alertActive ? "star-alert-pulse" : ""
+                }`}
+                style={{
+                  backgroundColor: starMonitor.alertActive
+                    ? "var(--star-soft)"
+                    : starMonitor.enabled
+                      ? "var(--bg-active)"
+                      : "var(--bg-panel)",
+                  borderColor: starMonitor.alertActive
+                    ? "var(--star-border)"
+                    : starMonitor.enabled
+                      ? "var(--accent)"
+                      : "var(--border-subtle)",
+                  boxShadow: "var(--shadow-card)",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => void toggleStarMonitor()}
+                  className="h-full pl-3.5 pr-2 flex items-center gap-2 text-[14px] font-medium cursor-pointer"
+                  style={{
+                    color: starMonitor.alertActive
+                      ? "var(--star)"
+                      : starMonitor.enabled
+                        ? "var(--accent)"
+                        : "var(--text-primary)",
+                  }}
+                >
+                  <img
+                    src="/icons/starcolor-marker.png"
+                    alt="特殊奇波标志"
+                    className="w-5 h-5 object-contain shrink-0"
+                  />
+                  <span>
+                    {starMonitor.alertActive
+                      ? "发现特殊奇波"
+                      : starMonitor.enabled
+                        ? "特殊奇波监控中"
+                        : "特殊奇波监控"}
+                  </span>
+                </button>
+                <button
+                  ref={starCountBtnRef}
+                  type="button"
+                  onClick={openStarCountMenu}
+                  title="点击自定义今日发现数量"
+                  className="mr-1.5 px-2 py-0.5 rounded text-[12px] tabular hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: "var(--bg-elevated)",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  今日 {starMonitor.todayCount}
+                </button>
+              </div>
+
+              {starMonitor.alertActive ? (
+                <button
+                  type="button"
+                  onClick={() => void acknowledgeStarAlert()}
+                  className="h-9 px-3 rounded-lg text-[13.5px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                  style={{ backgroundColor: "var(--star)", color: "#FFFFFF" }}
+                >
+                  <VolumeX className="w-4 h-4" />
+                  <span>静音</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void triggerStarTestAlert()}
+                  title="试报"
+                  className="h-9 px-3 rounded-lg border text-[13.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                  style={{
+                    backgroundColor: "var(--bg-panel)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  试报
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void updateSettings({ alwaysOnTop: !settings.alwaysOnTop })}
+              title={settings.alwaysOnTop ? "取消置顶" : "窗口置顶"}
+              className="h-9 px-3 rounded-xl border flex items-center gap-1.5 text-[13.5px] font-medium cursor-pointer hover:bg-[var(--bg-hover)]"
+              style={{
+                backgroundColor: settings.alwaysOnTop ? "var(--bg-active)" : "var(--bg-panel)",
+                borderColor: settings.alwaysOnTop ? "var(--accent)" : "var(--border-subtle)",
+                color: settings.alwaysOnTop ? "var(--accent)" : "var(--text-secondary)",
+                boxShadow: "var(--shadow-card)",
+              }}
+            >
+              {settings.alwaysOnTop ? <Pin className="w-4 h-4" /> : <PinOff className="w-4 h-4" />}
+              <span>置顶</span>
+            </button>
+
+            <button
+              ref={opacityBtnRef}
+              type="button"
+              onClick={openOpacityMenu}
+              title="调整透明度"
+              className="h-9 px-3 rounded-xl border flex items-center gap-1.5 text-[13.5px] tabular text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              style={{
+                backgroundColor: "var(--bg-panel)",
+                borderColor: "var(--border-subtle)",
+                boxShadow: "var(--shadow-card)",
+              }}
+            >
+              <Eye className="w-4 h-4" />
+              <span>{Math.round(settings.windowOpacity * 100)}%</span>
+            </button>
+
+            {/* Launch Game / Switch Launcher Split Control */}
+            <div
+              ref={launcherBtnRef}
+              className="h-9 rounded-xl flex items-center overflow-hidden border"
+              style={{
+                backgroundColor: "var(--accent)",
+                borderColor: "var(--accent-strong)",
+                boxShadow: "var(--shadow-card)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (boundWindow.bound && boundWindow.isAlive) {
+                    void focusGameWindow();
+                  } else if (settings.customLauncherPath?.trim()) {
+                    void launchGame(settings.customLauncherPath);
+                  } else if (availableLaunchers.length > 0) {
+                    void launchGame(availableLaunchers[0].target);
+                  } else {
+                    openLauncherMenu();
+                  }
+                }}
+                title={
+                  boundWindow.bound && boundWindow.isAlive
+                    ? "游戏已在运行，点击切回游戏窗口"
+                    : "启动游戏（支持所有启动器）"
+                }
+                className="h-full pl-3 pr-2.5 flex items-center gap-1.5 text-[13.5px] font-semibold hover:brightness-110 cursor-pointer"
+                style={{ color: "var(--accent-fg)" }}
+              >
+                <Gamepad2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {boundWindow.bound && boundWindow.isAlive ? "切到游戏" : "启动游戏"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={openLauncherMenu}
+                aria-label="选择启动器"
+                title="选择或配置游戏启动器（支持官方/B站/TapTap/WeGame/Steam/Epic/自定义）"
+                className="h-full px-2 border-l border-white/20 flex items-center justify-center hover:brightness-110 cursor-pointer"
+                style={{ color: "var(--accent-fg)" }}
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Launcher Picker Popover */}
+      {launcherMenuOpen && (
+        <div
+          data-popover="launcher-picker"
+          className="az-glass-popover az-pop-in fixed z-50 w-[430px] rounded-xl border p-3.5 space-y-3"
+          style={{
+            right: launcherPopoverPos.right,
+            top: launcherPopoverPos.top,
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-subtle)]">
+            <div>
+              <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                启动游戏 · 全部启动器
+              </div>
+              <div className="text-[11.5px] text-[var(--text-muted)]">
+                自动探测官方 / B站 / TapTap / WeGame / Steam / Epic / 快捷方式
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void refreshLaunchers()}
+                disabled={loadingLaunchers}
+                title="重新扫描已安装启动器"
+                className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingLaunchers ? "animate-spin" : ""}`} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void browseCustomLauncher().then((picked) => {
+                    if (picked) setCustomPathDraft(picked);
+                  });
+                }}
+                className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>浏览文件</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[240px] overflow-y-auto space-y-1.5 pr-0.5">
+            {availableLaunchers.length === 0 ? (
+              <div className="py-6 text-center text-[13px] text-[var(--text-muted)]">
+                暂未自动探测到启动器，可点击右上「浏览文件」或在下方输入路径 / 启动协议
+              </div>
+            ) : (
+              availableLaunchers.map((item) => {
+                const isDefault =
+                  (settings.customLauncherPath || "").trim().toLowerCase() ===
+                    item.target.trim().toLowerCase() ||
+                  (!settings.customLauncherPath && availableLaunchers[0]?.id === item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border px-3 py-2 flex items-center justify-between gap-2.5"
+                    style={{
+                      backgroundColor: isDefault ? "var(--bg-active)" : "var(--bg-elevated)",
+                      borderColor: isDefault ? "var(--accent)" : "var(--border-subtle)",
+                    }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                          {item.name}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded text-[11px] bg-[var(--bg-panel)] text-[var(--text-muted)] shrink-0">
+                          {item.source}
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] text-[var(--text-muted)] truncate">
+                        {item.target}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void updateSettings({ customLauncherPath: item.target });
+                          setCustomPathDraft(item.target);
+                          notify(`已将「${item.name}」设为默认启动器`);
+                        }}
+                        title="设为默认启动器"
+                        className="h-7 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {isDefault && <Check className="w-3 h-3 text-[var(--accent)]" />}
+                        <span>{isDefault ? "默认" : "设为默认"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLauncherMenuOpen(false);
+                          void launchGame(item.target);
+                        }}
+                        className="h-7 px-2.5 rounded-md text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>启动</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+            <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
+              自定义启动器路径或协议链接（如 .exe / .lnk / steam:// / wegame://）
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                placeholder="例如 E:\...\Launcher.exe 或 steam://rungameid/..."
+                value={customPathDraft}
+                onChange={(e) => setCustomPathDraft(e.target.value)}
+                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[12.5px] text-[var(--text-primary)]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = customPathDraft.trim();
+                  void updateSettings({ customLauncherPath: trimmed }).then(() => refreshLaunchers());
+                  notify(trimmed ? "已保存自定义启动器" : "已清空自定义启动器");
+                }}
+                className="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                disabled={!customPathDraft.trim()}
+                onClick={() => {
+                  const target = customPathDraft.trim();
+                  if (!target) return;
+                  void updateSettings({ customLauncherPath: target });
+                  setLauncherMenuOpen(false);
+                  void launchGame(target);
+                }}
+                className="h-8 px-3 rounded-lg text-[12px] font-semibold disabled:opacity-40 cursor-pointer shrink-0"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+              >
+                直接启动
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Window Picker Popover */}
+      {windowMenuOpen && (
+        <div
+          data-popover="window-picker"
+          className="az-glass-popover az-pop-in fixed z-50 w-[390px] rounded-xl border p-3"
+          style={{
+            left: windowPopoverPos.left,
+            top: windowPopoverPos.top,
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="flex items-center justify-between px-1 pb-2.5 border-b border-[var(--border-subtle)]">
+            <span className="text-[14px] font-semibold text-[var(--text-primary)]">
+              选择游戏窗口
+            </span>
+            <div className="flex items-center gap-1.5">
+              {boundWindow.bound && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void bindWindow(null);
+                    setWindowMenuOpen(false);
+                  }}
+                  className="px-2.5 py-1 rounded-md text-[13px] text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer"
+                >
+                  解绑
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void refreshWindows()}
+                disabled={loadingWindows}
+                className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                title="重新扫描运行中的窗口"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingWindows ? "animate-spin" : ""}`} />
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-2 max-h-[290px] overflow-y-auto space-y-1.5">
+            {availableWindows.length === 0 ? (
+              <div className="py-8 text-center text-[13px] text-[var(--text-muted)]">
+                未检测到《蓝色星原：旅谣》窗口，请先启动游戏后点击刷新
+              </div>
+            ) : (
+              availableWindows.map((win) => {
+                const isSelected = boundWindow.hwnd === win.hwnd;
+                return (
+                  <button
+                    key={win.hwnd}
+                    type="button"
+                    onClick={() => {
+                      void bindWindow(win.hwnd);
+                      setWindowMenuOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: isSelected ? "var(--bg-active)" : "transparent",
+                      borderColor: isSelected ? "var(--accent)" : "var(--border-subtle)",
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[14px] font-medium text-[var(--text-primary)] truncate">
+                        {win.title}
+                      </span>
+                      {win.isRecommended && (
+                        <span
+                          className="px-2 py-0.5 rounded text-[12px] font-medium shrink-0"
+                          style={{
+                            backgroundColor: "var(--success-soft)",
+                            color: "var(--success)",
+                          }}
+                        >
+                          推荐
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between text-[12px] text-[var(--text-muted)] tabular">
+                      <span className="truncate">{win.processName}</span>
+                      <span>
+                        {win.isMinimized ? "已最小化" : `${win.width}×${win.height}`}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] px-1 text-[12px] text-[var(--text-muted)]">
+            已自动过滤非游戏窗口，保持游戏不最小化即可同步。
+          </div>
+        </div>
+      )}
+
+      {/* Custom Star Count Popover */}
+      {starCountMenuOpen && (
+        <div
+          data-popover="star-count-picker"
+          className="az-glass-popover az-pop-in fixed z-50 w-[240px] rounded-xl border p-3.5 space-y-3"
+          style={{
+            right: starCountPopoverPos.right,
+            top: starCountPopoverPos.top,
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="flex items-center justify-between text-[13px]">
+            <span className="font-semibold text-[var(--text-primary)]">自定义今日发现数</span>
+            <button
+              type="button"
+              onClick={() => void submitStarCount(0)}
+              className="text-[12px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+            >
+              清零
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const n = Math.max(0, (Number(starCountDraft) || 0) - 1);
+                setStarCountDraft(String(n));
+              }}
+              className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <input
+              type="number"
+              min={0}
+              max={999}
+              value={starCountDraft}
+              onChange={(e) => setStarCountDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  void submitStarCount();
+                }
+              }}
+              className="flex-1 min-w-0 h-8 px-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-center text-[14px] font-bold tabular text-[var(--text-primary)]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const n = Math.min(999, (Number(starCountDraft) || 0) + 1);
+                setStarCountDraft(String(n));
+              }}
+              className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] flex items-center justify-center text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setStarCountMenuOpen(false)}
+              className="h-7 px-2.5 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitStarCount()}
+              className="h-7 px-3 rounded-md text-[12px] font-semibold cursor-pointer"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+            >
+              确定
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Account UID Switcher Popover */}
+      {accountMenuOpen && (
+        <div
+          data-popover="account-picker"
+          className="az-glass-popover az-pop-in fixed z-50 w-[370px] rounded-xl border p-3.5 space-y-3"
+          style={{
+            left: accountPopoverPos.left,
+            top: accountPopoverPos.top,
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]">
+            <div>
+              <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                本地多账号数据隔离 (UID)
+              </div>
+              <div className="text-[11.5px] text-[var(--text-muted)]">
+                按 UID 独立保存体力、图鉴、周常、星彩日历与抽卡记录
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshAccounts()}
+              disabled={loadingAccounts}
+              title="刷新账号列表"
+              className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${loadingAccounts ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+
+          <div className="max-h-[240px] overflow-y-auto space-y-1.5 pr-0.5">
+            {accounts.map((acct) => {
+              const isEditing = editingAccountUid === acct.uid;
+              return (
+                <div
+                  key={acct.uid}
+                  className="rounded-lg border px-2.5 py-2 flex items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: acct.isActive ? "var(--bg-active)" : "var(--bg-elevated)",
+                    borderColor: acct.isActive ? "var(--accent)" : "var(--border-subtle)",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!acct.isActive) {
+                        void switchAccount(acct.uid);
+                      }
+                      setAccountMenuOpen(false);
+                    }}
+                    className="flex-1 min-w-0 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {acct.isActive && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                      <span className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                        {acct.label}
+                      </span>
+                      {acct.uid !== "default" && (
+                        <span className="text-[11px] font-mono text-[var(--text-muted)] tabular shrink-0">
+                          {acct.uid}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)] tabular truncate">
+                      图鉴 {acct.kiboCount} · 抽卡 {acct.gachaCount} · 星彩 {acct.starCount}
+                      {acct.staminaValue !== null ? ` · 体力 ${acct.staminaValue}/300` : ""}
+                    </div>
+                  </button>
+
+                  {isEditing ? (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <input
+                        type="text"
+                        value={editingLabelDraft}
+                        onChange={(e) => setEditingLabelDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            void renameAccount(acct.uid, editingLabelDraft);
+                            setEditingAccountUid(null);
+                          }
+                        }}
+                        placeholder="备注名"
+                        className="w-24 h-7 px-2 rounded border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void renameAccount(acct.uid, editingLabelDraft);
+                          setEditingAccountUid(null);
+                        }}
+                        className="h-7 px-2 rounded text-[11.5px] font-semibold cursor-pointer"
+                        style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                      >
+                        存
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingAccountUid(acct.uid);
+                          setEditingLabelDraft(acct.label);
+                        }}
+                        title="修改账号备注名"
+                        className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      {acct.uid !== "default" && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteAccount(acct.uid)}
+                          title="清理该 UID 的本地进度数据"
+                          className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+            <div className="text-[12px] font-medium text-[var(--text-secondary)]">
+              新增 / 切换到指定游戏 UID
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={newUidDraft}
+                onChange={(e) => setNewUidDraft(e.target.value)}
+                placeholder="游戏 UID（如 14156901709）"
+                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12.5px] tabular text-[var(--text-primary)]"
+              />
+              <input
+                type="text"
+                value={newLabelDraft}
+                onChange={(e) => setNewLabelDraft(e.target.value)}
+                placeholder="备注(可选)"
+                className="w-24 h-8 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12.5px] text-[var(--text-primary)]"
+              />
+              <button
+                type="button"
+                disabled={!newUidDraft.trim()}
+                onClick={() => {
+                  const target = newUidDraft.trim();
+                  if (!target) return;
+                  void switchAccount(target, newLabelDraft.trim() || undefined);
+                  setNewUidDraft("");
+                  setNewLabelDraft("");
+                  setAccountMenuOpen(false);
+                }}
+                className="h-8 px-3 rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-45 shrink-0"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+              >
+                切换
+              </button>
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              在游戏主界面执行「一键录入 / 更新数据 / 图志扫描」时也会自动识别并切换当前 UID。
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Opacity Popover */}
+      {opacityMenuOpen && (
+        <div
+          data-popover="opacity-picker"
+          className="az-glass-popover az-pop-in fixed z-50 w-[250px] rounded-xl border p-4"
+          style={{
+            right: opacityPopoverPos.right,
+            top: opacityPopoverPos.top,
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="flex items-center justify-between text-[13px] mb-2.5">
+            <span className="text-[var(--text-secondary)]">窗口不透明度</span>
+            <span className="font-semibold tabular text-[var(--text-primary)]">
+              {Math.round(settings.windowOpacity * 100)}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={40}
+            max={100}
+            step={5}
+            value={Math.round(settings.windowOpacity * 100)}
+            onChange={(e) => {
+              const val = Number(e.target.value) / 100;
+              void updateSettings({ windowOpacity: val });
+            }}
+            className="w-full accent-[var(--accent)] cursor-pointer"
+          />
+          <div className="mt-3 flex items-center justify-between gap-1.5">
+            {[50, 75, 90, 100].map((pct) => (
+              <button
+                key={pct}
+                type="button"
+                onClick={() => void updateSettings({ windowOpacity: pct / 100 })}
+                className="flex-1 py-1.5 rounded-md text-[12px] tabular border transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
+                style={{
+                  borderColor:
+                    Math.round(settings.windowOpacity * 100) === pct
+                      ? "var(--accent)"
+                      : "var(--border-subtle)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                {pct}%
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

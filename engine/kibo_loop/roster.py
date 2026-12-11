@@ -1,0 +1,465 @@
+"""Read the visible roster and identify species from their displayed names."""
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import sys
+import time
+
+from PIL import Image, ImageChops, ImageStat
+import numpy as np
+
+from checkpoint import Checkpoint, Equipped, NAME_SIZE, RATINGS, SLOT_SAMPLE_SIZE
+from loop import AfterInputTimeout, RunStopped
+
+
+COLUMNS = (198, 391, 584, 777, 970)
+ROW_HEIGHT = 194.3
+TOP = 360
+BOTTOM = 1168
+SLOTS = ((1705, 579), (1949, 579), (2185, 579))
+RATING_OPTIONS = {
+    "F": (1232, 513), "E": (1903, 513),
+    "D": (1232, 600), "C": (1903, 600),
+    "B": (1232, 688), "A": (1903, 688),
+    "S": (1232, 775), "SS": (1903, 775),
+    "SSS": (1232, 862),
+}
+
+
+@dataclass
+class Card:
+    name: Image.Image
+    x: int
+    y: int
+    team: int
+    label_y: int = 0
+
+
+def mask_from(image):
+    return image.convert("L").point(lambda value: 255 if value >= 186 else 0, "1")
+
+
+def same_name(first, second):
+    union = ImageChops.logical_or(first, second).histogram()[255]
+    if union == 0 or abs(first.histogram()[255] - second.histogram()[255]) > union * 0.33:
+        return False
+    return any(ImageChops.logical_xor(first, ImageChops.offset(second, x, y)).histogram()[255]
+               <= union * 0.34 for x, y in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1),
+                                            (1, 1), (-1, -1), (1, -1), (-1, 1)))
+
+
+def center_name(label):
+    width, height = NAME_SIZE
+    normalized = Image.new("1", NAME_SIZE)
+    bounds = label.getbbox()
+    if bounds:
+        label = label.crop(bounds)
+        normalized.paste(label, ((width - label.width) // 2, (height - label.height) // 2))
+    return normalized
+
+
+def normalize_variant(label, prefix):
+    bounds = label.getbbox()
+    if not bounds or prefix is None:
+        return center_name(label)
+    label = label.crop(bounds)
+    if label.width < prefix.width + 26:
+        return center_name(label)
+    head = label.crop((0, 0, prefix.width, label.height))
+    if same_name(center_name(head), center_name(prefix)):
+        label = label.crop((prefix.width, 0, label.width, label.height))
+    return center_name(label)
+
+
+def label_has_text(pixels, x, bottom):
+    sample = range(x - 24, x + 25, 6)
+    dark_base = sum(max(pixels[px, bottom]) < 145 for px in sample)
+    light_edge = sum(min(pixels[px, bottom + 4]) > 154 for px in sample)
+    bright_glyph = sum(min(pixels[px, bottom - 11]) > 178 for px in sample)
+    return dark_base >= 7 and light_edge >= 5 and bright_glyph >= 1
+
+
+def valid_name_mask(label):
+    bounds = label.getbbox()
+    if bounds is None:
+        return False
+    left, top, right, bottom = bounds
+    ink = label.histogram()[255]
+    width, height = right - left, bottom - top
+    if width < 14 or height < 12 or not 28 <= ink <= 0.58 * width * height:
+        return False
+    rows = label.crop(bounds).convert("L").tobytes()
+    solid_span = b"\xff" * 24
+    return all(solid_span not in rows[start:start + width] for start in range(0, len(rows), width))
+
+
+def read_name(frame, pixels, x, y, prefix):
+    left = right = x
+    while left > x - 59 and max(pixels[left, y + 1]) < 151:
+        left -= 1
+    while right < x + 59 and max(pixels[right, y + 1]) < 151:
+        right += 1
+    if right - left < 35:
+        return None
+    label = mask_from(frame.crop((left + 3, y - 20, right - 3, y - 2)))
+    if not valid_name_mask(label):
+        return None
+    start, _, end, _ = label.getbbox()
+    if abs(left + 3 + (start + end) / 2 - x) > 10:
+        return None
+    return normalize_variant(label, prefix)
+
+
+def team_at(frame, x, y, markers):
+    # Rescaling the game window can move the badge a few pixels within the card.
+    badges = [
+        frame.crop((x - 74 + dx, y - 75 + dy, x - 51 + dx, y - 51 + dy)).convert("L")
+        for dx in (0, -2, 2, -4, 4) for dy in range(-8, 9, 2)
+    ]
+    distances = [min(ImageStat.Stat(ImageChops.difference(badge, reference)).mean[0]
+                     for badge in badges) for reference in markers]
+    return 0 if min(distances, default=100) > 25 else distances.index(min(distances)) + 1
+
+
+def read_roster(frame, markers, prefix=None):
+    pixels = frame.load()
+    scores = {y: sum(label_has_text(pixels, x, y) for x in COLUMNS)
+              for y in range(TOP, BOTTOM + 1)}
+    def row_positions(base):
+        return [base + round(index * ROW_HEIGHT) for index in range(5)
+                if base + round(index * ROW_HEIGHT) <= BOTTOM]
+
+    base = max(range(TOP, TOP + round(ROW_HEIGHT)),
+               key=lambda y: sum(max(scores.get(row + offset, 0) for offset in (-1, 0, 1))
+                                 for row in row_positions(y)))
+    result = []
+    for row in row_positions(base):
+        for x in COLUMNS:
+            possible = [row + offset for offset in range(-4, 5)
+                        if label_has_text(pixels, x, row + offset)]
+            possible.sort(key=lambda line: sum(max(pixels[px, line]) < 150
+                                                for px in range(x - 35, x + 36)), reverse=True)
+            for y in possible:
+                name = read_name(frame, pixels, x, y, prefix)
+                if name is not None:
+                    card_y = y - 72
+                    result.append(Card(name, x, card_y, team_at(frame, x, card_y, markers), y))
+                    break
+    return result
+
+
+def choose_card(cards, completed, unavailable):
+    for card in cards:
+        if card.team or any(same_name(card.name, name) for name in (*completed, *unavailable)):
+            continue
+        return card
+    return None
+
+
+def slot_box(slot):
+    x, y = SLOTS[slot]
+    return x - 31, y - 20, x + 31, y + 24
+
+
+def slot_sample(frame, slot):
+    return frame.crop(slot_box(slot)).convert("RGB").resize(SLOT_SAMPLE_SIZE, Image.Resampling.BOX)
+
+
+def same_slot(frame, slot, saved, *, allow_lighting_change=False):
+    current = slot_sample(frame, slot)
+    difference = ImageChops.difference(current, saved)
+    if max(ImageStat.Stat(difference).mean) <= 16:
+        return True
+    if not allow_lighting_change:
+        return False
+
+    for current_channel, saved_channel in zip(current.split(), saved.split()):
+        differences = [actual - expected
+                       for actual, expected in zip(current_channel.getdata(), saved_channel.getdata())]
+        offset = sum(differences) / len(differences)
+        remaining_error = sum(abs(value - offset) for value in differences) / len(differences)
+        if abs(offset) > 28 or remaining_error > 16:
+            return False
+    return True
+
+
+def slot_changed(before, after, slot):
+    box = slot_box(slot)
+    difference = ImageChops.difference(before.crop(box), after.crop(box)).convert("L")
+    return sum(difference.histogram()[34:]) >= 235
+
+
+def swap_confirmed(before, after, slot, selected, markers):
+    return (team_at(before, selected.x, selected.y, markers) == 0 and
+            team_at(after, selected.x, selected.y, markers) == 1 and
+            (slot_changed(before, after, slot) or
+             all(same_slot(after, other, slot_sample(before, other))
+                 for other in range(len(SLOTS)) if other != slot)))
+
+
+def option_selected(frame, point):
+    x, y = point
+    check = frame.crop((x - 8, y - 8, x + 9, y + 9))
+    return sum(blue >= red + 23 and green >= red + 8
+               for red, green, blue in check.getdata()) >= 12
+
+
+class Inventory:
+    def __init__(self, game, profile_directory, report, checkpoint=None, codex_targets=None):
+        self.game = game
+        self.desktop = game.desktop
+        self.report = report
+        self.checkpoint = checkpoint if checkpoint is not None else Checkpoint(1)
+        self.markers = []
+        for name in ("上半队标记.png", "下半队标记.png"):
+            with Image.open(profile_directory / name) as image:
+                self.markers.append(image.convert("L"))
+        with Image.open(profile_directory / "星彩前缀.png") as image:
+            self.prefix = image.convert("1")
+
+        # Optional Kibo Codex unfinished-skill targeting
+        self._codex_enabled = bool(codex_targets and codex_targets.get("enabled"))
+        self._pending_names = {
+            re.sub(r"\s+", "", str(n))
+            for n in (codex_targets or {}).get("pendingNames", [])
+            if str(n).strip()
+        }
+        self._completed_names = {
+            re.sub(r"\s+", "", str(n))
+            for n in (codex_targets or {}).get("completedNames", [])
+            if str(n).strip()
+        }
+        self._remaining_casts = dict((codex_targets or {}).get("remainingCasts", {}))
+        self._ocr = None
+        self._ocr_cache: dict[bytes, str] = {}
+        self._last_selected_name: str = ""
+
+    def close(self):
+        if self._ocr is not None:
+            try:
+                self._ocr.close()
+            except Exception:
+                pass
+            self._ocr = None
+
+    def _get_ocr(self):
+        if self._ocr is None:
+            engine_dir = str(Path(__file__).resolve().parent.parent)
+            if engine_dir not in sys.path:
+                sys.path.insert(0, engine_dir)
+            from resource_updater import BoxOcrWorker  # type: ignore
+
+            self._ocr = BoxOcrWorker()
+        return self._ocr
+
+    def _ocr_card_name(self, frame, card: Card) -> str:
+        key = card.name.tobytes()
+        if key in self._ocr_cache:
+            return self._ocr_cache[key]
+        try:
+            ly = card.label_y or (card.y + 72)
+            x1 = max(0, card.x - 74)
+            y1 = max(0, ly - 26)
+            x2 = min(frame.width, card.x + 74)
+            y2 = min(frame.height, ly + 4)
+            crop_rgb = np.array(frame.crop((x1, y1, x2, y2)).convert("RGB"))
+            crop_bgr = crop_rgb[:, :, ::-1].copy()
+            raw = self._get_ocr().recognize(crop_bgr, scale=2.4).get("text", "")
+            cleaned = re.sub(r"[^一-龥]", "", raw)
+            for pfx in ("星彩", "异色", "闪光"):
+                if cleaned.startswith(pfx) and len(cleaned) > len(pfx):
+                    cleaned = cleaned[len(pfx):]
+            self._ocr_cache[key] = cleaned
+            return cleaned
+        except Exception:
+            self._ocr_cache[key] = ""
+            return ""
+
+    def _choose_card_with_codex(self, frame, cards, completed, unavailable):
+        if not self._codex_enabled or (not self._pending_names and not self._completed_names):
+            return choose_card(cards, completed, unavailable)
+
+        for card in cards:
+            if card.team or any(same_name(card.name, name) for name in (*completed, *unavailable)):
+                continue
+            cname = self._ocr_card_name(frame, card)
+            if not cname:
+                continue
+            if cname in self._completed_names:
+                continue
+            if self._pending_names:
+                matched = cname in self._pending_names or any(
+                    (cname in p or p in cname) and min(len(cname), len(p)) >= 2
+                    for p in self._pending_names
+                )
+                if not matched:
+                    continue
+            self._last_selected_name = cname
+            return card
+        return None
+
+    def require(self, *anchors, timeout=6):
+        self.game.wait(anchors, [], timeout, "未识别到「" + "、".join(anchors) + "」")
+
+    def open(self):
+        frame = self.desktop.capture()
+        if self.game.book.matches(frame, "圜影遗响提示"):
+            self.game.perform("关闭进场提示", [self.game.book.data["steps"]["enter"][1]])
+            frame = self.desktop.capture()
+        if self.game.book.matches(frame, "战斗界面"):
+            self.game.leave()
+            frame = self.desktop.capture()
+        if self.game.book.matches(frame, "时序暂停"):
+            self.game.perform("打开编队调整", self.game.book.data["steps"]["formation"])
+        elif self.game.book.matches(frame, "调整编队确认标题"):
+            self.game.perform("继续编队调整", self.game.book.data["steps"]["formation"][1:])
+        elif self.game.book.matches(frame, "筛选弹窗"):
+            self.desktop.click(2238, 338)
+        elif not self.game.book.matches(frame, "奇波候选栏"):
+            self.game.perform("打开奇波候选栏", self.game.book.data["steps"]["open_candidates"])
+        self.require("奇波候选栏")
+
+    def select_all_houses(self):
+        for _ in range(82):
+            if self.game.book.matches(self.desktop.capture(), "所有小屋"):
+                break
+            self.desktop.click(445, 298)
+            self.desktop.pause(0.25)
+        else:
+            raise RunStopped("未找到『所有小屋』")
+
+    def select_rating(self, rating):
+        self.require("所有小屋", "奇波候选栏")
+        self.desktop.click(165, 1261)
+        self.require("筛选弹窗")
+        self.desktop.click(1525, 1166)
+        self.desktop.pause(0.25)
+        self.require("筛选弹窗")
+        self.desktop.scroll(1050, 880, 18)
+        self.desktop.pause(0.40)
+        point = RATING_OPTIONS[rating]
+        for attempt in range(4):
+            self.require("筛选弹窗", "奇波评分区域")
+            if option_selected(self.desktop.capture(), point):
+                break
+            if attempt == 3:
+                raise AfterInputTimeout(f"没有确认「{rating}」评分已选中")
+            self.desktop.click(point[0] - 280, point[1])
+            self.desktop.pause(0.55)
+        self.desktop.click(1919, 1166)
+        self.require("所有小屋", "奇波候选栏")
+        self.scroll_to_top()
+        self.report(f"已筛选 {rating} 级奇波")
+
+    def scroll_to_top(self):
+        self.desktop.scroll(700, 751, 30)
+        self.desktop.move(1100, 1140)
+        self.desktop.pause(0.42)
+
+    def cards(self):
+        self.require("奇波候选栏", "所有小屋")
+        frame = self.desktop.capture()
+        return frame, read_roster(frame, self.markers, self.prefix)
+
+    def find(self, *, equipped_name=None):
+        progress = self.checkpoint
+        unavailable = [item.name for item in progress.equipped]
+        frame, before = self.cards()
+        still = 0
+        for _ in range(240):
+            if equipped_name is None:
+                match = self._choose_card_with_codex(frame, before, progress.completed, unavailable)
+            else:
+                match = next((card for card in before if card.team == 1 and
+                              same_name(card.name, equipped_name)), None)
+            if match is not None:
+                return match
+            self.desktop.scroll(760, 812, -1)
+            self.desktop.move(1100, 1140)
+            self.desktop.pause(0.38)
+            frame, after = self.cards()
+            unchanged = (len(before) == len(after) and
+                         all(a.x == b.x and abs(a.y - b.y) < 4 and same_name(a.name, b.name)
+                             for a, b in zip(before, after)))
+            still = still + 1 if unchanged else 0
+            if still == 2:
+                return None
+            before = after
+        raise RunStopped("奇波列表滚动次数超出上限")
+
+    def prepare(self):
+        progress = self.checkpoint
+        if not progress.equipped and progress.rank >= len(RATINGS):
+            return 0
+        self.open()
+        self.desktop.move(1100, 1140)
+        self.desktop.pause(0.40)
+        frame = self.desktop.capture()
+        for slot, item in enumerate(progress.equipped):
+            if not same_slot(frame, slot, item.sample, allow_lighting_change=True):
+                raise RunStopped(f"第 {slot + 1} 槽与断点记录不符。请恢复该槽原奇波后继续")
+        while len(progress.equipped) < len(SLOTS) and progress.rank < len(RATINGS):
+            rating = RATINGS[progress.rank]
+            if not self.assign(len(progress.equipped), rating):
+                progress.rank += 1
+                progress.save()
+                self.report(f"{rating} 级已无可选奇波，继续下一评分")
+        if progress.equipped and not progress.ready:
+            progress.ready = True
+            progress.save()
+        return len(progress.equipped)
+
+    def assign(self, slot, rating):
+        self.require("奇波候选栏")
+        self.desktop.click(*SLOTS[slot])
+        self.desktop.pause(0.30)
+        self.require("奇波候选栏")
+        self.select_all_houses()
+        self.select_rating(rating)
+        pending = self.checkpoint.pending_swap
+        if pending is not None:
+            if valid_name_mask(pending.name):
+                frame = self.desktop.capture()
+                if not same_slot(frame, slot, pending.sample, allow_lighting_change=True):
+                    if self.find(equipped_name=pending.name) is not None:
+                        self.checkpoint.finish_swap(slot_sample(frame, slot))
+                        self.report(f"已核对第 {slot + 1} 槽中断前的换装")
+                        return True
+                    self.scroll_to_top()
+            self.checkpoint.finish_swap(None)
+            self.report(f"第 {slot + 1} 槽上次换装待核对，正在自动重新挑选")
+        card = self.find()
+        if card is None:
+            return False
+        before = self.desktop.capture()
+        self.checkpoint.pending_swap = Equipped(card.name, slot_sample(before, slot))
+        self.checkpoint.save()
+        self.desktop.click(card.x, card.y)
+        self.desktop.pause(0.25)
+        self.desktop.move(1100, 1140)
+        deadline = time.monotonic() + 4
+        matching_frames = 0
+        while time.monotonic() < deadline:
+            after = self.desktop.capture()
+            if swap_confirmed(before, after, slot, card, self.markers):
+                matching_frames += 1
+                if matching_frames >= 2:
+                    break
+            else:
+                matching_frames = 0
+            self.desktop.pause(0.20)
+        else:
+            raise AfterInputTimeout(f"未确认 {slot + 1} 号角色装上所选奇波")
+        self.checkpoint.finish_swap(slot_sample(after, slot))
+        if self._last_selected_name:
+            rem = self._remaining_casts.get(self._last_selected_name)
+            suffix = f"（图鉴待补 {rem} 次）" if rem else ""
+            self.report(f"第 {slot + 1} 槽已换上 {rating} 级「{self._last_selected_name}」{suffix}")
+            self._last_selected_name = ""
+        else:
+            self.report(f"第 {slot + 1} 槽已换上 {rating} 级奇波")
+        return True
+
+    def complete(self):
+        self.checkpoint.finish_batch()

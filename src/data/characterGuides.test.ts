@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { ASCENSION_STAGES, CHARACTER_GUIDES } from "./characterGuides";
+
+const KNOWN_AVATAR_IDS = new Set([
+  "10021", "10032", "10037", "10071", "10076", "10083", "10122", "10146", "10147",
+  "10154", "10196", "10218", "10219", "10220", "10221", "10237", "10238", "10239",
+  "10240", "10241", "10255", "101003", "101007", "101008", "101010", "101014",
+  "102001", "103002", "107001", "107002", "107003", "108001", "108002", "108003",
+  "108005", "109001", "109002", "111001", "112001", "112002", "199001", "199002",
+  "199003", "199008",
+]);
+
+describe("characterGuides data integrity", () => {
+  it("contains unique character entries with valid avatar IDs, sets, domains, and kibos", () => {
+    expect(CHARACTER_GUIDES.length).toBeGreaterThanOrEqual(20);
+    expect(ASCENSION_STAGES.length).toBe(4);
+    const seen = new Set<string>();
+    for (const ch of CHARACTER_GUIDES) {
+      expect(seen.has(ch.id)).toBe(false);
+      seen.add(ch.id);
+      expect(KNOWN_AVATAR_IDS.has(ch.id)).toBe(true);
+      expect(ch.elements.length).toBeGreaterThan(0);
+      expect(ch.primarySet.domains.length).toBeGreaterThan(0);
+      expect(ch.sigils.length).toBeGreaterThan(0);
+      for (const sg of ch.sigils) {
+        if (sg.iconId) {
+          expect(KNOWN_AVATAR_IDS.has(sg.iconId)).toBe(true);
+        }
+      }
+      expect(ch.kibos.length).toBeGreaterThan(0);
+      expect(ch.dpsTierNote.trim().length).toBeGreaterThan(0);
+      expect(ch.teammates.length).toBeGreaterThanOrEqual(2);
+      for (const tm of ch.teammates) {
+        expect(KNOWN_AVATAR_IDS.has(tm.characterId)).toBe(true);
+        expect(tm.kiboLoadout.length).toBeGreaterThan(0);
+      }
+    }
+  });
+});

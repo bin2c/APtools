@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  analyzeGachaRecords,
+  evaluateGachaLuckTitle,
+  exportGachaPortableJson,
+  parseGachaImportJson,
+} from "./gachaAnalyzer";
+
+describe("gachaAnalyzer (lsxy-gacha & UIGF dual compatibility)", () => {
+  it("parses lsxy-gacha records, preserves ten-pull order, and computes exact pity", () => {
+    const sample = JSON.stringify({
+      format: "lsxy-gacha",
+      schema_version: 1,
+      account: { uid: "14156901709" },
+      records: [
+        {
+          record_id: "100",
+          reward_index: 0,
+          gacha_type: 1,
+          pool_id: 1001,
+          pool_name: "桃笺为契",
+          item_type: 9,
+          item_id: 10034,
+          name: "五谷丰登",
+          stars: 3,
+          gacha_time_raw: "1795711862",
+          display_time_utc8: "2026-11-27T00:51:02+08:00",
+        },
+        {
+          record_id: "100",
+          reward_index: 1,
+          gacha_type: 1,
+          pool_id: 1001,
+          pool_name: "桃笺为契",
+          item_type: 1,
+          item_id: 101008,
+          name: "佩佩",
+          stars: 5,
+          gacha_time_raw: "1795711862",
+          display_time_utc8: "2026-11-27T00:51:02+08:00",
+        },
+        {
+          record_id: "101",
+          reward_index: 0,
+          gacha_type: 1,
+          pool_id: 1001,
+          pool_name: "桃笺为契",
+          item_type: 1,
+          item_id: 102001,
+          name: "莉莉",
+          stars: 4,
+          gacha_time_raw: "1795712000",
+          display_time_utc8: "2026-11-27T00:53:20+08:00",
+        },
+        {
+          record_id: "200",
+          reward_index: 0,
+          gacha_type: 9,
+          pool_id: 9001,
+          pool_name: "恒常观测",
+          item_type: 1,
+          item_id: 103002,
+          name: "红宝石",
+          stars: 5,
+          gacha_time_raw: "1795666139",
+          display_time_utc8: "2026-11-26T12:08:59+08:00",
+        },
+      ],
+    });
+
+    const parsed = parseGachaImportJson(sample);
+    expect(parsed.uid).toBe("14156901709");
+    expect(parsed.records).toHaveLength(4);
+
+    const analysis = analyzeGachaRecords(parsed.records);
+    expect(analysis.totalPulls).toBe(4);
+    expect(analysis.fiveStarCount).toBe(2);
+    expect(analysis.fourStarCount).toBe(1);
+    expect(analysis.threeStarCount).toBe(1);
+
+    const cat1 = analysis.pools.find((p) => p.category.code === 1)!;
+    expect(cat1.totalPulls).toBe(3);
+    expect(cat1.fiveStarHistory[0].itemName).toBe("佩佩");
+    expect(cat1.fiveStarHistory[0].pityUsed).toBe(2);
+    expect(cat1.currentPity).toBe(1);
+    expect(cat1.remainingToHardPity).toBe(79);
+
+    const cat9 = analysis.pools.find((p) => p.category.code === 9)!;
+    expect(cat9.fiveStarHistory[0].itemName).toBe("红宝石");
+    expect(cat9.fiveStarHistory[0].pityUsed).toBe(1);
+    expect(cat9.currentPity).toBe(0);
+  });
+
+  it("parses UIGF list format and round-trips portable export", () => {
+    const uigf = JSON.stringify({
+      info: { uid: "998877" },
+      list: [
+        {
+          id: "90001",
+          gacha_type: "2",
+          item_type: "灵子",
+          item_id: "10021",
+          name: "修行中",
+          rank_type: "5",
+          time: "2026-12-01 12:00:00",
+        },
+      ],
+    });
+
+    const parsed = parseGachaImportJson(uigf);
+    expect(parsed.uid).toBe("998877");
+    expect(parsed.records[0].stars).toBe(5);
+    expect(parsed.records[0].itemType).toBe(9);
+
+    const exported = exportGachaPortableJson(parsed.uid, parsed.records);
+    const reparsed = parseGachaImportJson(exported);
+    expect(reparsed.records).toHaveLength(1);
+    expect(reparsed.records[0].itemName).toBe("修行中");
+
+    // Regression: space-separated timestamp that already includes timezone offset must not double-append +08:00
+    const withTz = JSON.stringify({
+      info: { uid: "998877" },
+      list: [
+        {
+          id: "90002",
+          gacha_type: "2",
+          item_type: "灵子",
+          item_id: "10021",
+          name: "修行中",
+          rank_type: "5",
+          time: "2026-12-01 12:00:00+08:00",
+        },
+      ],
+    });
+    const parsedTz = parseGachaImportJson(withTz);
+    expect(parsedTz.records[0].pulledAtUnix).toBe(Math.floor(Date.parse("2026-12-01T12:00:00+08:00") / 1000));
+  });
+
+  it("evaluates expected pity and luck titles accurately across tiers", () => {
+    expect(evaluateGachaLuckTitle(24, 62.5).title).toBe("究极欧皇");
+    expect(evaluateGachaLuckTitle(39, 62.5).title).toBe("大欧皇");
+    expect(evaluateGachaLuckTitle(52, 62.5).title).toBe("欧皇");
+    expect(evaluateGachaLuckTitle(61, 62.5).title).toBe("稳健旅者");
+    expect(evaluateGachaLuckTitle(69, 62.5).title).toBe("略非旅者");
+    expect(evaluateGachaLuckTitle(74, 62.5).title).toBe("非酋");
+    expect(evaluateGachaLuckTitle(78, 62.5).title).toBe("大非酋");
+    expect(evaluateGachaLuckTitle(null, 62.5, 72, 80).title).toBe("蓄力待爆");
+  });
+});

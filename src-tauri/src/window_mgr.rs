@@ -1,0 +1,883 @@
+use crate::models::{GameLauncherOption, GameWindowInfo, WindowStatusSnapshot};
+
+#[derive(Debug, Clone, Copy)]
+pub struct MonitorWorkRect {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::collections::HashSet;
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Path, PathBuf};
+
+    use windows::core::{PCWSTR, PWSTR};
+    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+    };
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER,
+        HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClientRect, GetSystemMetrics, GetWindowLongW, GetWindowRect,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+        IsWindowVisible, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW,
+        SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SM_CXSCREEN,
+        SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOWNORMAL, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    };
+
+    use super::{GameLauncherOption, GameWindowInfo, MonitorWorkRect, WindowStatusSnapshot};
+
+    fn is_likely_game_window(title: &str, process_name: &str) -> bool {
+        let t = title.trim().to_lowercase();
+        let p = process_name.trim().to_lowercase();
+
+        // Never list browsers, file managers, editors, terminals, chat/media apps, launchers, or helpers
+        const EXCLUDED_EXES: &[&str] = &[
+            "chrome.exe",
+            "msedge.exe",
+            "firefox.exe",
+            "brave.exe",
+            "opera.exe",
+            "vivaldi.exe",
+            "qqbrowser.exe",
+            "360se.exe",
+            "360chrome.exe",
+            "sogouexplorer.exe",
+            "quark.exe",
+            "explorer.exe",
+            "cmd.exe",
+            "powershell.exe",
+            "pwsh.exe",
+            "windowsterminal.exe",
+            "conhost.exe",
+            "taskmgr.exe",
+            "applicationframehost.exe",
+            "code.exe",
+            "cursor.exe",
+            "antigravity.exe",
+            "devenv.exe",
+            "notepad.exe",
+            "notepad++.exe",
+            "python.exe",
+            "pythonw.exe",
+            "aptools.exe",
+            "azpr-tools.exe",
+            "apbettermap.exe",
+            "qq.exe",
+            "wechat.exe",
+            "weixin.exe",
+            "discord.exe",
+            "telegram.exe",
+            "dingtalk.exe",
+            "feishu.exe",
+            "obs64.exe",
+            "obs32.exe",
+            "potplayermini64.exe",
+            "vlc.exe",
+            "bilibili.exe",
+            "douyin.exe",
+            "wps.exe",
+            "winword.exe",
+            "excel.exe",
+        ];
+        if EXCLUDED_EXES.contains(&p.as_str()) {
+            return false;
+        }
+
+        let excluded_keywords = [
+            "helper",
+            "crashhandler",
+            "crashreport",
+            "sdk_browser",
+            "webview",
+            "launcher",
+            "updater",
+            "uninstall",
+            "setup",
+            "installer",
+            "aptools",
+            "azprtools",
+        ];
+        if excluded_keywords.iter().any(|k| t.contains(k) || p.contains(k)) {
+            return false;
+        }
+
+        // Primary match: actual Azur Promilia game executable
+        if p.contains("azurpromilia") || p.contains("promilia") {
+            return true;
+        }
+
+        // Fallback match: exact/short game window title (avoids web pages / folders / long titles)
+        matches!(
+            t.as_str(),
+            "蓝色星原：旅谣" | "蓝色星原:旅谣" | "蓝色星原" | "azur promilia" | "azurpromilia"
+        )
+    }
+
+    fn read_process_name(pid: u32) -> String {
+        unsafe {
+            let handle = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(h) => h,
+                Err(_) => return format!("pid-{pid}"),
+            };
+            let mut buf = [0u16; 512];
+            let mut size = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(buf.as_mut_ptr()),
+                &mut size,
+            )
+            .is_ok();
+            let _ = CloseHandle(handle);
+            if !ok || size == 0 {
+                return format!("pid-{pid}");
+            }
+            let full = OsString::from_wide(&buf[..size as usize])
+                .to_string_lossy()
+                .to_string();
+            std::path::Path::new(&full)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(full)
+        }
+    }
+
+    fn read_window_title(hwnd: HWND) -> String {
+        unsafe {
+            let len = GetWindowTextLengthW(hwnd);
+            if len <= 0 {
+                return String::new();
+            }
+            let mut buf = vec![0u16; (len + 1) as usize];
+            let copied = GetWindowTextW(hwnd, &mut buf);
+            if copied <= 0 {
+                return String::new();
+            }
+            OsString::from_wide(&buf[..copied as usize])
+                .to_string_lossy()
+                .trim()
+                .to_string()
+        }
+    }
+
+    fn read_client_size(hwnd: HWND) -> (i32, i32) {
+        unsafe {
+            let mut rect = RECT::default();
+            if GetClientRect(hwnd, &mut rect).is_ok() {
+                (rect.right - rect.left, rect.bottom - rect.top)
+            } else {
+                (0, 0)
+            }
+        }
+    }
+
+    unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let title = read_window_title(hwnd);
+        if title.is_empty() || title == "APtools" || title == "AzPrTools" || title == "Program Manager" {
+            return BOOL(1);
+        }
+        let is_minimized = IsIconic(hwnd).as_bool();
+        let (width, height) = read_client_size(hwnd);
+        if !is_minimized && (width < 200 || height < 150) {
+            return BOOL(1);
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            return BOOL(1);
+        }
+        // Skip invisible/floating tool windows (HUDs, splashes, overlays)
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+            return BOOL(1);
+        }
+        let process_name = read_process_name(pid);
+        if !is_likely_game_window(&title, &process_name) {
+            return BOOL(1);
+        }
+
+        let list = &mut *(lparam.0 as *mut Vec<GameWindowInfo>);
+        list.push(GameWindowInfo {
+            hwnd: hwnd.0 as isize,
+            title,
+            process_name,
+            pid,
+            width,
+            height,
+            is_minimized,
+            is_recommended: true,
+        });
+        BOOL(1)
+    }
+
+    pub fn list_windows() -> Vec<GameWindowInfo> {
+        let mut results: Vec<GameWindowInfo> = Vec::new();
+        unsafe {
+            let ptr = &mut results as *mut Vec<GameWindowInfo>;
+            let _ = EnumWindows(Some(enum_callback), LPARAM(ptr as isize));
+        }
+        results.sort_by(|a, b| {
+            b.is_recommended
+                .cmp(&a.is_recommended)
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        });
+        results
+    }
+
+    pub fn inspect_window(hwnd_raw: isize) -> WindowStatusSnapshot {
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+        unsafe {
+            if !IsWindow(hwnd).as_bool() {
+                return WindowStatusSnapshot {
+                    bound: false,
+                    hwnd: None,
+                    title: None,
+                    process_name: None,
+                    width: 0,
+                    height: 0,
+                    is_alive: false,
+                    is_minimized: false,
+                };
+            }
+            let title = read_window_title(hwnd);
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let process_name = read_process_name(pid);
+            let (width, height) = read_client_size(hwnd);
+            let is_minimized = IsIconic(hwnd).as_bool();
+            WindowStatusSnapshot {
+                bound: true,
+                hwnd: Some(hwnd_raw),
+                title: Some(title),
+                process_name: Some(process_name),
+                width,
+                height,
+                is_alive: true,
+                is_minimized,
+            }
+        }
+    }
+
+    pub fn apply_window_opacity(hwnd_raw: isize, opacity: f64) -> Result<(), String> {
+        let clamped = opacity.clamp(0.35, 1.0);
+        let alpha = (clamped * 255.0).round() as u8;
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+        unsafe {
+            let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            if (ex_style & WS_EX_LAYERED.0 as i32) == 0 {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_LAYERED.0 as i32);
+            }
+            SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), alpha, LWA_ALPHA)
+                .map_err(|e| format!("Failed to set window opacity: {e}"))
+        }
+    }
+
+    pub fn focus_window(hwnd_raw: isize) -> Result<(), String> {
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+        unsafe {
+            if !IsWindow(hwnd).as_bool() {
+                return Err("游戏窗口句柄已失效".to_string());
+            }
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(hwnd);
+        }
+        Ok(())
+    }
+
+    pub fn should_minimize_for_game(app_hwnd_raw: isize, game_hwnd_raw: isize) -> bool {
+        if app_hwnd_raw == 0 || game_hwnd_raw == 0 {
+            return true;
+        }
+        let app_hwnd = HWND(app_hwnd_raw as *mut std::ffi::c_void);
+        let game_hwnd = HWND(game_hwnd_raw as *mut std::ffi::c_void);
+        unsafe {
+            if !IsWindow(app_hwnd).as_bool() || !IsWindow(game_hwnd).as_bool() {
+                return true;
+            }
+            let app_mon = MonitorFromWindow(app_hwnd, MONITOR_DEFAULTTONEAREST);
+            let game_mon = MonitorFromWindow(game_hwnd, MONITOR_DEFAULTTONEAREST);
+            if !app_mon.is_invalid() && !game_mon.is_invalid() && app_mon != game_mon {
+                // Dual-monitor / multi-monitor setup: APtools sits on another display.
+                return false;
+            }
+            let mut app_rect = RECT::default();
+            let mut game_rect = RECT::default();
+            if GetWindowRect(app_hwnd, &mut app_rect).is_ok()
+                && GetWindowRect(game_hwnd, &mut game_rect).is_ok()
+            {
+                let overlaps = app_rect.left < game_rect.right
+                    && app_rect.right > game_rect.left
+                    && app_rect.top < game_rect.bottom
+                    && app_rect.bottom > game_rect.top;
+                return overlaps;
+            }
+        }
+        true
+    }
+
+    pub fn get_client_screen_rect(hwnd_raw: isize) -> Option<MonitorWorkRect> {
+        if hwnd_raw == 0 {
+            return None;
+        }
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+            if !IsWindow(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+                return None;
+            }
+            let mut rect = RECT::default();
+            if GetClientRect(hwnd, &mut rect).is_err() {
+                return None;
+            }
+            let w = rect.right - rect.left;
+            let h = rect.bottom - rect.top;
+            if w < 320 || h < 180 {
+                return None;
+            }
+            let mut pt = POINT { x: 0, y: 0 };
+            if !ClientToScreen(hwnd, &mut pt).as_bool() {
+                return None;
+            }
+            Some(MonitorWorkRect {
+                left: pt.x,
+                top: pt.y,
+                width: w,
+                height: h,
+            })
+        }
+    }
+
+    pub fn get_monitor_work_area(hwnd_raw: isize) -> MonitorWorkRect {
+        unsafe {
+            let hwnd = if hwnd_raw != 0 {
+                HWND(hwnd_raw as *mut std::ffi::c_void)
+            } else {
+                HWND::default()
+            };
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !mon.is_invalid() && GetMonitorInfoW(mon, &mut info).as_bool() {
+                let r = info.rcWork;
+                return MonitorWorkRect {
+                    left: r.left,
+                    top: r.top,
+                    width: (r.right - r.left).max(640),
+                    height: (r.bottom - r.top).max(400),
+                };
+            }
+            MonitorWorkRect {
+                left: 0,
+                top: 0,
+                width: GetSystemMetrics(SM_CXSCREEN).max(1280),
+                height: GetSystemMetrics(SM_CYSCREEN).max(720),
+            }
+        }
+    }
+
+    pub fn make_hud_noactivate_topmost(
+        hud_hwnd_raw: isize,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        interactive: bool,
+    ) {
+        if hud_hwnd_raw == 0 {
+            return;
+        }
+        let hwnd = HWND(hud_hwnd_raw as *mut std::ffi::c_void);
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let base_flags = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST).0 as i32;
+            let transparent_flag = WS_EX_TRANSPARENT.0 as i32;
+            let next_ex = if interactive {
+                (ex | base_flags) & !transparent_flag
+            } else {
+                ex | base_flags | transparent_flag
+            };
+            if next_ex != ex {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, next_ex);
+            }
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn read_reg_sz(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
+        unsafe {
+            let sub_w = to_wide(subkey);
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(root, PCWSTR(sub_w.as_ptr()), 0, KEY_READ, &mut hkey).is_err() {
+                return None;
+            }
+            let val_w = to_wide(value_name);
+            let mut kind = 0u32;
+            let mut buf = [0u8; 1024];
+            let mut size = buf.len() as u32;
+            let ok = RegQueryValueExW(
+                hkey,
+                PCWSTR(val_w.as_ptr()),
+                None,
+                Some(&mut kind as *mut u32 as _),
+                Some(buf.as_mut_ptr()),
+                Some(&mut size),
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+            if !ok || size < 2 || kind != REG_SZ.0 {
+                return None;
+            }
+            let u16_slice = std::slice::from_raw_parts(buf.as_ptr() as *const u16, (size as usize) / 2);
+            let trimmed = u16_slice
+                .iter()
+                .take_while(|&&c| c != 0)
+                .copied()
+                .collect::<Vec<u16>>();
+            let out = OsString::from_wide(&trimmed).to_string_lossy().trim().to_string();
+            if out.is_empty() { None } else { Some(out) }
+        }
+    }
+
+    fn enum_reg_subkeys(root: HKEY, subkey: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        unsafe {
+            let sub_w = to_wide(subkey);
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(root, PCWSTR(sub_w.as_ptr()), 0, KEY_READ, &mut hkey).is_err() {
+                return names;
+            }
+            let mut idx = 0u32;
+            loop {
+                let mut name_buf = [0u16; 256];
+                let mut len = name_buf.len() as u32;
+                let res = RegEnumKeyExW(
+                    hkey,
+                    idx,
+                    PWSTR(name_buf.as_mut_ptr()),
+                    &mut len,
+                    None,
+                    PWSTR::null(),
+                    None,
+                    None,
+                );
+                if res.is_err() {
+                    break;
+                }
+                names.push(
+                    OsString::from_wide(&name_buf[..len as usize])
+                        .to_string_lossy()
+                        .to_string(),
+                );
+                idx += 1;
+            }
+            let _ = RegCloseKey(hkey);
+        }
+        names
+    }
+
+    fn push_unique(
+        out: &mut Vec<GameLauncherOption>,
+        seen: &mut HashSet<String>,
+        id: String,
+        name: String,
+        kind: &str,
+        target: String,
+        source: &str,
+        exists: bool,
+    ) {
+        let key = target.trim().trim_matches('"').to_lowercase();
+        if key.is_empty() || !seen.insert(key) {
+            return;
+        }
+        out.push(GameLauncherOption {
+            id,
+            name,
+            kind: kind.to_string(),
+            target: target.trim().trim_matches('"').to_string(),
+            source: source.to_string(),
+            exists,
+        });
+    }
+
+    fn scan_shortcuts_dir(
+        dir: &Path,
+        depth: usize,
+        out: &mut Vec<GameLauncherOption>,
+        seen: &mut HashSet<String>,
+    ) {
+        if depth > 2 || !dir.is_dir() {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                scan_shortcuts_dir(&p, depth + 1, out, seen);
+                continue;
+            }
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if ext != "lnk" && ext != "url" {
+                continue;
+            }
+            let fname = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            let low = fname.to_lowercase();
+            if low.contains("卸载") || low.contains("uninstall") || low.contains("直播") || low.contains("投稿") {
+                continue;
+            }
+            let kind = if low.contains("星原") || low.contains("azur") || low.contains("promilia") {
+                "official"
+            } else if ["bilibili", "哔哩", "taptap", "wegame", "steam", "epic"]
+                .iter()
+                .any(|k| low.contains(k))
+            {
+                "platform"
+            } else {
+                continue;
+            };
+            push_unique(
+                out,
+                seen,
+                format!("shortcut:{fname}"),
+                fname.clone(),
+                kind,
+                p.to_string_lossy().to_string(),
+                "桌面 / 开始菜单快捷方式",
+                true,
+            );
+        }
+    }
+
+    pub fn detect_game_launchers(custom_path: &str) -> Vec<GameLauncherOption> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+
+        // 1. User-saved custom launcher path / URI
+        let trimmed_custom = custom_path.trim();
+        if !trimmed_custom.is_empty() {
+            let is_uri = trimmed_custom.contains("://");
+            let exists = is_uri || Path::new(trimmed_custom).exists();
+            push_unique(
+                &mut out,
+                &mut seen,
+                "custom".to_string(),
+                "自定义启动器".to_string(),
+                "custom",
+                trimmed_custom.to_string(),
+                "手动配置",
+                exists,
+            );
+        }
+
+        // 2. Registry HKCU\Software\AzurPromilia\* (game direct exe + sibling launcher exe)
+        for sub in enum_reg_subkeys(HKEY_CURRENT_USER, r"Software\AzurPromilia") {
+            let full_sub = format!(r"Software\AzurPromilia\{sub}");
+            let Some(install_dir) = read_reg_sz(HKEY_CURRENT_USER, &full_sub, "Path") else {
+                continue;
+            };
+            let exe_name = read_reg_sz(HKEY_CURRENT_USER, &full_sub, "Exe")
+                .unwrap_or_else(|| "AzurPromilia.exe".to_string());
+            let dir_path = PathBuf::from(&install_dir);
+            let game_exe = dir_path.join(&exe_name);
+            if game_exe.is_file() {
+                push_unique(
+                    &mut out,
+                    &mut seen,
+                    format!("direct:{sub}"),
+                    "蓝色星原：旅谣（直连客户端）".to_string(),
+                    "direct",
+                    game_exe.to_string_lossy().to_string(),
+                    "游戏注册表路径",
+                    true,
+                );
+            }
+            // Check parent/install dir for official Launcher.exe
+            let search_dirs = [
+                Some(dir_path.as_path()),
+                dir_path.parent(),
+            ];
+            for candidate_dir in search_dirs.into_iter().flatten() {
+                if let Ok(entries) = std::fs::read_dir(candidate_dir) {
+                    for ent in entries.flatten() {
+                        let p = ent.path();
+                        if !p.is_file() {
+                            continue;
+                        }
+                        let name_low = p
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        if name_low.ends_with(".exe")
+                            && (name_low.contains("launcher")
+                                || name_low.contains("启动")
+                                || name_low.contains("manjuu"))
+                        {
+                            let stem = p
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("官方启动器")
+                                .to_string();
+                            push_unique(
+                                &mut out,
+                                &mut seen,
+                                format!("official:{stem}"),
+                                format!("{stem}（官方启动器）"),
+                                "official",
+                                p.to_string_lossy().to_string(),
+                                "游戏目录探测",
+                                true,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Uninstall registry keys across all common launchers
+        for (root, base_key) in [
+            (HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        ] {
+            for sub in enum_reg_subkeys(root, base_key) {
+                let full = format!(r"{base_key}\{sub}");
+                let Some(dname) = read_reg_sz(root, &full, "DisplayName") else {
+                    continue;
+                };
+                let low = dname.to_lowercase();
+                if low.contains("直播") || low.contains("投稿") || low.contains("redist") {
+                    continue;
+                }
+                let matched = ["星原", "azur", "promilia", "manjuu", "bilibili", "哔哩", "taptap", "wegame", "steam", "epic games launcher"]
+                    .iter()
+                    .any(|k| low.contains(k));
+                if !matched {
+                    continue;
+                }
+                if let Some(icon_raw) = read_reg_sz(root, &full, "DisplayIcon") {
+                    let exe_part = icon_raw.split(',').next().unwrap_or("").trim().trim_matches('"');
+                    if exe_part.to_lowercase().ends_with(".exe") && Path::new(exe_part).is_file() {
+                        let kind = if low.contains("星原") || low.contains("azur") || low.contains("manjuu") {
+                            "official"
+                        } else {
+                            "platform"
+                        };
+                        push_unique(
+                            &mut out,
+                            &mut seen,
+                            format!("uninst:{sub}"),
+                            dname.clone(),
+                            kind,
+                            exe_part.to_string(),
+                            "系统已安装程序",
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+
+        // 4. Steam & WeGame & TapTap & Bilibili registry quick check
+        if let Some(steam_exe) = read_reg_sz(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamExe") {
+            let normalized = steam_exe.replace('/', "\\");
+            if Path::new(&normalized).is_file() {
+                push_unique(
+                    &mut out,
+                    &mut seen,
+                    "platform:steam".to_string(),
+                    "Steam 启动器".to_string(),
+                    "platform",
+                    normalized,
+                    "Steam 注册表",
+                    true,
+                );
+            }
+        }
+        if let Some(wegame_dir) = read_reg_sz(HKEY_CURRENT_USER, r"Software\Tencent\WeGame", "Path")
+            .or_else(|| read_reg_sz(HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Tencent\WeGame", "InstallPath"))
+        {
+            let exe = Path::new(&wegame_dir).join("wegame.exe");
+            if exe.is_file() {
+                push_unique(
+                    &mut out,
+                    &mut seen,
+                    "platform:wegame".to_string(),
+                    "WeGame 启动器".to_string(),
+                    "platform",
+                    exe.to_string_lossy().to_string(),
+                    "WeGame 注册表",
+                    true,
+                );
+            }
+        }
+
+        // 5. Desktop & Start Menu shortcuts (*.lnk / *.url)
+        for env_key in ["USERPROFILE", "PUBLIC", "APPDATA", "ProgramData"] {
+            if let Ok(base) = std::env::var(env_key) {
+                let candidate = match env_key {
+                    "USERPROFILE" | "PUBLIC" => PathBuf::from(base).join("Desktop"),
+                    _ => PathBuf::from(base).join("Microsoft\\Windows\\Start Menu\\Programs"),
+                };
+                scan_shortcuts_dir(&candidate, 0, &mut out, &mut seen);
+            }
+        }
+
+        out
+    }
+
+    pub fn launch_target(target: &str) -> Result<(), String> {
+        let clean = target.trim().trim_matches('"');
+        if clean.is_empty() {
+            return Err("启动目标路径不能为空".to_string());
+        }
+        let is_uri = clean.contains("://");
+        if !is_uri && !Path::new(clean).exists() {
+            return Err(format!("找不到启动器或游戏文件：{clean}"));
+        }
+
+        let op_w = to_wide("open");
+        let file_w = to_wide(clean);
+        let dir_str = if !is_uri {
+            Path::new(clean)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let dir_w = to_wide(&dir_str);
+
+        unsafe {
+            let hinst = ShellExecuteW(
+                HWND::default(),
+                PCWSTR(op_w.as_ptr()),
+                PCWSTR(file_w.as_ptr()),
+                PCWSTR::null(),
+                if dir_str.is_empty() {
+                    PCWSTR::null()
+                } else {
+                    PCWSTR(dir_w.as_ptr())
+                },
+                SW_SHOWNORMAL,
+            );
+            if (hinst.0 as isize) <= 32 {
+                return Err(format!("启动失败（系统返回码 {}），若目标需管理员权限请以管理员身份运行本软件。", hinst.0 as isize));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::{GameWindowInfo, MonitorWorkRect, WindowStatusSnapshot};
+
+    pub fn list_windows() -> Vec<GameWindowInfo> {
+        Vec::new()
+    }
+
+    pub fn inspect_window(_hwnd_raw: isize) -> WindowStatusSnapshot {
+        WindowStatusSnapshot {
+            bound: false,
+            hwnd: None,
+            title: None,
+            process_name: None,
+            width: 0,
+            height: 0,
+            is_alive: false,
+            is_minimized: false,
+        }
+    }
+
+    pub fn apply_window_opacity(_hwnd_raw: isize, _opacity: f64) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn focus_window(_hwnd_raw: isize) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn should_minimize_for_game(_app_hwnd_raw: isize, _game_hwnd_raw: isize) -> bool {
+        true
+    }
+
+    pub fn get_client_screen_rect(_hwnd_raw: isize) -> Option<MonitorWorkRect> {
+        None
+    }
+
+    pub fn get_monitor_work_area(_hwnd_raw: isize) -> MonitorWorkRect {
+        MonitorWorkRect {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1080,
+        }
+    }
+
+    pub fn make_hud_noactivate_topmost(
+        _hud_hwnd_raw: isize,
+        _x: i32,
+        _y: i32,
+        _width: i32,
+        _height: i32,
+        _interactive: bool,
+    ) {
+    }
+
+    pub fn detect_game_launchers(_custom_path: &str) -> Vec<super::GameLauncherOption> {
+        Vec::new()
+    }
+
+    pub fn launch_target(_target: &str) -> Result<(), String> {
+        Err("当前平台不支持 Windows 启动器调用".to_string())
+    }
+}
+
+pub use imp::{
+    apply_window_opacity, detect_game_launchers, focus_window, get_client_screen_rect,
+    get_monitor_work_area, inspect_window, launch_target, list_windows,
+    make_hud_noactivate_topmost, should_minimize_for_game,
+};

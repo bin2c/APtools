@@ -1,0 +1,719 @@
+import { create } from "zustand";
+import { playBuiltinSound, stopAlarmSound } from "@/services/audioAlert";
+import { DEFAULT_SETTINGS, nativeBridge } from "@/services/nativeBridge";
+import {
+  DEFAULT_STAMINA_PROFILE,
+  DEFAULT_STAMINA_SYNC_STATUS,
+  staminaBridge,
+} from "@/services/staminaBridge";
+import type {
+  AccountProfileSummary,
+  AccountSyncState,
+  AlarmRule,
+  AppLogCategory,
+  AppLogEntry,
+  AppLogLevel,
+  AppSettings,
+  GameLauncherOption,
+  GameWindowInfo,
+  NavModuleId,
+  StarMonitorState,
+  UpdateCheckResult,
+  WindowStatusSnapshot,
+} from "@/types/app";
+import type { MapKiboHighlight } from "@/types/kibo";
+import type { StaminaProfile, StaminaSyncStatus } from "@/types/stamina";
+
+interface AppStoreState {
+  initialized: boolean;
+  activeModule: NavModuleId;
+  sidebarCollapsed: boolean;
+  settings: AppSettings;
+  alarmRules: AlarmRule[];
+  availableWindows: GameWindowInfo[];
+  loadingWindows: boolean;
+  boundWindow: WindowStatusSnapshot;
+  availableLaunchers: GameLauncherOption[];
+  loadingLaunchers: boolean;
+  accounts: AccountProfileSummary[];
+  loadingAccounts: boolean;
+  accountSync: AccountSyncState;
+  starMonitor: StarMonitorState;
+  staminaProfile: StaminaProfile;
+  staminaSync: StaminaSyncStatus;
+  updatingResources: boolean;
+  updateResult: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  dataDirPath: string;
+  toastMessage: string | null;
+  mapHighlightKibo: MapKiboHighlight | null;
+  appLogs: AppLogEntry[];
+  unreadErrorCount: number;
+
+  initialize: () => Promise<void>;
+  setActiveModule: (module: NavModuleId) => void;
+  appendLog: (category: AppLogCategory, message: string, level?: AppLogLevel) => void;
+  clearLogs: () => void;
+  focusKiboOnMap: (target: MapKiboHighlight) => void;
+  clearMapHighlightKibo: () => void;
+  toggleSidebar: () => void;
+  updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  refreshWindows: () => Promise<void>;
+  bindWindow: (hwnd: number | null) => Promise<void>;
+  pollBoundWindow: () => Promise<void>;
+  refreshLaunchers: () => Promise<void>;
+  launchGame: (target?: string) => Promise<void>;
+  focusGameWindow: () => Promise<void>;
+  browseCustomLauncher: () => Promise<string | null>;
+  refreshAccounts: () => Promise<void>;
+  switchAccount: (uid: string, label?: string) => Promise<void>;
+  renameAccount: (uid: string, label: string) => Promise<void>;
+  deleteAccount: (uid: string) => Promise<void>;
+  applyActiveAccountChange: (settings: AppSettings) => Promise<void>;
+  runFullAccountSync: () => Promise<void>;
+  cancelFullAccountSync: () => Promise<void>;
+  pauseAllTasks: (backendPaused?: string[]) => Promise<void>;
+  setStaminaProfile: (profile: StaminaProfile) => void;
+  saveStaminaProfile: (profile: StaminaProfile, toast?: string) => Promise<void>;
+  setStaminaSync: (sync: StaminaSyncStatus) => void;
+  toggleStaminaAutoSync: (enabled?: boolean) => Promise<void>;
+  triggerStaminaScanNow: () => Promise<void>;
+  runResourceAutoUpdate: (hotkey?: string) => Promise<void>;
+  toggleStarMonitor: (enabled?: boolean) => Promise<void>;
+  triggerStarTestAlert: () => Promise<void>;
+  acknowledgeStarAlert: () => Promise<void>;
+  updateStarTodayCount: (count: number) => Promise<void>;
+  saveAlarmRule: (rule: AlarmRule) => Promise<void>;
+  removeAlarmRule: (id: string) => Promise<void>;
+  checkUpdates: () => Promise<void>;
+  notify: (message: string) => void;
+}
+
+const EMPTY_WINDOW: WindowStatusSnapshot = {
+  bound: false,
+  hwnd: null,
+  title: null,
+  processName: null,
+  width: 0,
+  height: 0,
+  isAlive: false,
+  isMinimized: false,
+};
+
+let toastTimer: number | null = null;
+let autoBindAttempted = false;
+let logSeq = 1;
+
+function formatLogTime(): string {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+
+function applyThemeToDom(settings: AppSettings): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.theme = settings.theme;
+  document.documentElement.classList.toggle("low-power", settings.lowPowerMode);
+}
+
+const MODULE_SESSION_KEY = "aptools:activeModule";
+const VALID_MODULES: ReadonlySet<NavModuleId> = new Set([
+  "home",
+  "map",
+  "gacha",
+  "kibo",
+  "star_calendar",
+  "kibo_ranch",
+  "character",
+  "stamina",
+  "autotask",
+  "logs",
+  "settings",
+]);
+
+const DEFAULT_ACCOUNT_SYNC: AccountSyncState = {
+  running: false,
+  phase: "idle",
+  message: "尚未开始一键录入",
+  detail: "",
+  startedAtMs: null,
+  finishedAtMs: null,
+  codexScanned: 0,
+};
+
+let accountSyncCancelRequested = false;
+
+function readInitialModule(): NavModuleId {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      const saved = sessionStorage.getItem(MODULE_SESSION_KEY) as NavModuleId | null;
+      if (saved && VALID_MODULES.has(saved)) return saved;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return "home";
+}
+
+function persistSessionModule(module: NavModuleId): void {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(MODULE_SESSION_KEY, module);
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export const useAppStore = create<AppStoreState>((set, get) => ({
+  initialized: false,
+  activeModule: readInitialModule(),
+  sidebarCollapsed: false,
+  settings: DEFAULT_SETTINGS,
+  alarmRules: [],
+  availableWindows: [],
+  loadingWindows: false,
+  boundWindow: EMPTY_WINDOW,
+  availableLaunchers: [],
+  loadingLaunchers: false,
+  accounts: [],
+  loadingAccounts: false,
+  accountSync: DEFAULT_ACCOUNT_SYNC,
+  starMonitor: {
+    enabled: false,
+    alertActive: false,
+    todayCount: 0,
+    lastDetectedAt: null,
+    lastConfidence: null,
+    lastRegion: null,
+  },
+  staminaProfile: DEFAULT_STAMINA_PROFILE,
+  staminaSync: DEFAULT_STAMINA_SYNC_STATUS,
+  updatingResources: false,
+  updateResult: null,
+  checkingUpdate: false,
+  dataDirPath: "",
+  toastMessage: null,
+  mapHighlightKibo: null,
+  appLogs: [],
+  unreadErrorCount: 0,
+
+  async initialize() {
+    if (get().initialized) return;
+    try {
+      const [
+        settings,
+        alarmRules,
+        starMonitor,
+        windows,
+        dataDirPath,
+        staminaProfile,
+        staminaSync,
+        accounts,
+      ] = await Promise.all([
+        nativeBridge.loadSettings(),
+        nativeBridge.listAlarmRules(),
+        nativeBridge.getStarMonitorState(),
+        nativeBridge.listGameWindows(),
+        nativeBridge.getDataDirPath(),
+        staminaBridge.loadProfile(),
+        staminaBridge.getSyncStatus(),
+        nativeBridge.listAccounts(),
+      ]);
+      applyThemeToDom(settings);
+      set({
+        initialized: true,
+        settings,
+        alarmRules,
+        starMonitor,
+        availableWindows: windows,
+        dataDirPath,
+        staminaProfile,
+        staminaSync,
+        accounts,
+      });
+
+      // Defer launcher scanning & window binding until after first paint so startup stays responsive
+      get().appendLog("system", `应用已初始化，检测到 ${windows.length} 个游戏窗口`, "info");
+      const gameWin = windows.find((w) => w.isRecommended);
+      if (gameWin && !autoBindAttempted) {
+        autoBindAttempted = true;
+        void get().bindWindow(gameWin.hwnd);
+      }
+      window.setTimeout(() => {
+        void get().refreshLaunchers();
+      }, 800);
+    } catch (err) {
+      set({ initialized: true });
+      get().appendLog("system", `应用初始化部分失败：${String(err)}`, "error");
+      get().notify(`应用初始化异常：${String(err)}`);
+    }
+  },
+
+  setActiveModule(module) {
+    persistSessionModule(module);
+    set((s) => ({
+      activeModule: module,
+      unreadErrorCount: module === "logs" ? 0 : s.unreadErrorCount,
+    }));
+  },
+
+  appendLog(category, message, level = "info") {
+    const clean = message.trim();
+    if (!clean) return;
+    set((s) => {
+      const last = s.appLogs[s.appLogs.length - 1];
+      if (last && last.category === category && last.message === clean && last.level === level) {
+        return s;
+      }
+      const nextEntry: AppLogEntry = {
+        id: logSeq++,
+        timestamp: formatLogTime(),
+        level,
+        category,
+        message: clean,
+      };
+      const trimmed = s.appLogs.length >= 500 ? s.appLogs.slice(-499) : s.appLogs;
+      return {
+        appLogs: [...trimmed, nextEntry],
+        unreadErrorCount:
+          level === "error" && s.activeModule !== "logs"
+            ? s.unreadErrorCount + 1
+            : s.unreadErrorCount,
+      };
+    });
+  },
+
+  clearLogs() {
+    set({ appLogs: [], unreadErrorCount: 0 });
+  },
+
+  focusKiboOnMap(target) {
+    set({ mapHighlightKibo: target, activeModule: "map" });
+    get().notify(`已在地图高亮「${target.name}」的 ${target.spawns.length} 个刷新点`);
+  },
+
+  clearMapHighlightKibo() {
+    set({ mapHighlightKibo: null });
+  },
+
+  toggleSidebar() {
+    set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed }));
+  },
+
+  async updateSettings(patch) {
+    const next: AppSettings = { ...get().settings, ...patch };
+    applyThemeToDom(next);
+    set({ settings: next });
+    try {
+      const saved = await nativeBridge.saveSettings(next);
+      set({ settings: saved });
+    } catch (err) {
+      get().notify(`保存设置失败：${String(err)}`);
+    }
+  },
+
+  async refreshWindows() {
+    set({ loadingWindows: true });
+    try {
+      const windows = await nativeBridge.listGameWindows();
+      set({ availableWindows: windows });
+    } finally {
+      set({ loadingWindows: false });
+    }
+  },
+
+  async bindWindow(hwnd) {
+    const snapshot = await nativeBridge.bindGameWindow(hwnd);
+    set({ boundWindow: snapshot });
+    if (snapshot.bound && snapshot.title) {
+      const sync = await staminaBridge.getSyncStatus();
+      set({ staminaSync: sync });
+      get().notify(`已绑定游戏窗口：${snapshot.title}（已开启自动体力校准）`);
+    } else if (hwnd === null) {
+      get().notify("已解除游戏窗口绑定");
+    }
+  },
+
+  async pollBoundWindow() {
+    const current = get().boundWindow;
+    if (!current.bound) {
+      // Periodically discover newly opened AzurPromilia.exe and auto-bind once
+      const windows = await nativeBridge.listGameWindows();
+      const gameWin = windows.find((w) => w.isRecommended);
+      if (gameWin) {
+        set({ availableWindows: windows });
+        await get().bindWindow(gameWin.hwnd);
+      }
+      return;
+    }
+    const snapshot = await nativeBridge.getBoundWindowStatus();
+    set({ boundWindow: snapshot });
+  },
+
+  async refreshLaunchers() {
+    set({ loadingLaunchers: true });
+    try {
+      const launchers = await nativeBridge.detectGameLaunchers();
+      set({ availableLaunchers: launchers });
+    } finally {
+      set({ loadingLaunchers: false });
+    }
+  },
+
+  async launchGame(target) {
+    try {
+      const chosen = await nativeBridge.launchGame(target);
+      get().appendLog("window", `已调用启动器开启游戏：${chosen}`, "info");
+      get().notify("正在启动游戏或启动器，启动后将自动绑定游戏窗口...");
+    } catch (err) {
+      get().notify(`启动游戏失败：${String(err)}`);
+    }
+  },
+
+  async focusGameWindow() {
+    try {
+      const hwnd = get().boundWindow.hwnd;
+      await nativeBridge.focusGameWindow(hwnd);
+    } catch (err) {
+      get().notify(`切换游戏窗口失败：${String(err)}`);
+    }
+  },
+
+  async browseCustomLauncher() {
+    const picked = await nativeBridge.browseLauncherFile();
+    if (!picked) return null;
+    await get().updateSettings({ customLauncherPath: picked });
+    await get().refreshLaunchers();
+    get().notify("已保存自定义启动器路径");
+    return picked;
+  },
+
+  async refreshAccounts() {
+    set({ loadingAccounts: true });
+    try {
+      const accounts = await nativeBridge.listAccounts();
+      set({ accounts });
+    } finally {
+      set({ loadingAccounts: false });
+    }
+  },
+
+  async switchAccount(uid, label) {
+    const cleanUid = uid.trim() || "default";
+    try {
+      const nextSettings = await nativeBridge.switchActiveAccount(cleanUid, label);
+      await get().applyActiveAccountChange(nextSettings);
+      const acct = get().accounts.find((a) => a.uid === nextSettings.activeUid);
+      const title = acct?.label || (nextSettings.activeUid === "default" ? "默认账号" : `UID ${nextSettings.activeUid}`);
+      get().notify(`已切换本地数据账号：${title}`);
+    } catch (err) {
+      get().notify(`切换账号失败：${String(err)}`);
+    }
+  },
+
+  async renameAccount(uid, label) {
+    try {
+      const accounts = await nativeBridge.renameAccount(uid, label);
+      set({ accounts });
+      get().notify("已更新账号备注名称");
+    } catch (err) {
+      get().notify(`修改账号备注失败：${String(err)}`);
+    }
+  },
+
+  async deleteAccount(uid) {
+    try {
+      const nextSettings = await nativeBridge.deleteAccount(uid);
+      await get().applyActiveAccountChange(nextSettings);
+      get().notify(`已清理账号 UID ${uid} 的独立数据`);
+    } catch (err) {
+      get().notify(`删除账号失败：${String(err)}`);
+    }
+  },
+
+  async applyActiveAccountChange(nextSettings) {
+    const [accounts, staminaProfile, starMonitor] = await Promise.all([
+      nativeBridge.listAccounts(),
+      staminaBridge.loadProfile(),
+      nativeBridge.getStarMonitorState(),
+    ]);
+    set({
+      settings: nextSettings,
+      accounts,
+      staminaProfile,
+      starMonitor,
+    });
+    const uidLabel = nextSettings.activeUid === "default" ? "默认账号" : `UID ${nextSettings.activeUid}`;
+    get().appendLog("system", `已激活本地账号数据隔离：${uidLabel}`, "info");
+  },
+
+  async pauseAllTasks(backendPaused) {
+    const paused = backendPaused ?? (await nativeBridge.pauseAllRunningTasks());
+    const hadSync = get().accountSync.running;
+    const hadResource = get().updatingResources;
+    if (hadSync) {
+      accountSyncCancelRequested = true;
+      set((s) => ({
+        accountSync: {
+          ...s.accountSync,
+          running: false,
+          phase: "error",
+          message: "已按 F12 暂停账号数据录入",
+          detail: "已保存停止前已获取的记录。",
+          finishedAtMs: Date.now(),
+        },
+      }));
+    }
+    if (hadResource) {
+      set({ updatingResources: false });
+    }
+    const labels = [...paused];
+    if (hadSync && !labels.includes("一键录入账号数据")) {
+      labels.push("一键录入账号数据");
+    }
+    if (hadResource && !labels.includes("体力与周常更新")) {
+      labels.push("体力与周常更新");
+    }
+    if (labels.length > 0) {
+      const msg = `已按 F12 暂停：${labels.join("、")}`;
+      get().appendLog("system", msg, "warn");
+      get().notify(msg);
+    }
+  },
+
+  async cancelFullAccountSync() {
+    accountSyncCancelRequested = true;
+    try {
+      await nativeBridge.pauseAllRunningTasks();
+    } catch {
+      // ignore if already stopped
+    }
+    set((s) => ({
+      updatingResources: false,
+      accountSync: {
+        ...s.accountSync,
+        running: false,
+        phase: "error",
+        message: "已手动停止账号数据录入",
+        detail: "已保存停止前已读取的等级经验、体力或周常记录。",
+        finishedAtMs: Date.now(),
+      },
+    }));
+    get().notify("已停止一键录入账号数据");
+  },
+
+  async runFullAccountSync() {
+    if (get().accountSync.running || get().updatingResources) return;
+
+    // 1. Ensure AzurPromilia game window is running & bound
+    let bound = get().boundWindow;
+    if (!bound.bound || !bound.isAlive) {
+      await get().refreshWindows();
+      const found = get().availableWindows.find((w) => w.isRecommended) ?? get().availableWindows[0];
+      if (found) {
+        await get().bindWindow(found.hwnd);
+        bound = get().boundWindow;
+      }
+    }
+    if (!bound.bound || !bound.isAlive || !bound.hwnd) {
+      get().notify("未检测到《蓝色星原》游戏窗口，请先点击右上角「启动游戏」");
+      return;
+    }
+
+    accountSyncCancelRequested = false;
+    const startedAtMs = Date.now();
+
+    set({
+      updatingResources: true,
+      accountSync: {
+        running: true,
+        phase: "resources",
+        message: "正在录入账号数据，请耐心等待…",
+        detail: "正在读取账号等级经验、当前体力、恢复计时与本周周常委托（往厄残影 / 晶钥石）…",
+        startedAtMs,
+        finishedAtMs: null,
+        codexScanned: 0,
+      },
+    });
+    get().notify("正在录入等级经验、体力与周常数据（期间会自动操作游戏并临时最小化助手窗口）");
+    get().appendLog("system", "开始执行一键录入账号数据（等级经验 + 体力与本周周常）", "info");
+
+    try {
+      const weekly = await staminaBridge.loadWeeklyResources();
+      const chosenHotkey = weekly.commissionHotkey || "F1";
+      const res = await staminaBridge.runResourceAutoUpdate(chosenHotkey);
+      set({ staminaProfile: res.staminaProfile });
+      if (accountSyncCancelRequested) return;
+
+      const summary = res.message || "等级经验、体力与周常已读取";
+      set({
+        accountSync: {
+          running: false,
+          phase: res.ok ? "done" : "error",
+          message: res.ok ? "账号数据一键录入完成" : "账号数据录入未完全成功",
+          detail: summary,
+          startedAtMs,
+          finishedAtMs: Date.now(),
+          codexScanned: 0,
+        },
+      });
+      get().notify(res.ok ? `一键录入完成：${summary}` : `录入提示：${summary}`);
+    } catch (err) {
+      if (accountSyncCancelRequested) return;
+      const errText = String(err);
+      get().appendLog("stamina", `一键录入账号数据异常：${errText}`, "warn");
+      set({
+        accountSync: {
+          running: false,
+          phase: "error",
+          message: "一键录入账号数据未完成",
+          detail: errText,
+          startedAtMs,
+          finishedAtMs: Date.now(),
+          codexScanned: 0,
+        },
+      });
+      get().notify(`录入异常：${errText}`);
+    } finally {
+      set({ updatingResources: false });
+    }
+  },
+
+  setStaminaProfile(profile) {
+    set({ staminaProfile: profile });
+  },
+
+  async saveStaminaProfile(profile, toast) {
+    set({ staminaProfile: profile });
+    const saved = await staminaBridge.saveProfile(profile);
+    set({ staminaProfile: saved });
+    if (toast) get().notify(toast);
+  },
+
+  setStaminaSync(sync) {
+    set({ staminaSync: sync });
+  },
+
+  async toggleStaminaAutoSync(enabled) {
+    const nextEnabled = enabled ?? !get().staminaSync.running;
+    try {
+      const sync = nextEnabled
+        ? await staminaBridge.startAutoSync()
+        : await staminaBridge.stopAutoSync();
+      set({ staminaSync: sync });
+      get().notify(nextEnabled ? "已开启自动体力识别" : "已暂停自动体力识别");
+    } catch (err) {
+      get().notify(`自动体力识别切换失败：${String(err)}`);
+    }
+  },
+
+  async triggerStaminaScanNow() {
+    try {
+      const sync = await staminaBridge.triggerScanNow();
+      set({ staminaSync: sync });
+      get().notify("已触发立即扫描当前窗口体力（xxx/300）");
+    } catch (err) {
+      get().notify(`触发扫描失败：${String(err)}`);
+    }
+  },
+
+  async runResourceAutoUpdate(hotkey) {
+    if (get().updatingResources) return;
+    set({ updatingResources: true });
+    try {
+      let chosenHotkey = hotkey;
+      if (!chosenHotkey) {
+        const weekly = await staminaBridge.loadWeeklyResources();
+        chosenHotkey = weekly.commissionHotkey || "F1";
+      }
+      const res = await staminaBridge.runResourceAutoUpdate(chosenHotkey);
+      set({ staminaProfile: res.staminaProfile });
+      get().notify(res.message);
+    } catch (err) {
+      get().notify(`更新失败：${String(err)}`);
+    } finally {
+      set({ updatingResources: false });
+    }
+  },
+
+  async toggleStarMonitor(enabled) {
+    const nextEnabled = enabled ?? !get().starMonitor.enabled;
+    const state = await nativeBridge.setStarMonitorEnabled(nextEnabled);
+    if (!nextEnabled) {
+      stopAlarmSound();
+    }
+    set({ starMonitor: state });
+    get().notify(nextEnabled ? "特殊奇波监控已开启" : "特殊奇波监控已暂停");
+  },
+
+  async triggerStarTestAlert() {
+    const state = await nativeBridge.triggerTestStarAlert("xysg", 0.94);
+    set({ starMonitor: state });
+    const rule = get().alarmRules.find((r) => r.category === "star_monitor");
+    const volume = rule?.volume ?? get().settings.alarmVolume;
+    const repeat = rule?.repeatCount ?? 2;
+    playBuiltinSound(rule?.soundFile ?? "builtin:rare-alert", volume, repeat);
+  },
+
+  async acknowledgeStarAlert() {
+    stopAlarmSound();
+    const state = await nativeBridge.acknowledgeStarAlert();
+    set({ starMonitor: state });
+  },
+
+  async updateStarTodayCount(count) {
+    const safe = Math.max(0, Math.min(999, Math.round(count)));
+    const state = await nativeBridge.setStarTodayCount(safe);
+    set({ starMonitor: state });
+    get().notify(`已更新今日特殊奇波数量为 ${state.todayCount}`);
+  },
+
+  async saveAlarmRule(rule) {
+    const rules = await nativeBridge.upsertAlarmRule(rule);
+    set({ alarmRules: rules });
+    get().notify(`已更新闹钟规则：${rule.name}`);
+  },
+
+  async removeAlarmRule(id) {
+    const rules = await nativeBridge.deleteAlarmRule(id);
+    set({ alarmRules: rules });
+    get().notify("已删除闹钟规则");
+  },
+
+  async checkUpdates() {
+    set({ checkingUpdate: true });
+    try {
+      const result = await nativeBridge.checkForUpdates();
+      set({ updateResult: result });
+      get().notify(
+        result.hasUpdate
+          ? `发现新版本 v${result.latestVersion}`
+          : `当前 v${result.currentVersion} 已是最新`,
+      );
+    } catch (err) {
+      get().notify(`检查更新失败：${String(err)}`);
+    } finally {
+      set({ checkingUpdate: false });
+    }
+  },
+
+  notify(message) {
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+    }
+    const level: AppLogLevel =
+      message.includes("失败") || message.includes("异常") || message.includes("错误")
+        ? "error"
+        : message.includes("暂停") || message.includes("停止") || message.includes("未找到")
+          ? "warn"
+          : "info";
+    get().appendLog("system", message, level);
+    set({ toastMessage: message });
+    toastTimer = window.setTimeout(() => {
+      set({ toastMessage: null });
+      toastTimer = null;
+    }, 2800);
+  },
+}));

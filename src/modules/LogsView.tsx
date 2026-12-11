@@ -1,0 +1,251 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  Copy,
+  FileDown,
+  ScrollText,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { nativeBridge } from "@/services/nativeBridge";
+import { useAppStore } from "@/stores/useAppStore";
+import type { AppLogCategory, AppLogLevel } from "@/types/app";
+
+const CATEGORY_LABELS: Record<AppLogCategory | "all", string> = {
+  all: "全部模块",
+  window: "窗口",
+  map: "外置地图",
+  gacha: "抽卡分析",
+  kibo: "奇波图鉴助手",
+  stamina: "体力日程",
+  monitor: "特殊奇波监控",
+  autotask: "自动任务",
+  system: "系统",
+};
+
+const LEVEL_STYLES: Record<AppLogLevel, { label: string; bg: string; fg: string }> = {
+  info: { label: "信息", bg: "var(--bg-elevated)", fg: "var(--text-secondary)" },
+  warn: { label: "警告", bg: "var(--warning-soft)", fg: "var(--warning)" },
+  error: { label: "错误", bg: "var(--danger-soft)", fg: "var(--danger)" },
+};
+
+export function LogsView() {
+  const logs = useAppStore((s) => s.appLogs);
+  const clearLogs = useAppStore((s) => s.clearLogs);
+  const notify = useAppStore((s) => s.notify);
+
+  const [levelFilter, setLevelFilter] = useState<AppLogLevel | "all">("all");
+  const [categoryFilter, setCategoryFilter] = useState<AppLogCategory | "all">("all");
+  const [keyword, setKeyword] = useState("");
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const filteredLogs = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    return logs.filter((item) => {
+      if (levelFilter !== "all" && item.level !== levelFilter) return false;
+      if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
+      if (kw && !item.message.toLowerCase().includes(kw)) return false;
+      return true;
+    });
+  }, [logs, levelFilter, categoryFilter, keyword]);
+
+  const counts = useMemo(() => {
+    let warn = 0;
+    let error = 0;
+    for (const item of logs) {
+      if (item.level === "warn") warn += 1;
+      else if (item.level === "error") error += 1;
+    }
+    return { total: logs.length, warn, error };
+  }, [logs]);
+
+  useEffect(() => {
+    if (!autoScroll) return;
+    const el = listRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [filteredLogs.length, autoScroll]);
+
+  const handleCopyAll = async () => {
+    const text = filteredLogs
+      .map(
+        (l) =>
+          `[${l.timestamp}] [${LEVEL_STYLES[l.level].label}] [${CATEGORY_LABELS[l.category]}] ${l.message}`,
+      )
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(text || "暂无日志");
+      setCopied(true);
+      notify(`已复制 ${filteredLogs.length} 条日志`);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      notify("复制日志失败");
+    }
+  };
+
+  const handleExportDiagnostic = async () => {
+    try {
+      const res = await nativeBridge.exportDiagnosticBundle();
+      notify(`诊断包已导出：${res.filePath}`);
+    } catch (err) {
+      notify(`导出诊断包失败：${String(err)}`);
+    }
+  };
+
+  return (
+    <div className="h-full w-full flex flex-col overflow-hidden px-6 py-5 gap-4">
+      {/* Header */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-[22px] font-bold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+            <ScrollText className="w-5 h-5 text-[var(--accent)]" />
+            <span>运行日志</span>
+          </h1>
+          <span className="text-[13px] text-[var(--text-muted)] tabular">
+            共 {counts.total} 条 · 警告 {counts.warn} · 错误 {counts.error}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyAll()}
+            className="h-9 px-3.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-panel)] text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
+          >
+            {copied ? <Check className="w-4 h-4 text-[var(--success)]" /> : <Copy className="w-4 h-4" />}
+            <span>{copied ? "已复制" : "复制日志"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExportDiagnostic()}
+            className="h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer"
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+          >
+            <FileDown className="w-4 h-4" />
+            <span>导出诊断包</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={clearLogs}
+            disabled={logs.length === 0}
+            className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] text-[13px] text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>清空</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+            {(
+              [
+                { id: "all", label: "全部" },
+                { id: "info", label: "信息" },
+                { id: "warn", label: "警告" },
+                { id: "error", label: "错误" },
+              ] as const
+            ).map((opt) => {
+              const active = levelFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLevelFilter(opt.id)}
+                  className="h-7 px-3 rounded-lg text-[13px] font-medium transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: active ? "var(--bg-active)" : "transparent",
+                    color: active ? "var(--accent)" : "var(--text-secondary)",
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as AppLogCategory | "all")}
+            className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[13px] text-[var(--text-primary)]"
+          >
+            {(Object.keys(CATEGORY_LABELS) as Array<AppLogCategory | "all">).map((key) => (
+              <option key={key} value={key}>
+                {CATEGORY_LABELS[key]}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="text"
+              placeholder="搜索日志关键词..."
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              className="h-9 pl-9 pr-3 w-64 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoScroll}
+            onChange={(e) => setAutoScroll(e.target.checked)}
+            className="accent-[var(--accent)]"
+          />
+          <span>自动滚动到最新</span>
+        </label>
+      </div>
+
+      {/* Full-Height Log Stream */}
+      <section className="flex-1 min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden flex flex-col">
+        <div
+          ref={listRef}
+          className="flex-1 overflow-y-auto p-3.5 font-mono text-[13px] divide-y divide-[var(--border-subtle)]/60"
+        >
+          {filteredLogs.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-[13.5px] font-sans text-[var(--text-muted)]">
+              暂无符合条件的日志记录
+            </div>
+          ) : (
+            filteredLogs.map((entry) => {
+              const lv = LEVEL_STYLES[entry.level];
+              return (
+                <div
+                  key={entry.id}
+                  className="py-2 px-2 flex items-start gap-2.5 hover:bg-[var(--bg-hover)] rounded-md"
+                >
+                  <span className="text-[12px] text-[var(--text-muted)] tabular shrink-0 pt-0.5">
+                    {entry.timestamp}
+                  </span>
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[11.5px] font-sans font-semibold shrink-0"
+                    style={{ backgroundColor: lv.bg, color: lv.fg }}
+                  >
+                    {lv.label}
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[11.5px] font-sans bg-[var(--bg-elevated)] text-[var(--text-secondary)] shrink-0">
+                    {CATEGORY_LABELS[entry.category]}
+                  </span>
+                  <span className="text-[var(--text-primary)] break-all leading-relaxed select-text">
+                    {entry.message}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

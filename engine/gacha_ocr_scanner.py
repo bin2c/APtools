@@ -1,0 +1,1222 @@
+"""APtools Gacha History Auto-Pagination Scanner.
+
+Uses zero-dependency Windows native WinRT OCR (UTF-8) with bounding boxes
+(or RapidOCR if installed), continuous background window capture with DWM
+border cropping, fuzzy item lookup against mappings.json, and hash-verified
+pagination until the final page.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes as ct
+from ctypes import wintypes as wt
+from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import cv2
+import numpy as np
+
+USER32 = ct.WinDLL("user32", use_last_error=True)
+KERNEL32 = ct.WinDLL("kernel32", use_last_error=True)
+try:
+    ct.windll.shcore.SetProcessDpiAwareness(2)
+except Exception:
+    try:
+        USER32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+USER32.GetClientRect.argtypes = (wt.HWND, ct.POINTER(wt.RECT))
+USER32.GetClientRect.restype = wt.BOOL
+USER32.ClientToScreen.argtypes = (wt.HWND, ct.POINTER(wt.POINT))
+USER32.ClientToScreen.restype = wt.BOOL
+USER32.IsIconic.argtypes = (wt.HWND,)
+USER32.IsIconic.restype = wt.BOOL
+USER32.IsWindow.argtypes = (wt.HWND,)
+USER32.IsWindow.restype = wt.BOOL
+USER32.ShowWindow.argtypes = (wt.HWND, ct.c_int)
+USER32.ShowWindow.restype = wt.BOOL
+USER32.BringWindowToTop.argtypes = (wt.HWND,)
+USER32.BringWindowToTop.restype = wt.BOOL
+USER32.SetForegroundWindow.argtypes = (wt.HWND,)
+USER32.SetForegroundWindow.restype = wt.BOOL
+USER32.GetForegroundWindow.restype = wt.HWND
+USER32.GetWindowThreadProcessId.argtypes = (wt.HWND, ct.POINTER(wt.DWORD))
+USER32.GetWindowThreadProcessId.restype = wt.DWORD
+USER32.AttachThreadInput.argtypes = (wt.DWORD, wt.DWORD, wt.BOOL)
+USER32.AttachThreadInput.restype = wt.BOOL
+USER32.SetCursorPos.argtypes = (ct.c_int, ct.c_int)
+USER32.SetCursorPos.restype = wt.BOOL
+USER32.GetSystemMetrics.argtypes = (ct.c_int,)
+USER32.GetSystemMetrics.restype = ct.c_int
+USER32.SendInput.argtypes = (wt.UINT, ct.c_void_p, ct.c_int)
+USER32.SendInput.restype = wt.UINT
+USER32.WindowFromPoint.argtypes = (wt.POINT,)
+USER32.WindowFromPoint.restype = wt.HWND
+USER32.GetAncestor.argtypes = (wt.HWND, wt.UINT)
+USER32.GetAncestor.restype = wt.HWND
+KERNEL32.GetCurrentThreadId.restype = wt.DWORD
+USER32.PostMessageW.argtypes = (wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+USER32.PostMessageW.restype = wt.BOOL
+
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+MK_LBUTTON = 0x0001
+TIME_RE = re.compile(
+    r"(20\d{2})\s*[-/—–一年.．·]\s*(\d\s*\d?)\s*[-/—–一月.．·]\s*(\d\s*\d?)\s*日?\s*(\d\s*\d?)\s*[:：]\s*(\d\s*\d)(?:\s*[:：]\s*(\d\s*\d))?"
+)
+
+WINRT_BOX_OCR_PS = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Media.Ocr, ContentType=WindowsRuntime]
+
+$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+})[0]
+
+function Await-WinRT($WinRtTask, $ResultType) {
+    $netTask = $asTaskGeneric.MakeGenericMethod($ResultType).Invoke($null, @($WinRtTask))
+    $netTask.Wait(-1) | Out-Null
+    return $netTask.Result
+}
+
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if ($null -eq $engine) {
+    $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
+    if ($langs.Count -gt 0) {
+        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0])
+    }
+}
+if ($null -eq $engine) {
+    [Console]::Out.WriteLine('{"ready":false}')
+    [Console]::Out.Flush()
+    exit 1
+}
+
+[Console]::Out.WriteLine('{"ready":true}')
+[Console]::Out.Flush()
+
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+    $path = $line.Trim()
+    if ($path -eq '__EXIT__') { break }
+    $stream = $null
+    $bitmap = $null
+    try {
+        $file = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+        $stream = Await-WinRT ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        $decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $res = Await-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        $outLines = @()
+        foreach ($ln in $res.Lines) {
+            $minX = 1e9; $minY = 1e9; $maxX = 0.0; $maxY = 0.0
+            foreach ($w in $ln.Words) {
+                $r = $w.BoundingRect
+                if ($r.X -lt $minX) { $minX = $r.X }
+                if ($r.Y -lt $minY) { $minY = $r.Y }
+                if (($r.X + $r.Width) -gt $maxX) { $maxX = $r.X + $r.Width }
+                if (($r.Y + $r.Height) -gt $maxY) { $maxY = $r.Y + $r.Height }
+            }
+            if ($maxX -gt $minX) {
+                $outLines += @{
+                    text = [string]$ln.Text
+                    x = [double]$minX
+                    y = [double]$minY
+                    w = [double]($maxX - $minX)
+                    h = [double]($maxY - $minY)
+                }
+            }
+        }
+        $payload = @{ text = [string]$res.Text; lines = $outLines } | ConvertTo-Json -Depth 4 -Compress
+        [Console]::Out.WriteLine($payload)
+        [Console]::Out.Flush()
+    } catch {
+        [Console]::Out.WriteLine('{"text":"","lines":[]}')
+        [Console]::Out.Flush()
+    } finally {
+        if ($null -ne $bitmap) { $bitmap.Dispose() }
+        if ($null -ne $stream) { $stream.Dispose() }
+    }
+}
+"""
+
+
+def emit(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+POOL_BANNER_NAMES: list[str] = [
+    "桃笺为契",
+    "绯影入怀",
+    "始源观测",
+    "恒常观测",
+    "恒序观测",
+    "弦定观测",
+    "羁点观测",
+    "新手观测",
+    "角色常驻",
+    "灵子常驻",
+]
+
+
+def load_name_lookup(mappings_path: Path) -> list[dict]:
+    items: list[dict] = []
+    if not mappings_path.is_file():
+        return items
+    data = json.loads(mappings_path.read_text(encoding="utf-8-sig"))
+    for pool_info in data.get("pools", {}).values():
+        p_name = str(pool_info.get("name", "")).strip()
+        if p_name and p_name not in POOL_BANNER_NAMES:
+            POOL_BANNER_NAMES.append(p_name)
+    for key, info in data.get("items", {}).items():
+        name = str(info.get("name", "")).strip()
+        if not name or name.startswith("[test]"):
+            continue
+        parts = key.split(":")
+        item_type = int(parts[0]) if len(parts) == 2 and parts[0].isdigit() else 9
+        item_id = int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 0
+        items.append({
+            "itemType": item_type,
+            "itemId": item_id,
+            "itemName": name,
+            "cleanName": re.sub(r"[\s「」！【】，、·.]", "", name),
+            "stars": int(info.get("stars", 3)),
+        })
+    # Sort longest names first so substring matches prefer specific names
+    items.sort(key=lambda it: len(it["cleanName"]), reverse=True)
+    return items
+
+
+def match_item_in_text(text: str, items: list[dict]) -> dict | None:
+    clean = re.sub(r"[\s「」！【】，、·.]", "", text)
+    if clean.startswith("名称："):
+        clean = clean[3:]
+    elif clean.startswith("名称"):
+        clean = clean[2:]
+    ocr_aliases = (
+        ("禁咒", "禁呪"),
+        ("禁睨", "禁呪"),
+        ("禁峴", "禁呪"),
+        ("禁卩兄", "禁呪"),
+        ("禁口兄", "禁呪"),
+        ("芄", "芃"),
+        ("凡凡", "芃芃"),
+        ("夏丿B", "夏儿"),
+        ("夏丿b", "夏儿"),
+        ("夏丿乙", "夏儿"),
+        ("夏丿", "夏儿"),
+        ("牙隹", "雅"),
+        ("犭盂", "猛"),
+        ("红宝而", "红宝石"),
+        ("夜鹗", "夜鸮"),
+        ("屋哇哇", "屋嘟娃娃"),
+        ("分道扬摭", "分道扬镳"),
+        ("涂山小王", "涂山小玉"),
+    )
+    for src, dst in ocr_aliases:
+        clean = clean.replace(src, dst)
+    if not clean:
+        return None
+    for it in items:
+        if it["cleanName"] and it["cleanName"] in clean:
+            return it
+    # Fuzzy fallback for minor 1-character OCR confusions (e.g. 涂山小玉 -> 涂山小王, 分道扬镳 -> 分道扬摭)
+    # Strip timestamps, star suffixes like (3星), row type headers, and banner/pool names
+    stripped = TIME_RE.sub("", text)
+    stripped = re.sub(r"[（(\[]\s*[1-5]\s*星\s*[）)\]]", "", stripped)
+    stripped = re.sub(r"[1-5]\s*星", "", stripped)
+    compact = re.sub(r"[\s「」！【】，、·.()（）\[\]0-9:：—–\-]+", "", stripped)
+    for src, dst in ocr_aliases:
+        compact = compact.replace(src, dst)
+    for noise in ("名称", "角色", "灵子", *POOL_BANNER_NAMES):
+        compact = compact.replace(noise, "")
+    candidate = compact
+    if len(candidate) >= 2:
+        best_ratio = 0.0
+        best_item = None
+        for it in items:
+            name = it["cleanName"]
+            if abs(len(name) - len(candidate)) > 1:
+                continue
+            ratio = SequenceMatcher(None, candidate, name).ratio()
+            if ratio > best_ratio:
+                best_ratio = ratio
+                best_item = it
+        if best_item is not None and best_ratio >= 0.72:
+            return best_item
+    return None
+
+
+def parse_timestamp_match(m: re.Match[str]) -> tuple[int, str]:
+    year, month, day, hour, minute, second = (int(re.sub(r"\s+", "", g)) if g else 0 for g in m.groups())
+    dt = datetime(year, month, day, hour, minute, second, tzinfo=timezone(timedelta(hours=8)))
+    return int(dt.timestamp()), dt.isoformat()
+
+
+def post_background_click(hwnd: int, x: int, y: int) -> None:
+    lparam = (y << 16) | (x & 0xFFFF)
+    USER32.PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lparam)
+    time.sleep(0.06)
+    USER32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lparam)
+
+
+def visible_client(hwnd: int) -> tuple[int, int, int, int] | None:
+    if not hwnd or not USER32.IsWindow(hwnd) or USER32.IsIconic(hwnd):
+        return None
+    r = wt.RECT()
+    p = wt.POINT()
+    if not USER32.GetClientRect(hwnd, ct.byref(r)) or not USER32.ClientToScreen(hwnd, ct.byref(p)):
+        return None
+    if r.right >= 320 and r.bottom >= 180:
+        return p.x, p.y, r.right, r.bottom
+    return None
+
+
+class ContinuousWindowCapture:
+    """Single-session background window capture so every page grab is instant."""
+
+    def __init__(self, hwnd: int) -> None:
+        self.hwnd = hwnd
+        self.latest: tuple[float, np.ndarray] | None = None
+        self.control = None
+        from windows_capture import WindowsCapture
+
+        cap = WindowsCapture(window_hwnd=hwnd, cursor_capture=False, draw_border=False)
+
+        last_copy = [0.0]
+
+        @cap.event
+        def on_frame_arrived(frame, _control):
+            now_mono = time.monotonic()
+            if now_mono - last_copy[0] < 0.10:
+                return
+            last_copy[0] = now_mono
+            self.latest = (now_mono, frame.frame_buffer[:, :, :3].copy())
+
+        @cap.event
+        def on_closed():
+            self.latest = None
+
+        self.control = cap.start_free_threaded()
+
+    def wait_frame(self, timeout: float = 2.5) -> np.ndarray | None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.latest is not None and time.monotonic() - self.latest[0] <= 2.0:
+                rect = visible_client(self.hwnd)
+                frame = self.latest[1]
+                if rect:
+                    left, top, width, height = rect
+                    if frame.shape[:2] != (height, width):
+                        bounds = wt.RECT()
+                        status = ct.windll.dwmapi.DwmGetWindowAttribute(
+                            wt.HWND(self.hwnd), 9, ct.byref(bounds), ct.sizeof(bounds)
+                        )
+                        dx, dy = left - bounds.left, top - bounds.top
+                        if (
+                            status == 0
+                            and 0 <= dx <= frame.shape[1] - width
+                            and 0 <= dy <= frame.shape[0] - height
+                        ):
+                            frame = frame[dy : dy + height, dx : dx + width]
+                return frame
+            time.sleep(0.08)
+        return None
+
+    def close(self) -> None:
+        if self.control is not None:
+            try:
+                self.control.stop()
+            except Exception:
+                pass
+            self.control = None
+
+    def __enter__(self) -> ContinuousWindowCapture:
+        return self
+
+    def __exit__(self, _exc_type, _exc_val, _exc_tb) -> None:
+        self.close()
+
+
+class GachaOcrWorker:
+    def __init__(self) -> None:
+        self.backend = "none"
+        self._rapid = None
+        self._proc: subprocess.Popen[str] | None = None
+        self._tmp_dir = Path(tempfile.mkdtemp(prefix="azpr_gacha_ocr_"))
+        self._seq = 0
+
+        try:
+            from rapidocr_onnxruntime import RapidOCR  # type: ignore
+
+            self._rapid = RapidOCR()
+            self.backend = "rapidocr"
+            return
+        except Exception:
+            pass
+
+        ps_file = self._tmp_dir / "gacha_ocr.ps1"
+        ps_file.write_text(WINRT_BOX_OCR_PS, encoding="utf-8")
+        proc = subprocess.Popen(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(ps_file),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            creationflags=0x08000000,
+        )
+        assert proc.stdout is not None
+        ready = json.loads(proc.stdout.readline() or "{}")
+        if ready.get("ready"):
+            self._proc = proc
+            self.backend = "winrt"
+        else:
+            proc.kill()
+
+    def recognize_lines(self, image_bgr: np.ndarray) -> list[dict]:
+        if self.backend == "rapidocr" and self._rapid is not None:
+            res, _ = self._rapid(image_bgr)
+            lines = []
+            for box, text, _score in res or []:
+                xs = [pt[0] for pt in box]
+                ys = [pt[1] for pt in box]
+                lines.append({
+                    "text": str(text),
+                    "x": float(min(xs)),
+                    "y": float(min(ys)),
+                    "w": float(max(xs) - min(xs)),
+                    "h": float(max(ys) - min(ys)),
+                })
+            return lines
+
+        if self.backend == "winrt" and self._proc is not None:
+            ok, buf = cv2.imencode(".png", image_bgr)
+            if not ok:
+                return []
+            self._seq += 1
+            png = self._tmp_dir / f"p_{self._seq % 8}.png"
+            png.write_bytes(buf.tobytes())
+            assert self._proc.stdin is not None and self._proc.stdout is not None
+            self._proc.stdin.write(str(png) + "\n")
+            self._proc.stdin.flush()
+            raw = self._proc.stdout.readline()
+            data = json.loads(raw) if raw.strip() else {}
+            return data.get("lines", [])
+        return []
+
+    def close(self) -> None:
+        if self._proc is not None:
+            try:
+                if self._proc.stdin:
+                    self._proc.stdin.write("__EXIT__\n")
+                    self._proc.stdin.flush()
+                self._proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+            self._proc = None
+        for f in self._tmp_dir.glob("*"):
+            f.unlink(missing_ok=True)
+        try:
+            self._tmp_dir.rmdir()
+        except Exception:
+            pass
+
+
+def extract_page_records(
+    lines: list[dict],
+    items: list[dict],
+    *,
+    uid: str,
+    gacha_type: int,
+    pool_name: str,
+) -> list[dict]:
+    """
+    Group OCR lines by horizontal row (Y tolerance ~28px) and extract
+    (itemName, timestamp) pairs cleanly even when columns appear on separate boxes.
+    """
+    if not lines:
+        return []
+    sorted_lines = sorted(lines, key=lambda ln: (float(ln["y"]), float(ln["x"])))
+    rows: list[list[dict]] = []
+    for ln in sorted_lines:
+        cy = float(ln["y"]) + float(ln["h"]) / 2.0
+        placed = False
+        for row in rows:
+            ref_y = float(row[0]["y"]) + float(row[0]["h"]) / 2.0
+            if abs(cy - ref_y) <= max(14.0, float(row[0]["h"]) * 0.85):
+                row.append(ln)
+                placed = True
+                break
+        if not placed:
+            rows.append([ln])
+
+    records: list[dict] = []
+    ts_counter: dict[int, int] = {}
+    for row in rows:
+        row.sort(key=lambda ln: float(ln["x"]))
+        joined = " ".join(str(ln["text"]) for ln in row)
+        item = match_item_in_text(joined, items)
+        m_time = TIME_RE.search(joined)
+        if item is not None and m_time is not None:
+            try:
+                unix_ts, iso_utc8 = parse_timestamp_match(m_time)
+            except ValueError:
+                continue
+            idx_in_ts = ts_counter.get(unix_ts, 0)
+            ts_counter[unix_ts] = idx_in_ts + 1
+            rec_id = f"ocr-{gacha_type}-{unix_ts}-{item['itemId']}"
+            records.append({
+                "uid": uid,
+                "recordId": rec_id,
+                "rewardIndex": idx_in_ts,
+                "gachaType": gacha_type,
+                "poolId": gacha_type * 1000 + 1,
+                "poolName": pool_name,
+                "itemType": item["itemType"],
+                "itemId": item["itemId"],
+                "itemName": item["itemName"],
+                "stars": item["stars"],
+                "pulledAtUnix": unix_ts,
+                "displayTimeUtc8": iso_utc8,
+                "source": "ocr-scan",
+            })
+    return records
+
+
+HISTORY_POOLS = (
+    (1, "弦定观测", 0.374),
+    (2, "羁点观测", 0.432),
+    (8, "新手观测", 0.491),
+    (9, "角色常驻", 0.549),
+    (10, "灵子常驻", 0.608),
+)
+
+
+def history_crop(frame: np.ndarray, x: float, y: float, right: float, bottom: float) -> np.ndarray:
+    h, w = frame.shape[:2]
+    return frame[round(y * h):round(bottom * h), round(x * w):round(right * w)]
+
+
+def selected_history_pool(frame: np.ndarray) -> int | None:
+    shades = [
+        (float(history_crop(frame, 0.154, y - 0.009, 0.167, y + 0.009).mean()), code)
+        for code, _, y in HISTORY_POOLS
+    ]
+    shades.sort()
+    return shades[0][1] if shades[1][0] - shades[0][0] >= 36 else None
+
+
+def arrow_enabled(frame: np.ndarray, x: float) -> bool:
+    crop = history_crop(frame, x - 0.008, 0.708, x + 0.008, 0.728)
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    return float(np.percentile(gray, 25)) < 174 and float(gray.std()) >= 20
+
+
+def page_signature(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    table = history_crop(frame, 0.26, 0.415, 0.842, 0.664)
+    counter = history_crop(frame, 0.52, 0.69, 0.58, 0.732)
+    table_gray = cv2.cvtColor(cv2.resize(table, (180, 70)), cv2.COLOR_BGR2GRAY)
+    counter_gray = cv2.cvtColor(cv2.resize(counter, (65, 38)), cv2.COLOR_BGR2GRAY)
+    return table_gray, counter_gray
+
+
+def history_page_changed(frame: np.ndarray, previous: tuple[np.ndarray, np.ndarray]) -> bool:
+    table, counter = page_signature(frame)
+    return cv2.absdiff(table, previous[0]).mean() >= 1.2 or cv2.absdiff(counter, previous[1]).mean() >= 2.1
+
+
+def enhance_for_ocr(image_bgr: np.ndarray, scale: float = 2.5) -> np.ndarray:
+    """Convert colored game UI text (gold/purple/blue/white) into crisp dark-on-white for WinRT OCR."""
+    if image_bgr.size == 0:
+        return image_bgr
+    up = cv2.resize(image_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    gray = cv2.cvtColor(up, cv2.COLOR_BGR2GRAY)
+    # Invert dark backgrounds so text becomes dark ink on bright background
+    if float(np.median(gray)) < 125.0:
+        gray = 255 - gray
+    p2_raw, p98_raw = np.percentile(gray, (2.0, 98.0))
+    if p98_raw - p2_raw < 18.0:
+        padded = cv2.copyMakeBorder(gray, 18, 18, 20, 20, cv2.BORDER_CONSTANT, value=255)
+        return cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR)
+    clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+    enhanced = clahe.apply(gray)
+    p2, p98 = np.percentile(enhanced, (2.0, 98.0))
+    if p98 - p2 >= 24.0:
+        enhanced = np.clip((enhanced.astype(np.float32) - p2) * (255.0 / (p98 - p2)), 0, 255).astype(np.uint8)
+    padded = cv2.copyMakeBorder(enhanced, 18, 18, 20, 20, cv2.BORDER_CONSTANT, value=255)
+    return cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR)
+
+
+def row_has_content(frame: np.ndarray, y: float) -> bool:
+    """Detect whether a history table row actually has text inside Name/Time cells (vs an empty trailing row)."""
+    for left, right in ((0.335, 0.530), (0.685, 0.830)):
+        cell = history_crop(frame, left, y + 0.006, right, y + 0.041)
+        if cell.size == 0:
+            continue
+        bg = np.median(cell.reshape(-1, 3), axis=0)
+        dist = np.max(np.abs(cell.astype(np.float32) - bg), axis=2)
+        if float(np.percentile(dist, 99.5)) >= 28.0 and float((dist > 25).mean()) >= 0.003:
+            return True
+    return False
+
+
+def enhance_cell_anchored(image_bgr: np.ndarray, scale: float = 2.5, prefix: str = "名称：") -> np.ndarray:
+    """Isolate colored text by RGB distance from background, tight-crop, and prepend a WinRT anchor."""
+    if image_bgr.size == 0:
+        return image_bgr
+    up = cv2.resize(image_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    bg = np.median(up.reshape(-1, 3), axis=0)
+    dist = np.max(np.abs(up - bg), axis=2)
+    p99 = max(25.0, float(np.percentile(dist, 99.5)))
+    ink = np.clip((dist / p99) * 255.0, 0, 255).astype(np.uint8)
+    ys, xs = np.where(ink > 35)
+    if len(xs) > 0 and len(ys) > 0:
+        x1, x2 = max(0, int(xs.min()) - 10), min(ink.shape[1], int(xs.max()) + 10)
+        y1, y2 = max(0, int(ys.min()) - 10), min(ink.shape[0], int(ys.max()) + 10)
+        ink = ink[y1:y2, x1:x2]
+    bw = 255 - ink
+    bw = cv2.copyMakeBorder(bw, 24, 24, 16, 24, cv2.BORDER_CONSTANT, value=255)
+    if prefix:
+        from PIL import Image, ImageDraw, ImageFont
+
+        pil = Image.fromarray(bw)
+        font_sz = max(24, int(pil.height * 0.42))
+        fonts_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        font = None
+        for font_name in ("msyh.ttc", "msyh.ttf", "simhei.ttf", "simsun.ttc"):
+            font_path = fonts_dir / font_name
+            if font_path.is_file():
+                try:
+                    font = ImageFont.truetype(str(font_path), font_sz)
+                    break
+                except OSError:
+                    continue
+        if font is None:
+            font = ImageFont.load_default()
+        prefix_w = int(font_sz * len(prefix) * 1.05) + 12
+        combined = Image.new("L", (prefix_w + pil.width, pil.height), 255)
+        pd = ImageDraw.Draw(combined)
+        pd.text((12, max(2, (pil.height - font_sz) // 2 - 4)), prefix, fill=0, font=font)
+        combined.paste(pil, (prefix_w, 0))
+        bw = np.array(combined)
+    return cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)
+
+
+def save_diag_crop(diag_dir: Path | None, name: str, crop: np.ndarray) -> None:
+    if diag_dir is None or crop.size == 0:
+        return
+    try:
+        diag_dir.mkdir(parents=True, exist_ok=True)
+        ok, buf = cv2.imencode(".png", crop)
+        if ok:
+            (diag_dir / name).write_bytes(buf.tobytes())
+    except Exception:
+        pass
+
+
+def verify_timestamps_highres(frame: np.ndarray, ocr: GachaOcrWorker, records: list[dict]) -> None:
+    """Re-read the timestamp column at 2.5x high contrast to eliminate 1x 3<->5 digit confusion."""
+    if not records:
+        return
+    strip = history_crop(frame, 0.672, 0.410, 0.846, 0.665)
+    enh = enhance_for_ocr(strip, scale=2.5)
+    lines = ocr.recognize_lines(enh)
+    parsed_ts: list[tuple[float, int, str]] = []
+    for ln in lines:
+        m = TIME_RE.search(str(ln.get("text", "")))
+        if m:
+            try:
+                ux, iso = parse_timestamp_match(m)
+                cy = float(ln["y"]) + float(ln["h"]) / 2.0
+                parsed_ts.append((cy, ux, iso))
+            except ValueError:
+                pass
+    parsed_ts.sort(key=lambda item: item[0])
+    if len(parsed_ts) == len(records):
+        for rec, (_cy, ux, iso) in zip(records, parsed_ts):
+            if rec["pulledAtUnix"] != ux:
+                rec["pulledAtUnix"] = ux
+                rec["displayTimeUtc8"] = iso
+                rec["recordId"] = f"ocr-{rec['gachaType']}-{ux}-{rec['itemId']}"
+
+
+def read_history_rows(frame, ocr, lookup, uid, code, name, diag_dir: Path | None = None, page: int = 0):
+    roi_y0 = 0.14
+    roi = history_crop(frame, 0.10, roi_y0, 0.90, 0.86)
+    # Normalize 1920x1080 (or smaller) frames to ~2560px effective scale so WinRT reads small glyphs accurately
+    frame_w = frame.shape[1]
+    roi_scale = (2560.0 / frame_w) if frame_w < 2400 else 1.0
+    roi_for_ocr = (
+        cv2.resize(roi, None, fx=roi_scale, fy=roi_scale, interpolation=cv2.INTER_CUBIC)
+        if roi_scale > 1.01
+        else roi
+    )
+    lines = ocr.recognize_lines(roi_for_ocr)
+    if roi_scale > 1.01:
+        for ln in lines:
+            ln["x"] = float(ln["x"]) / roi_scale
+            ln["y"] = float(ln["y"]) / roi_scale
+            ln["w"] = float(ln["w"]) / roi_scale
+            ln["h"] = float(ln["h"]) / roi_scale
+    joined = "".join("".join(str(line["text"]).split()) for line in lines)
+    if "历史记录" not in joined and "抽卡时间" not in joined:
+        raise RuntimeError("请将游戏留在观测的「历史记录」页面。")
+
+    if any(phrase in joined for phrase in ("暂无记录", "暂无数据", "没有抽卡记录")):
+        return []
+    full_records = extract_page_records(lines, lookup, uid=uid, gacha_type=code, pool_name=name)
+    if len(full_records) == 5:
+        verify_timestamps_highres(frame, ocr, full_records)
+        return full_records
+
+    results = []
+    for index in range(5):
+        y = 0.415 + index * 0.049
+        row_lines = [
+            line for line in lines
+            if y <= roi_y0 + (line["y"] + line["h"] / 2) / frame.shape[0] < y + 0.047
+            and line["x"] >= frame.shape[1] * 0.15
+        ]
+        records = extract_page_records(row_lines, lookup, uid=uid, gacha_type=code, pool_name=name)
+        if len(records) == 1:
+            results.append(records[0])
+            continue
+        if not row_has_content(frame, y):
+            continue
+        row = history_crop(frame, 0.257, y, 0.842, y + 0.047)
+        # Try upscaled color row, raw row, then high-contrast black-on-white preprocessing
+        for variant in (
+            cv2.resize(row, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC),
+            row,
+            enhance_for_ocr(row, scale=2.5),
+        ):
+            row_lines = ocr.recognize_lines(variant)
+            records = extract_page_records(row_lines, lookup, uid=uid, gacha_type=code, pool_name=name)
+            if len(records) == 1:
+                break
+        if len(records) == 1:
+            results.append(records[0])
+            continue
+        text = "".join("".join(str(line["text"]).split()) for line in row_lines)
+        if text or row_has_content(frame, y):
+            name_crop = history_crop(frame, 0.320, y, 0.545, y + 0.047)
+            time_crop = history_crop(frame, 0.672, y, 0.846, y + 0.047)
+            name_text = ""
+            for name_img in (
+                cv2.resize(name_crop, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC),
+                enhance_cell_anchored(name_crop, scale=2.5, prefix="名称："),
+                enhance_for_ocr(name_crop, scale=3.0),
+            ):
+                candidate_txt = " ".join(str(line["text"]) for line in ocr.recognize_lines(name_img)).strip()
+                if match_item_in_text(candidate_txt, lookup) is not None:
+                    name_text = candidate_txt
+                    break
+                if not name_text and candidate_txt:
+                    name_text = candidate_txt
+            time_text = ""
+            for time_img in (
+                enhance_for_ocr(time_crop, scale=2.5),
+                cv2.resize(time_crop, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC),
+            ):
+                candidate_ts = " ".join(str(line["text"]) for line in ocr.recognize_lines(time_img)).strip()
+                if TIME_RE.search(candidate_ts):
+                    time_text = candidate_ts
+                    break
+                if not time_text and candidate_ts:
+                    time_text = candidate_ts
+            recovered = extract_page_records(
+                [{"text": f"{name_text} {time_text}".strip(), "x": 0, "y": 0, "w": 1, "h": 1}],
+                lookup, uid=uid, gacha_type=code, pool_name=name,
+            )
+            if len(recovered) == 1:
+                results.append(recovered[0])
+            else:
+                save_diag_crop(diag_dir, f"gacha_fail_p{code}_page{page}_row{index + 1}.png", row)
+                raise RuntimeError(f"{name}第 {index + 1} 行未能完整识别，请保留该页重试。")
+    if not results and "暂无" not in joined and "没有" not in joined:
+        raise RuntimeError(f"{name}未读到有效记录，无法确认该卡池为空。")
+    return results
+
+
+class _MouseInput(ct.Structure):
+    _fields_ = [
+        ("dx", wt.LONG),
+        ("dy", wt.LONG),
+        ("mouseData", wt.DWORD),
+        ("dwFlags", wt.DWORD),
+        ("time", wt.DWORD),
+        ("dwExtraInfo", ct.c_size_t),
+    ]
+
+
+class _InputUnion(ct.Union):
+    _fields_ = [("mi", _MouseInput)]
+
+
+class _Input(ct.Structure):
+    _fields_ = [("type", wt.DWORD), ("u", _InputUnion)]
+
+
+def ensure_foreground(hwnd: int, timeout: float = 1.5) -> bool:
+    if not hwnd or not USER32.IsWindow(hwnd):
+        return False
+    if USER32.IsIconic(hwnd):
+        USER32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        time.sleep(0.25)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        fg = USER32.GetForegroundWindow()
+        if fg == hwnd:
+            time.sleep(0.10)
+            return True
+        fg_tid = USER32.GetWindowThreadProcessId(fg, None) if fg else 0
+        cur_tid = KERNEL32.GetCurrentThreadId()
+        attached = bool(fg_tid and fg_tid != cur_tid and USER32.AttachThreadInput(cur_tid, fg_tid, True))
+        try:
+            USER32.BringWindowToTop(hwnd)
+            USER32.SetForegroundWindow(hwnd)
+        finally:
+            if attached:
+                USER32.AttachThreadInput(cur_tid, fg_tid, False)
+        time.sleep(0.10)
+    return USER32.GetForegroundWindow() == hwnd
+
+
+def send_absolute_click(sx: int, sy: int, rest_sx: int | None = None, rest_sy: int | None = None) -> bool:
+    vx = USER32.GetSystemMetrics(76)
+    vy = USER32.GetSystemMetrics(77)
+    vw = max(1, USER32.GetSystemMetrics(78))
+    vh = max(1, USER32.GetSystemMetrics(79))
+    nx = ((sx - vx) * 65536 + vw // 2) // vw
+    ny = ((sy - vy) * 65536 + vh // 2) // vh
+    move = _Input(0, _InputUnion(mi=_MouseInput(nx, ny, 0, 0xC001, 0, 0)))
+    down = _Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0002, 0, 0)))
+    up = _Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0004, 0, 0)))
+
+    USER32.SetCursorPos(sx, sy)
+    if USER32.SendInput(1, ct.byref(move), ct.sizeof(_Input)) != 1:
+        return False
+    time.sleep(0.08)
+    if USER32.SendInput(1, ct.byref(down), ct.sizeof(_Input)) != 1:
+        return False
+    time.sleep(0.08)
+    if USER32.SendInput(1, ct.byref(up), ct.sizeof(_Input)) != 1:
+        return False
+    if rest_sx is not None and rest_sy is not None:
+        time.sleep(0.06)
+        rnx = ((rest_sx - vx) * 65536 + vw // 2) // vw
+        rny = ((rest_sy - vy) * 65536 + vh // 2) // vh
+        park = _Input(0, _InputUnion(mi=_MouseInput(rnx, rny, 0, 0xC001, 0, 0)))
+        USER32.SendInput(1, ct.byref(park), ct.sizeof(_Input))
+    return True
+
+
+def scan_all_history_pools(
+    hwnd,
+    cap,
+    ocr,
+    lookup,
+    uid,
+    stop_flag,
+    page_limit,
+    *,
+    pool_cutoffs: dict[int, int] | None = None,
+    diag_dir: Path | None = None,
+):
+    total = 0
+    page = 0
+    pool_name = ""
+    occurrence: dict[str, int] = {}
+    cutoffs = pool_cutoffs or {}
+
+    def report(kind, message, records=None):
+        event = {"type": kind, "page": page, "collected": total, "message": message}
+        if records is not None:
+            event["records"] = records
+        emit(event)
+
+    def frame_now():
+        frame = cap.wait_frame()
+        if frame is None:
+            raise RuntimeError("无法取得游戏画面，请保持游戏窗口可见。")
+        return frame
+
+    def click_at(x, y):
+        if not ensure_foreground(hwnd, timeout=1.5):
+            return False, "未能将游戏窗口切到前台，请手动点击游戏窗口或取消工具置顶"
+        rect = visible_client(hwnd)
+        if not rect:
+            return False, "未检测到可见的游戏窗口尺寸"
+        px, py = round(x * rect[2]), round(y * rect[3])
+        sx, sy = rect[0] + px, rect[1] + py
+        hit_top = USER32.GetAncestor(USER32.WindowFromPoint(wt.POINT(sx, sy)), 2)
+        if hit_top != hwnd:
+            return False, "游戏操作区域被其他置顶窗口遮挡，请取消置顶或移开窗口"
+        rest_x = rect[0] + round(0.50 * rect[2])
+        rest_y = rect[1] + round(0.24 * rect[3])
+        if not send_absolute_click(sx, sy, rest_sx=rest_x, rest_sy=rest_y):
+            return False, "Windows 拦截了自动点击，请确认工具以管理员身份运行"
+        return True, ""
+
+    def navigate(x, y, expected, instruction):
+        ok, reason = click_at(x, y)
+        start = time.monotonic()
+        attempts = 1 if ok else 0
+        next_retry_at = start + 1.8
+        warned = False
+        while time.monotonic() - start < 75 and not stop_flag.is_set():
+            time.sleep(0.20)
+            frame = frame_now()
+            if expected(frame):
+                time.sleep(0.25)
+                settled = frame_now()
+                if expected(settled):
+                    return settled
+            now = time.monotonic()
+            if attempts < 3 and now >= next_retry_at:
+                retry_ok, retry_reason = click_at(x, y)
+                attempts += 1
+                next_retry_at = now + 1.8
+                if not retry_ok and retry_reason:
+                    reason = retry_reason
+            if not warned and now - start > 5.5:
+                hint = reason or instruction
+                report("progress", f"{pool_name}：{hint}（如未自动切换可手动点击）")
+                warned = True
+        raise RuntimeError("采集已停止。" if stop_flag.is_set() else f"{pool_name}：等待页面切换超时。")
+
+    try:
+        frame = frame_now()
+        active = selected_history_pool(frame)
+        heading = ocr.recognize_lines(history_crop(frame, 0.49, 0.24, 0.70, 0.30))
+        if active is None or "历史记录" not in "".join("".join(l["text"].split()) for l in heading):
+            raise RuntimeError("请打开游戏内「观测 → 历史记录」，再启动采集。")
+        pools = sorted(HISTORY_POOLS, key=lambda pool: pool[0] != active)
+        pool_summaries: list[str] = []
+        pool_errors: list[str] = []
+
+        for code, pool_name, tab_y in pools:
+            if stop_flag.is_set():
+                return
+            try:
+                page = 1
+                cutoff = cutoffs.get(code)
+                mode_label = "增量同步" if cutoff else "全量扫描"
+                report("progress", f"正在定位{pool_name}（{mode_label}）")
+                if selected_history_pool(frame) != code:
+                    frame = navigate(
+                        0.19,
+                        tab_y,
+                        lambda f: selected_history_pool(f) == code,
+                        f"请点击左侧「{pool_name}」",
+                    )
+
+                def move_page(frame_cur, arrow_x, instruction):
+                    old = page_signature(frame_cur)
+                    return navigate(
+                        arrow_x,
+                        0.718,
+                        lambda f: selected_history_pool(f) == code and history_page_changed(f, old),
+                        instruction,
+                    )
+
+                # Return to page 1 first if opened on an intermediate page
+                for _ in range(page_limit):
+                    if not arrow_enabled(frame, 0.264):
+                        break
+                    frame = move_page(frame, 0.264, "请点左下角上一页，先回到第 1 页")
+                else:
+                    raise RuntimeError(f"{pool_name}未能定位到第 1 页。")
+
+                # Single-pass forward scan (reads each page once instead of walking 1->N->1)
+                pages_collected: list[list[dict]] = []
+                seen_pages: set[tuple[str, ...]] = set()
+                while not stop_flag.is_set():
+                    records = read_history_rows(frame, ocr, lookup, uid, code, pool_name, diag_dir=diag_dir, page=page)
+                    if not records:
+                        report("progress", f"{pool_name}暂无新记录")
+                        break
+
+                    fingerprint = tuple(sorted(record["recordId"] for record in records))
+                    if fingerprint in seen_pages:
+                        report("progress", f"{pool_name}第 {page} 页内容未变化，尝试重新翻页")
+                        if not arrow_enabled(frame, 0.831):
+                            break
+                        frame = move_page(frame, 0.831, "请点右下角下一页")
+                        continue
+
+                    has_next = arrow_enabled(frame, 0.831)
+                    if has_next and len(records) != 5:
+                        # Retry once on a settled frame before aborting
+                        time.sleep(0.35)
+                        frame = frame_now()
+                        records = read_history_rows(frame, ocr, lookup, uid, code, pool_name, diag_dir=diag_dir, page=page)
+                        has_next = arrow_enabled(frame, 0.831)
+                        if has_next and len(records) != 5:
+                            raise RuntimeError(f"{pool_name}第 {page} 页只读到 {len(records)} 条，请保留该页重试。")
+
+                    seen_pages.add(fingerprint)
+                    pages_collected.append(records)
+                    staged_count = sum(len(p) for p in pages_collected)
+                    report("progress", f"{pool_name}已读取第 {page} 页（本池待合并 {staged_count} 条）")
+
+                    # Incremental stop check: once oldest record on this page is strictly > 60s earlier
+                    # than latest DB timestamp for this pool, no split-minute edge case remains.
+                    if cutoff is not None:
+                        oldest_ts = min(r["pulledAtUnix"] for r in records)
+                        if oldest_ts < cutoff - 60:
+                            report("progress", f"{pool_name}第 {page} 页已衔接本地最新记录")
+                            break
+
+                    if not has_next or page >= page_limit:
+                        break
+                    frame = move_page(frame, 0.831, "请点右下角下一页继续")
+                    page += 1
+
+                if stop_flag.is_set():
+                    return
+
+                if pages_collected:
+                    staged: list[dict] = []
+                    for page_recs in reversed(pages_collected):
+                        staged.extend(reversed(page_recs))
+                    for record in staged:
+                        key = record["recordId"]
+                        record["rewardIndex"] = occurrence.get(key, 0)
+                        occurrence[key] = record["rewardIndex"] + 1
+                    total += len(staged)
+                    pool_summaries.append(f"{pool_name}({len(pages_collected)}页)")
+                    report("records", f"{pool_name}完成（{len(pages_collected)} 页 / {len(staged)} 条）", staged)
+                else:
+                    pool_summaries.append(f"{pool_name}(0条)")
+            except Exception as pool_exc:
+                if stop_flag.is_set():
+                    return
+                err_msg = str(pool_exc)
+                pool_errors.append(f"{pool_name}: {err_msg}")
+                pool_summaries.append(f"{pool_name}(跳过)")
+                report("progress", f"{pool_name}采集跳过：{err_msg}")
+                # Try to refresh frame before continuing to next pool
+                try:
+                    frame = frame_now()
+                except Exception:
+                    raise pool_exc
+
+        summary_text = " · ".join(pool_summaries)
+        if pool_errors:
+            report("done", f"已遍历 {len(pools)} 个卡池（{summary_text}），部分异常：{pool_errors[0]}")
+        else:
+            report("done", f"5 个卡池已全部同步（{summary_text}），共核对 {total} 条")
+    except Exception as exc:
+        report("error", f"采集暂停：{exc}")
+
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--hwnd", type=int, required=True)
+    parser.add_argument("--uid", required=True)
+    parser.add_argument("--gacha-type", type=int, default=1)
+    parser.add_argument("--pool-name", default="弦定观测")
+    parser.add_argument("--mappings", required=True)
+    parser.add_argument("--pool-cutoffs", default="{}")
+    parser.add_argument("--diag-dir", default="")
+    parser.add_argument("--max-pages", type=int, default=2000)
+    args = parser.parse_args()
+
+    cutoffs: dict[int, int] = {}
+    try:
+        raw_cutoffs = json.loads(args.pool_cutoffs or "{}")
+        if isinstance(raw_cutoffs, dict):
+            cutoffs = {int(k): int(v) for k, v in raw_cutoffs.items() if str(k).lstrip("-").isdigit()}
+    except Exception:
+        cutoffs = {}
+    diag_dir = Path(args.diag_dir) if args.diag_dir else None
+
+    if not args.hwnd or not USER32.IsWindow(args.hwnd):
+        emit({"type": "error", "message": "未绑定有效游戏窗口，请先在顶部栏选择游戏窗口。"})
+        sys.exit(1)
+
+    if USER32.IsIconic(args.hwnd):
+        emit({"type": "error", "message": "游戏窗口当前已最小化，请还原窗口后再采集。"})
+        sys.exit(1)
+
+    ocr = GachaOcrWorker()
+    if ocr.backend == "none":
+        emit({"type": "error", "message": "未能初始化系统识别引擎。"})
+        sys.exit(2)
+
+    lookup = load_name_lookup(Path(args.mappings))
+    stop_flag = threading.Event()
+
+    def listen_stdin():
+        for line in sys.stdin:
+            if '"stop"' in line:
+                stop_flag.set()
+                break
+
+    threading.Thread(target=listen_stdin, daemon=True).start()
+
+    cap = None
+    try:
+        cap = ContinuousWindowCapture(args.hwnd)
+        if args.gacha_type == 0:
+            scan_all_history_pools(
+                args.hwnd,
+                cap,
+                ocr,
+                lookup,
+                args.uid,
+                stop_flag,
+                args.max_pages,
+                pool_cutoffs=cutoffs,
+                diag_dir=diag_dir,
+            )
+            return
+        emit({
+            "type": "progress",
+            "page": 0,
+            "collected": 0,
+            "message": "已开始采集，请保持游戏停留在抽卡历史记录页...",
+        })
+
+        prev_hash = ""
+        same_page_streak = 0
+        total_collected = 0
+        minute_offsets: dict[int, int] = {}
+
+        for page in range(1, args.max_pages + 1):
+            if stop_flag.is_set():
+                break
+
+            frame = cap.wait_frame(timeout=2.5)
+            if frame is None:
+                emit({
+                    "type": "error",
+                    "page": page,
+                    "collected": total_collected,
+                    "message": "未获取到游戏画面，请确认游戏窗口未最小化。",
+                })
+                return
+
+            h, w = frame.shape[:2]
+            roi_y1, roi_y2 = int(h * 0.14), int(h * 0.86)
+            roi_x1, roi_x2 = int(w * 0.10), int(w * 0.90)
+            roi = frame[roi_y1:roi_y2, roi_x1:roi_x2]
+
+            # Keep the history table and page controls; ignore the live scene behind the modal.
+            table = frame[int(h * 0.38) : int(h * 0.75), int(w * 0.27) : int(w * 0.85)]
+            page_hash = hashlib.md5(cv2.resize(table, (96, 54)).tobytes()).hexdigest()
+            repeated_page = page_hash == prev_hash
+            if repeated_page:
+                same_page_streak += 1
+                if same_page_streak >= 2:
+                    emit({
+                        "type": "done",
+                        "page": page,
+                        "collected": total_collected,
+                        "message": f"页面未再翻动，共采集 {total_collected} 条记录。",
+                    })
+                    return
+            else:
+                same_page_streak = 0
+                prev_hash = page_hash
+
+            lines = ocr.recognize_lines(roi)
+            page_records = extract_page_records(
+                lines,
+                lookup,
+                uid=args.uid,
+                gacha_type=args.gacha_type,
+                pool_name=args.pool_name,
+            )
+            if not page_records and not repeated_page:
+                emit({
+                    "type": "error",
+                    "page": page,
+                    "collected": total_collected,
+                    "message": "这一页未识别到有效记录，请确认游戏显示的是有记录的抽卡历史页。",
+                })
+                return
+
+            fresh = [] if repeated_page else page_records
+            page_counts: dict[int, int] = {}
+            for rec in fresh:
+                timestamp = rec["pulledAtUnix"]
+                rec["rewardIndex"] += minute_offsets.get(timestamp, 0)
+                page_counts[timestamp] = page_counts.get(timestamp, 0) + 1
+            for timestamp, count in page_counts.items():
+                minute_offsets[timestamp] = minute_offsets.get(timestamp, 0) + count
+
+            if fresh:
+                total_collected += len(fresh)
+                emit({
+                    "type": "records",
+                    "page": page,
+                    "collected": total_collected,
+                    "records": fresh,
+                    "message": f"第 {page} 页采集 {len(fresh)} 条，累计 {total_collected} 条",
+                })
+            else:
+                emit({
+                    "type": "progress",
+                    "page": page,
+                    "collected": total_collected,
+                    "message": f"第 {page} 页未识别到新记录，继续翻页检查...",
+                })
+
+            if page == args.max_pages:
+                break
+
+            # The right arrow is aligned with the right edge of the history table.
+            next_x = int(w * 0.832)
+            next_y = int(h * 0.719)
+
+            post_background_click(args.hwnd, next_x, next_y)
+            time.sleep(0.75)
+
+        emit({
+            "type": "done",
+            "page": args.max_pages,
+            "collected": total_collected,
+            "message": f"采集结束，共采集 {total_collected} 条记录。",
+        })
+    except Exception as exc:
+        emit({"type": "error", "message": f"采集失败：{exc}"})
+    finally:
+        if cap is not None:
+            cap.close()
+        ocr.close()
+
+
+if __name__ == "__main__":
+    main()

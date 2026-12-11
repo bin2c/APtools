@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyBossBatchSelection,
+  extractBossCatalog,
+  moveBossQueueItem,
+  reconcileBossQueue,
+  resolveActiveBossQueue,
+  setBossQueueEntryRounds,
+  toggleBossQueueEntry,
+} from "./bossQueue";
+
+const SAMPLE_RAW = [
+  { id: "100", name: "普通奇波", isBoss: false, regions: ["xysg"], spawnCount: 10 },
+  {
+    id: "500042",
+    name: "角斗蜥",
+    elements: ["地"],
+    isBoss: true,
+    regions: [],
+    spawnCount: 0,
+    conditions: ["地区首领"],
+  },
+  {
+    id: "500024",
+    name: "菜鸡",
+    elements: ["木"],
+    isBoss: true,
+    regions: ["fls", "xysg"],
+    spawnCount: 31,
+    conditions: ["地区首领"],
+  },
+  {
+    id: "500212",
+    name: "火岩卫",
+    elements: ["火"],
+    isBoss: true,
+    regions: ["xysg"],
+    spawnCount: 4,
+    conditions: ["地区首领"],
+  },
+];
+
+describe("bossQueue utilities", () => {
+  it("extracts only isBoss items and puts mapped open-world bosses first", () => {
+    const catalog = extractBossCatalog(SAMPLE_RAW);
+    expect(catalog.map((b) => b.id)).toEqual(["500024", "500212", "500042"]);
+    expect(catalog[0].name).toBe("菜鸡");
+  });
+
+  it("reconciles saved order while preserving enabled flags and adding missing items", () => {
+    const catalog = extractBossCatalog(SAMPLE_RAW);
+    const queue = reconcileBossQueue(
+      catalog,
+      [
+        { id: "500212", enabled: false, rounds: 3 },
+        { id: "999999", enabled: true, rounds: 5 },
+      ],
+      5,
+    );
+    expect(queue).toEqual([
+      { id: "500212", enabled: false, rounds: 3 },
+      { id: "500024", enabled: true, rounds: 5 },
+      { id: "500042", enabled: false, rounds: 5 },
+    ]);
+  });
+
+  it("moves, toggles, updates rounds, and resolves ordered execution steps", () => {
+    const catalog = extractBossCatalog(SAMPLE_RAW);
+    let queue = reconcileBossQueue(catalog, [], 5);
+
+    // Initially enabled: 500024 (菜鸡), 500212 (火岩卫)
+    expect(resolveActiveBossQueue(catalog, queue).map((s) => s.boss.id)).toEqual([
+      "500024",
+      "500212",
+    ]);
+
+    // Move 火岩卫 up to #1
+    queue = moveBossQueueItem(queue, "500212", "up");
+    expect(resolveActiveBossQueue(catalog, queue).map((s) => s.boss.id)).toEqual([
+      "500212",
+      "500024",
+    ]);
+
+    // Enable 角斗蜥 and pin to top
+    queue = toggleBossQueueEntry(queue, "500042");
+    queue = moveBossQueueItem(queue, "500042", "top");
+    queue = setBossQueueEntryRounds(queue, "500042", 8);
+
+    const active = resolveActiveBossQueue(catalog, queue);
+    expect(active.map((s) => `${s.order}:${s.boss.name}:${s.rounds}`)).toEqual([
+      "1:角斗蜥:8",
+      "2:火岩卫:5",
+      "3:菜鸡:5",
+    ]);
+  });
+
+  it("supports region batch selection", () => {
+    const catalog = extractBossCatalog(SAMPLE_RAW);
+    const queue = reconcileBossQueue(catalog, [], 5);
+    const onlyXysg = applyBossBatchSelection(queue, catalog, "xysg");
+    expect(resolveActiveBossQueue(catalog, onlyXysg).map((s) => s.boss.id)).toEqual([
+      "500024",
+      "500212",
+    ]);
+
+    const onlyFls = applyBossBatchSelection(queue, catalog, "fls");
+    expect(resolveActiveBossQueue(catalog, onlyFls).map((s) => s.boss.id)).toEqual(["500024"]);
+
+    const cleared = applyBossBatchSelection(queue, catalog, "none");
+    expect(resolveActiveBossQueue(catalog, cleared)).toEqual([]);
+  });
+});

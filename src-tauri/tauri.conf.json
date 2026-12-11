@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "APtools",
+  "version": "0.1.0",
+  "identifier": "com.aptools.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "APtools",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 1000,
+        "minHeight": 680,
+        "decorations": false,
+        "transparent": false,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "resources": {
+      "../engine/*.py": "engine/",
+      "../engine/requirements.txt": "engine/requirements.txt",
+      "../engine/README.md": "engine/README.md",
+      "../engine/maps_cache/*": "engine/maps_cache/",
+      "../engine/markers/*": "engine/markers/",
+      "../engine/kibo_loop/*.py": "engine/kibo_loop/",
+      "../engine/kibo_loop/*.png": "engine/kibo_loop/",
+      "../engine/kibo_loop/日渡尘影.json": "engine/kibo_loop/日渡尘影.json"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ]
+  }
+}
