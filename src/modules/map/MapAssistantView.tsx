@@ -58,6 +58,40 @@ import {
 
 const MIN_SCALE = 0.06;
 const MAX_SCALE = 1.65;
+
+/**
+ * 各地区在 8192 画布上的有效范围。
+ * 夏露露村是 2048 原生图，瓦片落在 3072~5120；不按这个范围夹取的话，
+ * 跟随时会把视口带到四周的黑色空白里（用户说的「飘到地图外」）。
+ */
+const REGION_VIEW_BOUNDS: Record<RegionId, { x: number; y: number; span: number }> = {
+  xysg: { x: 0, y: 0, span: MAP_SIZE },
+  fls: { x: 0, y: 0, span: MAP_SIZE },
+  xll: { x: 3072, y: 3072, span: 2048 },
+};
+
+function clampViewCenter(
+  cx: number,
+  cy: number,
+  scale: number,
+  viewW: number,
+  viewH: number,
+  region: RegionId,
+): { cx: number; cy: number } {
+  const bounds = REGION_VIEW_BOUNDS[region] ?? REGION_VIEW_BOUNDS.xysg;
+  const halfW = viewW / (2 * scale);
+  const halfH = viewH / (2 * scale);
+  const centerX = bounds.x + bounds.span / 2;
+  const centerY = bounds.y + bounds.span / 2;
+  const clampAxis = (value: number, min: number, span: number, half: number, center: number) => {
+    if (half * 2 >= span) return center;
+    return Math.min(min + span - half, Math.max(min + half, value));
+  };
+  return {
+    cx: clampAxis(cx, bounds.x, bounds.span, halfW, centerX),
+    cy: clampAxis(cy, bounds.y, bounds.span, halfH, centerY),
+  };
+}
 const COVERAGE_INTERVAL_MS = 10_000;
 
 interface MapAssistantViewProps {
@@ -322,12 +356,17 @@ export function MapAssistantView({
 
   // Fit full map helper
   const fitFullMap = useCallback(
-    (_targetRegion: RegionId = region) => {
+    (targetRegion: RegionId = region) => {
       const wrap = canvasWrapRef.current;
       const w = wrap?.clientWidth ?? 800;
       const h = wrap?.clientHeight ?? 600;
-      const fitScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, (Math.min(w, h) * 0.92) / MAP_SIZE));
-      setVp({ cx: MAP_SIZE / 2, cy: MAP_SIZE / 2, scale: fitScale });
+      const bounds = REGION_VIEW_BOUNDS[targetRegion] ?? REGION_VIEW_BOUNDS.xysg;
+      const fitScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, (Math.min(w, h) * 0.92) / bounds.span));
+      setVp({
+        cx: bounds.x + bounds.span / 2,
+        cy: bounds.y + bounds.span / 2,
+        scale: fitScale,
+      });
     },
     [region],
   );
@@ -399,20 +438,11 @@ export function MapAssistantView({
         const wrap = canvasWrapRef.current;
         const viewW = wrap?.clientWidth ?? 800;
         const viewH = wrap?.clientHeight ?? 600;
-        const halfW = viewW / (2 * prev.scale);
-        const halfH = viewH / (2 * prev.scale);
-        const clampX =
-          halfW * 2 >= MAP_SIZE
-            ? MAP_SIZE / 2
-            : Math.min(MAP_SIZE - halfW, Math.max(halfW, nextCx));
-        const clampY =
-          halfH * 2 >= MAP_SIZE
-            ? MAP_SIZE / 2
-            : Math.min(MAP_SIZE - halfH, Math.max(halfH, nextCy));
+        const clamped = clampViewCenter(nextCx, nextCy, prev.scale, viewW, viewH, liveRegion);
         return {
           ...prev,
-          cx: clampX,
-          cy: clampY,
+          cx: clamped.cx,
+          cy: clamped.cy,
         };
       });
     }
