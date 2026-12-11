@@ -42,6 +42,30 @@ function openExternalWiki(url: string) {
 const GEARING_FORMULA =
   "1 武器 + 4 件套（毕业）+ 1 灵子；开荒可用 2+2 两套两件过渡，毕业仍以 4 件套为主。";
 
+/** 材料图标：azurpromiliawiki 的道具雪碧图坐标（26×26 盒子，背景图 936×572）。 */
+const MATERIAL_ICON: Record<string, { x: number; y: number }> = {
+  尤尼: { x: -156, y: 0 },
+  悖论的利爪: { x: -286, y: -52 },
+  林间的迷梦: { x: -312, y: -52 },
+  狂潮的回声: { x: -416, y: -546 },
+};
+
+function MaterialIcon({ name }: { name: string }) {
+  const pos = MATERIAL_ICON[name];
+  if (!pos) return null;
+  return (
+    <i
+      aria-hidden
+      className="inline-block w-[26px] h-[26px] shrink-0 rounded"
+      style={{
+        backgroundImage: "url(/materials/sprite_item.webp)",
+        backgroundSize: "936px 572px",
+        backgroundPosition: `${pos.x}px ${pos.y}px`,
+      }}
+    />
+  );
+}
+
 const WEAPON_BY_NAME = new Map(EQUIPMENT_WEAPONS.map((weapon) => [weapon.name, weapon]));
 
 export function CharacterGuideView() {
@@ -424,7 +448,8 @@ export function CharacterGuideView() {
                           {CHARACTER_MATERIALS_SOURCE} · {CHARACTER_MATERIALS_UPDATED_AT}
                         </span>
                       </div>
-                      <div className="text-[12.5px] text-[var(--text-primary)]">
+                      <div className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)]">
+                        <MaterialIcon name={mat.weekly.item} />
                         <span className="text-[var(--text-secondary)]">往厄残影（周本）素材：</span>
                         <strong>
                           {mat.weekly.item} ×{mat.weekly.count}
@@ -440,8 +465,9 @@ export function CharacterGuideView() {
                         {mat.totals.map((t) => (
                           <span
                             key={t.name}
-                            className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)] tabular"
+                            className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)] tabular inline-flex items-center gap-1.5"
                           >
+                            <MaterialIcon name={t.name} />
                             {t.name} <strong>×{t.count.toLocaleString("zh-CN")}</strong>
                           </span>
                         ))}
