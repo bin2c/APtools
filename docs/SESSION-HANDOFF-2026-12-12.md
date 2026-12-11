@@ -8,7 +8,7 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 13 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
+- 本地 `main` 比 `github/main` **多 14 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
 - 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
 
 ```text
@@ -33,7 +33,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ---
 
-## 3. 本地未发布的 13 个提交（就是“这批”）
+## 3. 本地未发布的 14 个提交（就是“这批”）
 
 | commit | 内容 | 主要文件 |
 |---|---|---|
@@ -49,7 +49,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | 第 10 条 | 角色图鉴栏位重排（材料→奇波→套装→队友，灵子在右）+ 游戏数据去掉属性克制 | `CharacterGuideView.tsx`、`GameDataView.tsx`、README、UPDATE_LOG |
 | 第 11 条 | 自动任务拆成三个独立任务页（地图 Boss / 刷银币 不再共用界面） | `AutoTaskView.tsx`、`MapBossPanel.tsx`、`SilverFarmPanel.tsx`、`autoTaskShared.tsx` |
 | 第 12 条 | 概率表表体文字全中文化（实体名保留韩服原名 + 界面说明） | `tools/fetch_probability.py`、`public/probability.json`、`ProbabilityTableView.tsx`、`GameDataView.tsx` |
-| 第 13 条（HEAD） | 修表格滚动裁切 + 观测板块换国服官方中文名（79 条对照，0 韩文） | `ProbabilityTableView.tsx`、`GameDataView.tsx`、`tools/fetch_probability.py`、`public/probability.json` |
+| 第 13 条 | 修表格滚动裁切 + 观测板块换国服官方中文名（79 条对照） | `ProbabilityTableView.tsx`、`GameDataView.tsx`、`tools/fetch_probability.py` |
+| 第 14 条（HEAD） | 4 个韩服板块也全中文化（`tools/kibo-name-map.json` 391 条，全表 0 韩文） | `tools/kibo-name-map.json`、`tools/fetch_probability.py`、`public/probability.json`、`GameDataView.tsx` |
 
 ### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
 
@@ -113,7 +114,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 - **观测板块已 0 韩文**：`tools/fetch_probability.py` 里有 79 条 `NAME_MAP`（21 角色 / 20 四星灵子 / 23 三星灵子 / 5 五星灵子 / 5 卡池名 / 表内文案），来源是国服官网 5 张官方图；三星与四星灵子用「集合 1:1 对应」（先语义对上确定项，剩余项唯一配对）。卡池名对上国服：弦定 / 羁点 / 恒常 / 恒序 / 始源观测。
 - 涂山小玉的 2 个灵子标题与 5 个五星灵子标题是语义直译（国服图未单列），有官方名时改 `NAME_MAP` 即可。
-- 另外 4 个板块（星链 / 能力值 / 蛋孵化 / 回声）左栏标「韩服原表」，进入时顶部提示名字是韩服原文。
+- **4 个板块也已全中文**：`tools/kibo-name-map.json` 391 条对照（奇波名、蛋名、回声名、地区、表内文案），按语义对到 wiki 的 208 个国服名（同族按形态阶数：워터링/령/킹 → 水灵仔/水灵偶/汐灵偶）。全表 18599 格 **0 韩文**。
+- 少数纯创意名（如 뚜루→嘟噜、톡톡딩→啵啵丁）是语义对应，若游戏内叫法不同改 `kibo-name-map.json` 即可。
 - 中文名的**已知来源**：国服官网《概率公示》5 篇公告（只有观测卡池，明细是图片），图里能读出官方中文角色 19 个 + 灵子 46 个；其余 4 个板块（星链 / 能力值 / 蛋孵化 / 回声）国服**没有**中文公示。
 - **已排除的取数路径（别再试）**：
   1. 用户确认：游戏内没有概率公示页面；

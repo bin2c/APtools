@@ -508,13 +508,125 @@ MULT_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*~\s*(\d+(?:\.\d+)?)\s*배$")
 STAR_CELL_RE = re.compile(r"^(\d+)\s*성$")
 
 
+
+
+# 奇波 / 蛋 / 回声名对照表（人工按语义对照国服图鉴，见 tools/kibo-name-map.json）
+KIBO_NAME_MAP: dict[str, str] = {}
+_kibo_map_path = ROOT / "tools" / "kibo-name-map.json"
+if _kibo_map_path.exists():
+    try:
+        KIBO_NAME_MAP = {
+            k: v
+            for k, v in json.loads(_kibo_map_path.read_text(encoding="utf-8")).items()
+            if not k.startswith("_")
+        }
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠ 名字对照表读取失败：{exc}")
+
+_NAME_SUFFIXES = ((" 에코", "回声"), (" 알", "蛋"), ("에코", "回声"))
+
+
+def _map_single_name(part: str) -> str | None:
+    """单个名字：先整名对照，再拆「X 蛋 / X 回声」后缀，最后按词拼（词全认识才拼）。"""
+    c = norm(part)
+    if not c:
+        return None
+    lookup = _name_lookup()
+    if c in lookup:
+        return lookup[c]
+    for suffix, zh in _NAME_SUFFIXES:
+        if c.endswith(suffix):
+            base = norm(c[: -len(suffix)])
+            mapped = _map_single_name(base)
+            if mapped:
+                return mapped + zh
+    tokens = c.split()
+    if len(tokens) > 1:
+        mapped_tokens = [_name_lookup().get(t) for t in tokens]
+        if all(mapped_tokens):
+            return "".join(mapped_tokens)
+    return None
+
+
+def _map_name_cell(cell: str) -> str | None:
+    c = norm(cell)
+    if not c:
+        return None
+    single = _map_single_name(c)
+    if single:
+        return single
+    parts = [p for p in re.split(r"\s*[,·]\s*", c) if p]
+    if len(parts) > 1:
+        mapped = [_map_single_name(p) for p in parts]
+        if all(mapped):
+            return "、".join(mapped)
+    return None
+
+
+
+
+# 名字/术语统一查表（TERMS 里也有地区、单位、颜色等词）
+_NAME_LOOKUP: dict[str, str] = {}
+
+
+def _name_lookup() -> dict[str, str]:
+    global _NAME_LOOKUP
+    if not _NAME_LOOKUP:
+        _NAME_LOOKUP = {**TERMS, **KIBO_NAME_MAP, **NAME_MAP}
+    return _NAME_LOOKUP
+
+
+_SEG_KEYS: list[str] = []
+
+
+def _seg_keys() -> list[str]:
+    global _SEG_KEYS
+    if not _SEG_KEYS:
+        _SEG_KEYS = sorted(
+            {k for k in _name_lookup()},
+            key=len,
+            reverse=True,
+        )
+    return _SEG_KEYS
+
+
+def _segment_map(text: str) -> str | None:
+    """把「새싹 골짜기 5 구역 그림자 계곡」这类短语按词典做最长匹配切分后整体翻译。
+
+    只有整串都能被翻译（剩余只允许数字/拉丁/标点）才返回，避免译一半。
+    """
+    src = norm(text)
+    if not src:
+        return None
+    keys = _seg_keys()
+    out: list[str] = []
+    i = 0
+    while i < len(src):
+        hit = None
+        for key in keys:
+            if src.startswith(key, i):
+                hit = key
+                break
+        if hit:
+            out.append(_name_lookup().get(hit) or hit)
+            i += len(hit)
+            continue
+        ch = src[i]
+        if HANGUL_RE.match(ch):
+            return None
+        out.append(ch)
+        i += 1
+    return norm("".join(out))
+
+
 def translate_cell(cell: str) -> str:
     """表体逐格翻译：先查实体名对照表，再查术语；查不到（奇波/回声/蛋名）保持韩文。"""
     c = norm(cell)
     if not c:
         return cell
-    if c in NAME_MAP:
-        return NAME_MAP[c]
+    hit_name = _segment_map(c) or _map_name_cell(c)
+    if hit_name:
+        return hit_name
     hit = translate(c)
     if hit:
         return hit

@@ -290,16 +290,16 @@ export function GameDataView() {
                       <Paperclip size={12} />
                       官方附件
                     </span>
-                    {activeSection.files.map((file) => (
+                    {activeSection.files.map((file, index) => (
                       <button
                         key={file.url}
                         type="button"
                         onClick={() => openExternal(file.url)}
                         className="h-7 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[11.5px] text-[var(--text-secondary)] inline-flex items-center gap-1 cursor-pointer"
-                        title={file.nameKo}
+                        title={`官方附件：${file.nameKo}`}
                       >
                         <FileSpreadsheet size={12} />
-                        <span className="max-w-[190px] truncate">{file.nameKo}</span>
+                        <span>官方附件 {index + 1}</span>
                         {file.sizeKo && (
                           <span className="text-[var(--text-muted)]">{file.sizeKo}</span>
                         )}
