@@ -1,11 +1,11 @@
 {
-    "version":  "0.2.2",
+    "version":  "0.2.3",
     "channel":  "stable",
-    "notes":  "v0.2.2 便携包改为扁平结构（解压即一个目录）\n\n- 修复：之前 zip 解压后可能出现 APtools 与 engine/python 不在同一层，导致地图、图鉴、自动任务找不到运行文件。\n- 现在 zip 根目录直接是 APtools.exe、engine、python、启动APtools.bat、检查运行环境.bat；解压到任意空文件夹，这一层就是完整运行目录。\n- 新增 启动APtools.bat（双击启动）和 检查运行环境.bat（检查 exe / engine / python 是否齐全）。\n- 发布脚本增加扁平包校验：根目录缺文件或出现嵌套 APtools/ 会拒绝上传。\n- 内置更新器的安装逻辑兼容扁平包与旧包。\n- 角色攻略内容与 v0.2.1 相同（套装 / 武器 / 灵子三类）。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.2/APtools-v0.2.2-win64-portable.zip",
-    "size":  115900813,
-    "sha256":  "01632558c7fa9e42028319794119a224e638ee44cac669c1da905387066123d6",
+    "notes":  "v0.2.3 修复更新检查在代理环境下的失败\n\n- 修复：更新器请求优先使用 HTTPS_PROXY / ALL_PROXY，失败再直连。解决「环境变量有代理、系统代理没设」时 GitHub 直连被拦成 HTML、CNB 又超时，检查更新误报失败的问题。\n- 修复：清单抓取改为「PowerShell 写临时文件 + Rust 读取」，绕开 PowerShell 5.1 把中文 JSON 写到重定向 stdout 时输出为空的问题。\n- 修复：PowerShell 脚本改用 -File 执行临时 .ps1，避免 -Command 传参导致脚本空跑。\n- 下载同样支持代理优先、直连回退。\n- 实测：真实清单检查成功（source=GitHub，size 与 SHA256 完整）；代理下载 115,900,813 字节，SHA256 匹配。\n- 角色攻略与扁平包结构同 v0.2.2。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.3/APtools-v0.2.3-win64-portable.zip",
+    "size":  115902276,
+    "sha256":  "9f2a039be320d7c2841347eaeacb31ad6529386c91755cacca59420f2feecfb5",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T19:08:50.4651338+08:00",
+    "publishedAt":  "2026-12-11T19:36:37.3362545+08:00",
     "dataPackVersion":  "2026.12.11"
 }

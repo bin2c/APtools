@@ -58,16 +58,41 @@ struct DownloadProgress {
     percent: f64,
 }
 
-fn powershell_command(script: &str) -> Command {
+/// 临时 .ps1 文件，离开作用域自动删除。
+struct TempScript(PathBuf);
+
+impl Drop for TempScript {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn write_temp_ps1(script: &str) -> Result<TempScript, String> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let path = std::env::temp_dir().join(format!(
+        "aptools-ps-{}-{nanos}.ps1",
+        std::process::id()
+    ));
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(script.as_bytes());
+    fs::write(&path, bytes).map_err(|e| format!("写入临时 PowerShell 脚本失败：{e}"))?;
+    Ok(TempScript(path))
+}
+
+fn powershell_file_command(script: &TempScript) -> Command {
+    // 必须走 -File：实测把脚本作为 -Command 参数时，某些脚本会 exit 0 但没有任何输出。
     let mut cmd = Command::new("powershell");
     cmd.args([
         "-NoProfile",
         "-NonInteractive",
         "-ExecutionPolicy",
         "Bypass",
-        "-Command",
-        script,
-    ]);
+        "-File",
+    ])
+    .arg(&script.0);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -96,7 +121,8 @@ fn clean_powershell_error(stderr: &str, stdout: &str) -> String {
 }
 
 fn run_powershell(script: &str, timeout: Duration) -> Result<String, String> {
-    let mut cmd = powershell_command(script);
+    let script_file = write_temp_ps1(script)?;
+    let mut cmd = powershell_file_command(&script_file);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -118,6 +144,13 @@ fn run_powershell(script: &str, timeout: Duration) -> Result<String, String> {
                 if !status.success() {
                     return Err(clean_powershell_error(&err, &out));
                 }
+                if out.trim().is_empty() {
+                    return Err(format!(
+                        "PowerShell 返回空结果（exit={:?}，stderr={}）",
+                        status.code(),
+                        err.trim()
+                    ));
+                }
                 return Ok(out.trim().to_string());
             }
             Ok(None) => {
@@ -134,14 +167,50 @@ fn run_powershell(script: &str, timeout: Duration) -> Result<String, String> {
 }
 
 fn http_get_text(url: &str, timeout_secs: u64) -> Result<String, String> {
-    let script = format!(
-        "$ProgressPreference='SilentlyContinue'; \
-         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
-         $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec {timeout_secs} -Uri '{}'; \
-         $r.Content",
-        escape_ps_single_quote(url)
-    );
-    run_powershell(&script, Duration::from_secs(timeout_secs + 15))
+    // 国内机器经常是「环境变量里有代理、但 IE/系统代理没设」。
+    // 只走 Invoke-WebRequest 默认代理会直连 GitHub 被拦成 HTML；这里先试环境变量代理，再退回直连。
+    //
+    // 结果写到临时文件再由 Rust 读取：PowerShell 5.1 把含中文的 JSON 写到
+    // 重定向 stdout 时会出现空输出（实测），走文件最稳。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let out_path = std::env::temp_dir().join(format!("aptools-fetch-{nanos}.json"));
+
+    let script = r#"$ProgressPreference='SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+$url='__URL__'
+$out='__OUT__'
+$proxy=$env:HTTPS_PROXY
+if (-not $proxy) { $proxy=$env:ALL_PROXY }
+$attempts=@()
+if ($proxy) { $attempts += @{ Proxy = $proxy } }
+$attempts += @{}
+$last=''
+$ok=$false
+foreach ($opt in $attempts) {
+  try {
+    $p=@{ UseBasicParsing=$true; TimeoutSec=__TIMEOUT__; Uri=$url }
+    foreach ($k in $opt.Keys) { $p[$k]=$opt[$k] }
+    $r=Invoke-WebRequest @p
+    [IO.File]::WriteAllText($out, $r.Content, (New-Object Text.UTF8Encoding($false)))
+    $ok=$true
+    break
+  } catch { $last=$_.Exception.Message }
+}
+if (-not $ok) { Write-Error $last; exit 1 }
+Write-Output 'saved'"#
+    .replace("__URL__", &escape_ps_single_quote(url))
+    .replace("__OUT__", &escape_ps_single_quote(&out_path.to_string_lossy()))
+    .replace("__TIMEOUT__", &timeout_secs.to_string());
+
+    let run_result = run_powershell(&script, Duration::from_secs(timeout_secs * 2 + 20));
+    let text_result = fs::read_to_string(&out_path);
+    let _ = fs::remove_file(&out_path);
+    run_result?;
+    let text = text_result.map_err(|e| format!("读取版本清单失败：{e}"))?;
+    Ok(text.trim().to_string())
 }
 
 pub fn version_gt(latest: &str, current: &str) -> bool {
@@ -220,8 +289,9 @@ fn manifest_candidates(settings: &AppSettings) -> Vec<(String, String)> {
 fn parse_manifest(body: &str, label: &str) -> Result<UpdateManifest, String> {
     let trimmed = body.trim_start_matches('\u{feff}').trim();
     if !trimmed.starts_with('{') {
+        let head: String = trimmed.chars().take(80).collect();
         return Err(format!(
-            "{label} 返回的是网页而不是版本清单（通常是 404 或仓库还没初始化）"
+            "{label} 返回的是网页而不是版本清单（通常是 404 或仓库还没初始化；开头：{head}）"
         ));
     }
     serde_json::from_str::<UpdateManifest>(trimmed)
@@ -378,15 +448,30 @@ fn download_update_blocking(
     let part_path = dir.join(format!("{file_name}.part"));
     let _ = fs::remove_file(&part_path);
 
-    let script = format!(
-        "$ProgressPreference='SilentlyContinue'; \
-         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
-         Invoke-WebRequest -UseBasicParsing -TimeoutSec 1800 -Uri '{url}' -OutFile '{part}'",
-        url = escape_ps_single_quote(&url),
-        part = escape_ps_single_quote(&part_path.to_string_lossy()),
-    );
+    // 先走环境变量代理（国内常见），失败清掉半包再直连。
+    let script = r#"$ProgressPreference='SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+$url='__URL__'
+$out='__OUT__'
+$proxy=$env:HTTPS_PROXY
+if (-not $proxy) { $proxy=$env:ALL_PROXY }
+$ok=$false
+if ($proxy) {
+  try {
+    Invoke-WebRequest -UseBasicParsing -TimeoutSec 1800 -Uri $url -OutFile $out -Proxy $proxy
+    $ok=$true
+  } catch {
+    Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+  }
+}
+if (-not $ok) {
+  Invoke-WebRequest -UseBasicParsing -TimeoutSec 1800 -Uri $url -OutFile $out
+}"#
+    .replace("__URL__", &escape_ps_single_quote(&url))
+    .replace("__OUT__", &escape_ps_single_quote(&part_path.to_string_lossy()));
 
-    let mut cmd = powershell_command(&script);
+    let script_file = write_temp_ps1(&script)?;
+    let mut cmd = powershell_file_command(&script_file);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -639,6 +724,49 @@ mod tests {
         assert!(version_gt("v1.2.3", "1.2.2"));
         assert!(!version_gt("1.2.3", "1.2.3"));
         assert!(!version_gt("1.2.3", "1.3.0"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_http_get() {
+        match http_get_text(
+            "https://raw.githubusercontent.com/bin2c/APtools/main/version.json",
+            20,
+        ) {
+            Ok(text) => {
+                let head: String = text.chars().take(80).collect();
+                println!("len={} head={head:?}", text.len());
+            }
+            Err(err) => println!("err={err}"),
+        }
+    }
+
+    /// Live check against the published manifest. Ignored by default so offline
+    /// builds stay green; run with:
+    ///   cargo test --lib live_manifest_check -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_manifest_check() {
+        let settings = AppSettings::default();
+        let result = check(&settings);
+        println!(
+            "source={} current={} latest={} has_update={} url={} data_pack={}",
+            result.source,
+            result.current_version,
+            result.latest_version,
+            result.has_update,
+            result.download_url,
+            result.data_pack_version
+        );
+        assert!(
+            result.source.contains("GitHub") || result.source.contains("CNB"),
+            "unexpected source: {}",
+            result.source
+        );
+        assert!(!result.latest_version.is_empty());
+        assert!(!result.download_url.is_empty());
+        assert!(result.download_size > 0);
+        assert_eq!(result.sha256.len(), 64);
     }
 
     #[test]

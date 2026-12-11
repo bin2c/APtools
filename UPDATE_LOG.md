@@ -2,6 +2,25 @@
 
 ## 更新历史
 
+### [2026-12-11] 修复更新器在「仅环境变量代理」下的检查失败（v0.2.3）
+
+- **类型**：Bug 修复 / 网络兼容
+- **背景 / 根因**：真实网络测试暴露三段问题：
+  1. `Invoke-WebRequest` 只走系统/IE 代理，不走 `HTTPS_PROXY` / `ALL_PROXY`。本机属于「环境变量有代理、系统代理没设」，GitHub 直连被拦成 HTML、CNB 超时，检查更新整体失败。
+  2. PowerShell 5.1 把含中文的 JSON 写到**重定向 stdout** 时会输出空字符串（脚本本身 200、772 字节）。
+  3. Rust 把多行脚本作为 `-Command` 参数传给 PowerShell 时，会出现 `exit 0` 但脚本未执行的情况。
+- **改动范围**（`src-tauri/src/updater.rs`）：
+  - 清单请求：先试 `$env:HTTPS_PROXY`（其次 `ALL_PROXY`），失败再直连；结果由 PowerShell 写入临时 JSON，Rust 读取，不再依赖 stdout。
+  - PowerShell 执行改为写临时 `.ps1` + `-File`，避免 `-Command` 空跑；临时文件用 Drop guard 清理。
+  - 下载：同样代理优先、失败清半包后直连；保留原有进度事件与 SHA256 校验。
+  - 新增 `#[ignore]` 的真实网络测试 `live_manifest_check` / `live_http_get`，发布前可手动跑。
+- **实测结果**：
+  - `live_manifest_check` ✅ `source=GitHub current=0.2.2 latest=0.2.2 url=... data_pack=2026.12.11`（CNB 失败后成功回退 GitHub）。
+  - `live_http_get` ✅ 读到 1160 字节清单。
+  - `cargo test --lib` ✅ 14 passed / 2 ignored；`npm test` ✅ 38 passed；`npm run lint` ✅。
+  - 代理下载 115,900,813 字节，SHA256 与 `version.json` 一致。
+- **后续待办**：CNB 令牌到位后完成 CNB Release；发布 v0.2.3 后跑一次真实 `live_manifest_check` 应看到 latest 0.2.3。
+
 ### [2026-12-11] 新增便携包自检脚本，实测下载与安装复制链路
 
 - **类型**：测试 / 发布工具
