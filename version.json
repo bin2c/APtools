@@ -1,17 +1,17 @@
 {
-    "version":  "0.2.7",
+    "version":  "0.2.8",
     "channel":  "stable",
-    "notes":  "v0.2.7 抽卡期望修正 + README 重写\n\n- 抽卡期望：80 抽保底卡池由 62.5 抽校准为 58.3 抽/金，对应综合出金率约 1.72%；新手池仍按 50 抽保底计算。\n- 运势判定与「综合概率」一栏同步改用新口径，不再出现「期望 1.60%」和「平均出金对比」两套基准。\n- 五个卡池的期望线、期望金数与平均出金对比一并更新；历史记录与已导入数据不受影响。\n- README 重写为手册式说明：下载与解压目录约定、九个模块用法、快捷键、常见问题、数据位置与发版流程。\n- 本版可增量更新：从 v0.2.6 升级只需下载约 29 MB 的补丁（仅 APtools.exe 变化）。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.7/APtools-v0.2.7-win64-portable.zip",
-    "size":  115898632,
-    "sha256":  "4b00b75da76b6cf687c74fd460770cf5b497061dcc5330e724cabcab22c283bc",
+    "notes":  "v0.2.8 关闭窗口行为二选一\n\n- 设置 → 常规新增「点击右上角关闭按钮时」选项：直接退出 / 最小化到托盘，点一下立即生效并记住。\n- 选「直接退出」：关闭窗口即结束程序，后台监控、自动任务与画面识别一并停止。\n- 选「最小化到托盘」：体力倒计时、闹钟提醒与特殊奇波监控继续驻留，点托盘图标恢复窗口。\n- 托盘菜单里的「完全退出」不受这个设置影响，任何时候都能彻底结束程序。\n- 沿用原有配置字段，升级后会保留你之前的选择；本版支持增量更新（约 29 MB 补丁）。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.8/APtools-v0.2.8-win64-portable.zip",
+    "size":  115898832,
+    "sha256":  "fd0da4c431cba570e9446253eef0ca0889ca1bbdbdb018f430dcf6cae813cd24",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T22:47:08.4498543+08:00",
+    "publishedAt":  "2026-12-11T23:33:44.7377028+08:00",
     "dataPackVersion":  "2026.12.11",
     "patch":  {
-                  "fromVersion":  "0.2.6",
-                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.7/APtools-v0.2.7-patch-from-v0.2.6.zip",
-                  "size":  30223790,
-                  "sha256":  "c26aa5ab6b79346283d00f16d528bd5f77016e488a5476ebc9b2e92831ac8ede"
+                  "fromVersion":  "0.2.7",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.8/APtools-v0.2.8-patch-from-v0.2.7.zip",
+                  "size":  30223990,
+                  "sha256":  "b1e4fd369cd2013513c3ca6606c6dd28b054dc183115aeedfa50d65d60f801dc"
               }
 }
