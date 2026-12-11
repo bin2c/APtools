@@ -1,32 +1,31 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  CheckSquare,
   ExternalLink,
   Gem,
   Layers,
   MapPin,
   Search,
   Sparkles,
-  Square,
   Sword,
   Users,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  ASCENSION_STAGES,
   CHARACTER_GUIDES,
   type CharacterGuide,
   type CharacterRole,
   type SetDropInfo,
 } from "@/data/characterGuides";
+import {
+  CHARACTER_MATERIALS,
+  CHARACTER_MATERIALS_SOURCE,
+  CHARACTER_MATERIALS_UPDATED_AT,
+} from "@/data/characterMaterials";
 import { EQUIPMENT_WEAPONS } from "@/data/equipmentCodex";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import { ELEMENT_COLORS, type KiboCatalogFile, type KiboCatalogItem } from "@/types/kibo";
 import { EquipmentCodexView } from "@/modules/character/EquipmentCodexView";
-
-const CHECKLIST_STORAGE_KEY = "aptools.character_checklist.v1";
-const TARGET_STAGE_STORAGE_KEY = "aptools.character_stage.v1";
 
 function openExternalWiki(url: string) {
   if (isTauriRuntime()) {
@@ -56,24 +55,6 @@ export function CharacterGuideView() {
   const [codexTab, setCodexTab] = useState<"characters" | "equipment">("characters");
 
   const [kiboCatalog, setKiboCatalog] = useState<KiboCatalogItem[]>([]);
-
-  // Per-character user progress checklist (level target + checkboxes for set / sigil / kibo / ascension)
-  const [checkMap, setCheckMap] = useState<Record<string, Record<string, boolean>>>(() => {
-    try {
-      const raw = localStorage.getItem(CHECKLIST_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as Record<string, Record<string, boolean>>) : {};
-    } catch {
-      return {};
-    }
-  });
-  const [stageMap, setStageMap] = useState<Record<string, string>>(() => {
-    try {
-      const raw = localStorage.getItem(TARGET_STAGE_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    } catch {
-      return {};
-    }
-  });
 
   useEffect(() => {
     let active = true;
@@ -118,39 +99,6 @@ export function CharacterGuideView() {
   );
 
   const weaponInfo = current.weapon ? WEAPON_BY_NAME.get(current.weapon.name) : undefined;
-
-  const currentChecks = checkMap[current.id] ?? {};
-  const currentStageId = stageMap[current.id] ?? "40-60";
-  const currentStage =
-    ASCENSION_STAGES.find((s) => s.id === currentStageId) ?? ASCENSION_STAGES[1];
-
-  const toggleCheck = (key: string) => {
-    setCheckMap((prev) => {
-      const charObj = prev[current.id] ?? {};
-      const next = {
-        ...prev,
-        [current.id]: { ...charObj, [key]: !charObj[key] },
-      };
-      try {
-        localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
-  };
-
-  const setStage = (stageId: string) => {
-    setStageMap((prev) => {
-      const next = { ...prev, [current.id]: stageId };
-      try {
-        localStorage.setItem(TARGET_STAGE_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
-      return next;
-    });
-  };
 
   const handleLocateKibo = (kiboName: string) => {
     const found = kiboByName.get(kiboName);
@@ -463,6 +411,35 @@ export function CharacterGuideView() {
                 <div className="text-[12.5px] text-[var(--accent)] font-medium">
                   主流配队参考：{current.teamExample}
                 </div>
+                {(() => {
+                  const mat = CHARACTER_MATERIALS[current.id];
+                  if (!mat) return null;
+                  return (
+                    <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-3 py-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                          升级 / 突破材料汇总
+                        </span>
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {CHARACTER_MATERIALS_SOURCE} · {CHARACTER_MATERIALS_UPDATED_AT}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {mat.totals.map((t) => (
+                          <span
+                            key={t.name}
+                            className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)] tabular"
+                          >
+                            {t.name} <strong>×{t.count}</strong>
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-[11.5px] text-[var(--text-muted)]">
+                        不含元素微粒；天赋书与角色经验另计。
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </section>
@@ -779,84 +756,6 @@ export function CharacterGuideView() {
                 </div>
               </section>
 
-              {/* Materials & Silver (尤尼) Checklist */}
-              <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
-                    升级与突破材料规划（银币/灵子）
-                  </h3>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-[12.5px] font-semibold text-[var(--text-secondary)]">
-                    当前培养阶段目标：
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {ASCENSION_STAGES.map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setStage(st.id)}
-                        className={`px-2.5 py-2 rounded-lg border text-left text-[12px] font-medium cursor-pointer transition-colors ${
-                          currentStageId === st.id
-                            ? "bg-[var(--bg-active)] border-[var(--accent)] text-[var(--accent)] font-semibold"
-                            : "bg-[var(--bg-elevated)]/60 border-[var(--border-subtle)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="text-[12.5px] text-[var(--text-secondary)] bg-[var(--bg-elevated)]/60 rounded-lg px-3 py-2 border border-[var(--border-subtle)]">
-                    {currentStage.note}
-                  </div>
-                </div>
-
-                <div className="space-y-2 text-[13px]">
-                  {(
-                    [
-                      ["crystal", "元素突破材料", current.materials.elementCrystal],
-                      ["boss", "首领突破素材", current.materials.bossMaterialSource],
-                      ["sigil", "灵子与强化材料", current.materials.sigilDomain],
-                      ["currency", "尤尼（银币）与资源策略", current.materials.currencyNote],
-                    ] as const
-                  ).map(([key, title, desc]) => {
-                    const checked = Boolean(currentChecks[key]);
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => toggleCheck(key)}
-                        className={`w-full rounded-xl border p-3 flex items-start gap-2.5 text-left cursor-pointer transition-colors ${
-                          checked
-                            ? "bg-[var(--success-soft)]/50 border-[var(--success)]/35 opacity-80"
-                            : "bg-[var(--bg-elevated)]/50 border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]"
-                        }`}
-                      >
-                        {checked ? (
-                          <CheckSquare size={16} className="text-[var(--success)] mt-0.5 shrink-0" />
-                        ) : (
-                          <Square size={16} className="text-[var(--text-muted)] mt-0.5 shrink-0" />
-                        )}
-                        <div className="min-w-0">
-                          <div
-                            className={`font-semibold ${
-                              checked
-                                ? "line-through text-[var(--text-muted)]"
-                                : "text-[var(--text-primary)]"
-                            }`}
-                          >
-                            {title}
-                          </div>
-                          <div className="text-[12.5px] text-[var(--text-secondary)] mt-0.5">
-                            {desc}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
             </div>
           </div>
         </div>
