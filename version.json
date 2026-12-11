@@ -1,17 +1,17 @@
 {
-    "version":  "0.2.6",
+    "version":  "0.2.7",
     "channel":  "stable",
-    "notes":  "v0.2.6 增量更新（第一版）\n\n- 更新器支持增量补丁：version.json 新增 patch（fromVersion / url / size / sha256），只下载相对上一版变化的文件。\n- 典型更新从 110.5MB 降到约 29MB（只换 exe 时）；engine 也变时约 33MB；Python 运行时不变就不下载（它占 77MB）。\n- 设置页会同时显示「增量更新 29MB」和「完整包 110.5MB」两个按钮。\n- 补丁下载后会做 SHA256 校验；安装失败会自动重新打开旧版，也可以改下完整包。\n- 本版 0.2.6 是第一个支持增量的版本；0.2.5 旧版不认 patch，会自动走全量。下一版开始才能真正用补丁。\n- 发布脚本会保留上一版基线，逐文件 SHA256 生成补丁，并把补丁一起传到 GitHub Release。\n- 角色攻略与精简包内容同 0.2.5。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.6/APtools-v0.2.6-win64-portable.zip",
-    "size":  115899323,
-    "sha256":  "027cd8f2c118470f30ce1985e19c32f0d760050122f8a75617e169a4c6d8b992",
+    "notes":  "v0.2.7 抽卡期望修正 + README 重写\n\n- 抽卡期望：80 抽保底卡池由 62.5 抽校准为 58.3 抽/金，对应综合出金率约 1.72%；新手池仍按 50 抽保底计算。\n- 运势判定与「综合概率」一栏同步改用新口径，不再出现「期望 1.60%」和「平均出金对比」两套基准。\n- 五个卡池的期望线、期望金数与平均出金对比一并更新；历史记录与已导入数据不受影响。\n- README 重写为手册式说明：下载与解压目录约定、九个模块用法、快捷键、常见问题、数据位置与发版流程。\n- 本版可增量更新：从 v0.2.6 升级只需下载约 29 MB 的补丁（仅 APtools.exe 变化）。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.7/APtools-v0.2.7-win64-portable.zip",
+    "size":  115898632,
+    "sha256":  "4b00b75da76b6cf687c74fd460770cf5b497061dcc5330e724cabcab22c283bc",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T21:49:59.6783339+08:00",
+    "publishedAt":  "2026-12-11T22:47:08.4498543+08:00",
     "dataPackVersion":  "2026.12.11",
     "patch":  {
-                  "fromVersion":  "0.2.5",
-                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.6/APtools-v0.2.6-patch-from-v0.2.5.zip",
-                  "size":  30224481,
-                  "sha256":  "1adf1f3d52d9d532e9f455fda7235976effa227bd04178bb08428ab84a650ea1"
+                  "fromVersion":  "0.2.6",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.7/APtools-v0.2.7-patch-from-v0.2.6.zip",
+                  "size":  30223790,
+                  "sha256":  "c26aa5ab6b79346283d00f16d528bd5f77016e488a5476ebc9b2e92831ac8ede"
               }
 }
