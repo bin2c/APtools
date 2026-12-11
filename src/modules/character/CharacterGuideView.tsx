@@ -125,6 +125,30 @@ export function CharacterGuideView() {
 
   const weaponInfo = current.weapon ? WEAPON_BY_NAME.get(current.weapon.name) : undefined;
 
+  const wikiRec = CHARACTER_RECOMMENDATIONS[current.id];
+  // 社区实战修正（与 wiki 冲突时优先展示，并在 reason 标注来源）
+  const COMMUNITY_KIBO: Record<string, string> = { "109002": "黄羽阿尔比" };
+  const communityKibo = COMMUNITY_KIBO[current.id];
+  const displayKibos = wikiRec?.kibos.length
+    ? [
+        ...(communityKibo
+          ? [{ name: communityKibo, tier: "毕业主推" as const, reason: "社区实战（黄鸭）" }]
+          : []),
+        ...wikiRec.kibos
+          .filter((k) => k !== communityKibo)
+          .map((k, i) => ({
+            name: k,
+            tier: (i === 0 && !communityKibo ? "毕业主推" : "优质替代") as
+              | "毕业主推"
+              | "优质替代",
+            reason: "azurpromiliawiki 推荐",
+          })),
+      ]
+    : current.kibos;
+  const displayTeam = wikiRec
+    ? [wikiRec.main, ...wikiRec.supports].filter(Boolean).join(" + ") || current.teamExample
+    : current.teamExample;
+
   const handleLocateKibo = (kiboName: string) => {
     const found = kiboByName.get(kiboName);
     if (!found || found.spawns.length === 0) {
@@ -434,7 +458,7 @@ export function CharacterGuideView() {
                   {current.mechanismNote}
                 </div>
                 <div className="text-[12.5px] text-[var(--accent)] font-medium">
-                  主流配队参考：{current.teamExample}
+                  主流配队参考：{displayTeam}
                 </div>
                 {(() => {
                   const mat = CHARACTER_MATERIALS[current.id];
@@ -748,7 +772,7 @@ export function CharacterGuideView() {
                 </div>
 
                 <div className="space-y-2.5">
-                  {current.kibos.map((kb) => {
+                  {displayKibos.map((kb) => {
                     const matchedCatalog = kiboByName.get(kb.name);
                     return (
                       <div
