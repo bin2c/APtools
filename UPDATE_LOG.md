@@ -2,6 +2,22 @@
 
 ## 更新历史
 
+### [2026-12-12] 地图奇波点位改图标 + 多选叠加；夏儿毕业奇波恢复「黄羽阿尔比」
+
+- **类型**：新功能 / 数据修正
+- **背景**：
+  1. 用户要求地图的奇波点位不要再画成一个金点，改成**该奇波自己的图标**，并且支持**多选叠加**：先点小浮蝶显示点位，再从图鉴点幻蝶，两种奇波同时显示、各用各的图标。
+  2. 用户明确夏儿的毕业奇波要保留「黄羽阿尔比」；其余角色按 azurpromiliawiki 的推荐奇波。
+- **改动**：
+  - `src/stores/useAppStore.ts`：新增 `mapHighlightKibos: MapKiboHighlight[]`，`focusKiboOnMap()` 改为按 `kiboId` 叠加/替换并提示「共 N 种奇波」；新增 `removeMapHighlightKibo(kiboId)`；`clearMapHighlightKibo()` 清空全部，同时维护最后点击的 `mapHighlightKibo` 供自动取景。
+  - `src/modules/map/MapAssistantView.tsx`：本区高亮点位改为遍历全部高亮奇波；顶部横幅从单条改成可多选的奇波 chips（图标 + 名称 + 本区/全图数量 + 单个移除 + 全部清除）。
+  - `src/modules/map/mapCanvasRenderer.ts`：`TileCache` 增加 `kiboIcons` 缓存，新增 `ensureKiboIcon()` 读 `/kibo-assets/icons/{kiboId}.png`；Layer 5B 从金点改为 26px 圆形图标徽章（金边 + 深色底），图标未加载时先用金点兜底。
+  - `src/modules/character/CharacterGuideView.tsx`：恢复 `COMMUNITY_KIBO = { "109002": "黄羽阿尔比" }`，夏儿毕业主推显示黄羽，wiki 的水灵偶 / 晶晶萤作为优质替代；其余角色仍用 wiki 推荐。
+- **验证**：
+  - 浏览器实测：图鉴搜索「小浮蝶」→ 点位，地图横幅 `小浮蝶 8/8`；再搜索「幻蝶」→ 点位，横幅变成 `小浮蝶 8/8` + `幻蝶 5/5`，地图上同时出现两种不同图标（截图 `map-multi.png`）。
+  - `npm run lint` ✅；`npm test` 47 项 ✅。
+- **影响与风险**：多选状态只存在内存里（切换模块保留，重启应用清空）；同一格若有多个奇波点位，图标会重叠，后绘制的盖在上面。
+
 ### [2026-12-12] 星彩监控回退到 ShinyHelper 同款算法与阈值（修乱报）
 
 - **类型**：缺陷修复 / 算法对齐

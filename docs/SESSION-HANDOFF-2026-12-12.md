@@ -135,7 +135,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 - **当前已回退到手写攻略版**（2026-12-12 用户要求）：`src/modules/character/CharacterGuideView.tsx`（从 `d9b63f2^` 恢复）提供「角色图鉴 / 装备图鉴」双 tab，左侧角色列表 + 右侧材料汇总、毕业奇波与因子、套装掉落、武器、灵子、队友；**没有角色技能栏**。
 - promilia 版 `CharacterWikiView.tsx` 与 `src/data/characterWiki.ts` 保留但不再被引用；`App.tsx` 的「角色养成」指向旧版。`public/character-guides.json` 仍有数据，切回只需改 import。
 - 材料汇总仍取 azurpromiliawiki（`public/character-materials.json`）。
-- **毕业奇波**：`src/data/characterRecommendations.ts` 的 `kibos` 由 `tools/fetch_character_recommendations.py` 从 azurpromiliawiki 角色页「推荐奇波」同步（22 角色；星临者 10 只，夏儿不再插社区黄鸭修正）。队伍 / 灵子 / 定弦等其它字段保持原样。
+- **毕业奇波**：`src/data/characterRecommendations.ts` 的 `kibos` 由 `tools/fetch_character_recommendations.py` 从 azurpromiliawiki 角色页「推荐奇波」同步（22 角色；星临者 10 只）。**夏儿例外**：UI 里保留社区黄鸭的「黄羽阿尔比」作毕业主推，wiki 的水灵偶 / 晶晶萤作优质替代。队伍 / 灵子 / 定弦等其它字段保持原样。
 - 旧的手写数据 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与它们的单测继续使用（不再只是测试用）。
 
 

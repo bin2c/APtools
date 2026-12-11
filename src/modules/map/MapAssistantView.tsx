@@ -105,7 +105,9 @@ export function MapAssistantView({
 }: MapAssistantViewProps) {
   const notify = useAppStore((s) => s.notify);
   const mapHighlightKibo = useAppStore((s) => s.mapHighlightKibo);
+  const mapHighlightKibos = useAppStore((s) => s.mapHighlightKibos);
   const clearMapHighlightKibo = useAppStore((s) => s.clearMapHighlightKibo);
+  const removeMapHighlightKibo = useAppStore((s) => s.removeMapHighlightKibo);
 
   // Loaded static assets (all 5 built-in route maps + 26 teleport beacons)
   const [scanRoutes, setScanRoutes] = useState<ScanRoutesFile | null>(null);
@@ -263,10 +265,17 @@ export function MapAssistantView({
 
   const highlightedRegionSpawns = useMemo(
     () =>
-      mapHighlightKibo
-        ? mapHighlightKibo.spawns.filter((sp) => sp.region === region)
-        : [],
-    [mapHighlightKibo, region],
+      mapHighlightKibos.flatMap((kibo) =>
+        kibo.spawns
+          .filter((sp) => sp.region === region)
+          .map((sp) => ({
+            x: sp.x,
+            y: sp.y,
+            kiboId: kibo.kiboId,
+            name: kibo.name,
+          })),
+      ),
+    [mapHighlightKibos, region],
   );
 
   const showPresetLayer =
@@ -1724,28 +1733,53 @@ export function MapAssistantView({
           </div>
         </div>
 
-        {/* Highlighted Kibo Spawn Banner */}
-        {mapHighlightKibo && (
+        {/* Highlighted Kibo Spawn Banner（可多选，各自带图标） */}
+        {mapHighlightKibos.length > 0 && (
           <div
-            className="absolute top-14 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-lg border text-[12.5px] flex items-center gap-3 backdrop-blur-md shadow-md tabular max-w-[90%]"
+            className="absolute top-14 left-1/2 -translate-x-1/2 px-3 py-2 rounded-lg border text-[12.5px] flex flex-wrap items-center gap-2 backdrop-blur-md shadow-md max-w-[92%]"
             style={{
               backgroundColor: "rgba(15, 23, 42, 0.94)",
               borderColor: "#F59E0B",
               color: "#F8FAFC",
             }}
           >
-            <span className="font-semibold text-[#FCD34D] truncate">
-              奇波刷新点：{mapHighlightKibo.name}
-            </span>
-            <span className="text-[#E2E8F0] whitespace-nowrap">
-              本区 {highlightedRegionSpawns.length} 处（全图 {mapHighlightKibo.spawns.length} 处）
-            </span>
+            <span className="font-semibold text-[#FCD34D] whitespace-nowrap">奇波刷新点</span>
+            {mapHighlightKibos.map((kibo) => {
+              const inRegion = kibo.spawns.filter((sp) => sp.region === region).length;
+              return (
+                <span
+                  key={kibo.kiboId}
+                  className="inline-flex items-center gap-1.5 pl-1 pr-1.5 py-0.5 rounded-md border border-white/15 bg-white/10"
+                >
+                  <img
+                    src={`/kibo-assets/icons/${kibo.kiboId}.png`}
+                    alt=""
+                    className="w-5 h-5 rounded object-cover bg-black/30"
+                    onError={(event) => {
+                      event.currentTarget.style.visibility = "hidden";
+                    }}
+                  />
+                  <span className="font-medium text-white whitespace-nowrap">{kibo.name}</span>
+                  <span className="tabular text-[11px] text-[#CBD5E1] whitespace-nowrap">
+                    {inRegion}/{kibo.spawns.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeMapHighlightKibo(kibo.kiboId)}
+                    title={`移除「${kibo.name}」`}
+                    className="w-4 h-4 rounded text-[11px] leading-none text-[#CBD5E1] hover:text-white hover:bg-white/20 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
             <button
               type="button"
               onClick={clearMapHighlightKibo}
               className="px-2.5 py-0.5 rounded-md border border-white/25 bg-white/10 text-[12px] font-medium text-white hover:bg-white/20 cursor-pointer shrink-0"
             >
-              清除
+              全部清除
             </button>
           </div>
         )}

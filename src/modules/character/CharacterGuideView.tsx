@@ -126,13 +126,24 @@ export function CharacterGuideView() {
   const weaponInfo = current.weapon ? WEAPON_BY_NAME.get(current.weapon.name) : undefined;
 
   const wikiRec = CHARACTER_RECOMMENDATIONS[current.id];
-  // 毕业奇波一律以 azurpromiliawiki 的「推荐奇波」为准（不再插社区黄鸭修正）
+  // 夏儿保留社区黄鸭的「黄羽阿尔比」毕业主推；其余角色一律用 azurpromiliawiki 的推荐奇波
+  const COMMUNITY_KIBO: Record<string, string> = { "109002": "黄羽阿尔比" };
+  const communityKibo = COMMUNITY_KIBO[current.id];
   const displayKibos = wikiRec?.kibos.length
-    ? wikiRec.kibos.map((k, i) => ({
-        name: k,
-        tier: (i === 0 ? "毕业主推" : "优质替代") as "毕业主推" | "优质替代",
-        reason: "azurpromiliawiki 推荐",
-      }))
+    ? [
+        ...(communityKibo
+          ? [{ name: communityKibo, tier: "毕业主推" as const, reason: "社区实战（黄鸭）" }]
+          : []),
+        ...wikiRec.kibos
+          .filter((k) => k !== communityKibo)
+          .map((k, i) => ({
+            name: k,
+            tier: (i === 0 && !communityKibo ? "毕业主推" : "优质替代") as
+              | "毕业主推"
+              | "优质替代",
+            reason: "azurpromiliawiki 推荐",
+          })),
+      ]
     : current.kibos;
   const displayTeam = wikiRec
     ? [wikiRec.main, ...wikiRec.supports].filter(Boolean).join(" + ") || current.teamExample

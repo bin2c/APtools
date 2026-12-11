@@ -25,6 +25,7 @@ export interface TileCache {
   tiles: Map<string, HTMLImageElement | "loading" | "missing">;
   overlays: Map<string, HTMLImageElement>;
   pointerSprite: HTMLImageElement | "loading" | "missing" | null;
+  kiboIcons: Map<string, HTMLImageElement | "loading" | "missing">;
 }
 
 export function createTileCache(): TileCache {
@@ -33,7 +34,32 @@ export function createTileCache(): TileCache {
     tiles: new Map(),
     overlays: new Map(),
     pointerSprite: null,
+    kiboIcons: new Map(),
   };
+}
+
+function ensureKiboIcon(
+  cache: TileCache,
+  kiboId: string,
+  onLoad: () => void,
+): HTMLImageElement | null {
+  const existing = cache.kiboIcons.get(kiboId);
+  if (existing === "loading" || existing === "missing") return null;
+  if (existing) {
+    return existing.complete && existing.naturalWidth > 0 ? existing : null;
+  }
+  cache.kiboIcons.set(kiboId, "loading");
+  const img = new Image();
+  img.decoding = "async";
+  img.onload = () => {
+    cache.kiboIcons.set(kiboId, img);
+    onLoad();
+  };
+  img.onerror = () => {
+    cache.kiboIcons.set(kiboId, "missing");
+  };
+  img.src = `/kibo-assets/icons/${kiboId}.png`;
+  return null;
 }
 
 function ensurePointerSprite(cache: TileCache, onLoad: () => void): HTMLImageElement | null {
@@ -180,7 +206,7 @@ export interface RenderSceneParams {
   coverageStrokes: CoverageStroke[];
   mountRadiusM: number;
   livePos: LivePositionSnapshot | null;
-  highlightedSpawns: Array<{ x: number; y: number }>;
+  highlightedSpawns: Array<{ x: number; y: number; kiboId: string; name: string }>;
   coverageBuffer: HTMLCanvasElement;
 }
 
@@ -734,28 +760,45 @@ export function renderMapScene(params: RenderSceneParams): void {
     drawRouteList(ctx, [activeDraftStroke], vp, width, height, routeWidth, false, nextBadge);
   }
 
-  // Layer 5B: Highlighted Kibo Spawn Points (from Kibo Pokedex linkage)
+  // Layer 5B: Highlighted Kibo Spawn Points (multi-select; each kibo uses its own icon)
   if (highlightedSpawns.length > 0) {
+    const iconSize = 26;
+    const radius = iconSize / 2;
     for (let i = 0; i < highlightedSpawns.length; i++) {
       const sp = highlightedSpawns[i];
       const [sx, sy] = mapToScreen(sp.x, sp.y, vp, width, height);
-      if (sx < -24 || sy < -24 || sx > width + 24 || sy > height + 24) continue;
+      if (sx < -36 || sy < -36 || sx > width + 36 || sy > height + 36) continue;
+      const icon = ensureKiboIcon(cache, sp.kiboId, onAssetReady);
+
       ctx.save();
+      // 外圈柔光，避免图标压在底图上看不清
       ctx.beginPath();
-      ctx.arc(sx, sy, 12, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(245, 196, 81, 0.24)";
+      ctx.arc(sx, sy, radius + 4, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(245, 196, 81, 0.22)";
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius + 1, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(10, 15, 24, 0.92)";
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#F5C451";
       ctx.stroke();
 
-      ctx.beginPath();
-      ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#F5C451";
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#0B101B";
-      ctx.stroke();
+      if (icon) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sx, sy, radius - 1, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(icon, sx - radius, sy - radius, iconSize, iconSize);
+        ctx.restore();
+      } else {
+        // 图标还没加载完 / 缺图时保留原来的金点，避免闪烁成空白
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#F5C451";
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

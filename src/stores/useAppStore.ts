@@ -47,6 +47,8 @@ interface AppStoreState {
   dataDirPath: string;
   toastMessage: string | null;
   mapHighlightKibo: MapKiboHighlight | null;
+  /** 地图上同时高亮的奇波（可多选，各自带点位与图标） */
+  mapHighlightKibos: MapKiboHighlight[];
   appLogs: AppLogEntry[];
   unreadErrorCount: number;
 
@@ -60,6 +62,7 @@ interface AppStoreState {
   focusKiboInCodex: (target: { id: string; name: string }) => void;
   clearKiboCodexFocus: () => void;
   clearMapHighlightKibo: () => void;
+  removeMapHighlightKibo: (kiboId: string) => void;
   toggleSidebar: () => void;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   refreshWindows: () => Promise<void>;
@@ -201,6 +204,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   dataDirPath: "",
   toastMessage: null,
   mapHighlightKibo: null,
+  mapHighlightKibos: [],
   appLogs: [],
   unreadErrorCount: 0,
 
@@ -308,12 +312,35 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ kiboCodexFocus: null });
   },
   focusKiboOnMap(target) {
-    set({ mapHighlightKibo: target, activeModule: "map" });
-    get().notify(`已在地图高亮「${target.name}」的 ${target.spawns.length} 个刷新点`);
+    set((state) => {
+      const others = state.mapHighlightKibos.filter((k) => k.kiboId !== target.kiboId);
+      return {
+        mapHighlightKibos: [...others, target],
+        mapHighlightKibo: target,
+        activeModule: "map" as const,
+      };
+    });
+    const total = get().mapHighlightKibos.length;
+    get().notify(
+      total > 1
+        ? `已在地图上叠加「${target.name}」的 ${target.spawns.length} 个刷新点（共 ${total} 种奇波）`
+        : `已在地图高亮「${target.name}」的 ${target.spawns.length} 个刷新点`,
+    );
   },
 
   clearMapHighlightKibo() {
-    set({ mapHighlightKibo: null });
+    set({ mapHighlightKibo: null, mapHighlightKibos: [] });
+  },
+
+  removeMapHighlightKibo(kiboId) {
+    set((state) => {
+      const next = state.mapHighlightKibos.filter((k) => k.kiboId !== kiboId);
+      const primary =
+        state.mapHighlightKibo?.kiboId === kiboId
+          ? next[next.length - 1] ?? null
+          : state.mapHighlightKibo;
+      return { mapHighlightKibos: next, mapHighlightKibo: primary };
+    });
   },
 
   toggleSidebar() {
