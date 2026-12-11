@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Home,
+  Zap,
   Database,
   ExternalLink,
   FileSpreadsheet,
@@ -24,6 +25,7 @@ import {
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { ProbabilityTableView } from "@/modules/gamedata/ProbabilityTableView";
 import { HomesteadPanel } from "@/modules/gamedata/HomesteadPanel";
+import { MountPanel } from "@/modules/gamedata/MountPanel";
 
 function openExternal(url: string) {
   const trimmed = (url ?? "").trim();
@@ -55,7 +57,7 @@ export function GameDataView() {
   const [data, setData] = useState<ProbabilityData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [moduleTab, setModuleTab] = useState<"homestead" | "probability">("homestead");
+  const [moduleTab, setModuleTab] = useState<"homestead" | "mount" | "probability">("homestead");
   const [activeSectionId, setActiveSectionId] = useState<string>("gacha");
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
@@ -122,7 +124,7 @@ export function GameDataView() {
               游戏数据
             </h1>
             <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              家园奇波（9 工种能力值热力表 + 派驻限制）+ 韩网官方概率公示 5 个板块
+              家园奇波（9 工种热力表）+ 坐骑（速度档位与各奇波基础速度）+ 韩网官方概率公示
             </p>
           </div>
         </div>
@@ -149,6 +151,7 @@ export function GameDataView() {
         {(
           [
             { id: "homestead", label: "家园奇波", icon: Home },
+            { id: "mount", label: "坐骑", icon: Zap },
             { id: "probability", label: "概率公示", icon: Table2 },
           ] as const
         ).map((item) => {
@@ -173,6 +176,7 @@ export function GameDataView() {
       </div>
 
       {moduleTab === "homestead" && <HomesteadPanel />}
+      {moduleTab === "mount" && <MountPanel />}
 
       <div className={`flex-1 min-h-0 flex flex-col gap-3 ${moduleTab === "probability" ? "" : "hidden"}`}>
         {loading && (

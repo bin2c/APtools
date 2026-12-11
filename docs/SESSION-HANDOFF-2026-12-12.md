@@ -8,7 +8,7 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 15 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
+- 本地 `main` 比 `github/main` **多 16 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
 - 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
 
 ```text
@@ -33,7 +33,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ---
 
-## 3. 本地未发布的 15 个提交（就是“这批”）
+## 3. 本地未发布的 16 个提交（就是“这批”）
 
 | commit | 内容 | 主要文件 |
 |---|---|---|
@@ -51,7 +51,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | 第 12 条 | 概率表表体文字全中文化（实体名保留韩服原名 + 界面说明） | `tools/fetch_probability.py`、`public/probability.json`、`ProbabilityTableView.tsx`、`GameDataView.tsx` |
 | 第 13 条 | 修表格滚动裁切 + 观测板块换国服官方中文名（79 条对照） | `ProbabilityTableView.tsx`、`GameDataView.tsx`、`tools/fetch_probability.py` |
 | 第 14 条 | 4 个韩服板块也全中文化（391 条奇波名对照，全表 0 韩文） | `tools/kibo-name-map.json`、`tools/fetch_probability.py`、`public/probability.json` |
-| 第 15 条（HEAD） | 游戏数据新增「家园奇波」板块（216 只 × 9 工种热力表 + 世界等级加成） | `tools/fetch_homestead_kibos.py`、`public/homestead-kibos.json`、`src/data/homesteadKibos.ts`、`HomesteadPanel.tsx`、`GameDataView.tsx` |
+| 第 15 条 | 游戏数据新增「家园奇波」板块（216 只 × 9 工种热力表 + 世界等级加成） | `tools/fetch_homestead_kibos.py`、`public/homestead-kibos.json`、`HomesteadPanel.tsx` |
+| 第 16 条（HEAD） | 游戏数据新增「坐骑」板块（30 档速度分布 + 50 条奇波基础速度）+ 预览 bat | `tools/fetch_mounts.py`、`public/mounts.json`、`src/data/mounts.ts`、`MountPanel.tsx`、`预览游戏数据.bat` |
 
 ### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
 

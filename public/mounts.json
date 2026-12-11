@@ -1,0 +1,780 @@
+{
+ "generatedAt": "2026-12-12 03:07",
+ "source": "官方概率公示 · 坐骑奇波速度",
+ "pageTitle": "坐骑奇波速度概率",
+ "pageUrl": "https://m.nexon.com/probability/7970?client_id=MTU0NTc4Ng&language=ko",
+ "baseSpeed": 800,
+ "speedTiers": [
+  {
+   "multLow": 0.92,
+   "multHigh": 0.926,
+   "speedLow": 736.0,
+   "speedHigh": 740.8,
+   "prob": 0.079422
+  },
+  {
+   "multLow": 0.926,
+   "multHigh": 0.932,
+   "speedLow": 740.8,
+   "speedHigh": 745.6,
+   "prob": 0.166786
+  },
+  {
+   "multLow": 0.932,
+   "multHigh": 0.938,
+   "speedLow": 745.6,
+   "speedHigh": 750.4,
+   "prob": 0.341514
+  },
+  {
+   "multLow": 0.938,
+   "multHigh": 0.944,
+   "speedLow": 750.4,
+   "speedHigh": 755.2,
+   "prob": 0.706854
+  },
+  {
+   "multLow": 0.944,
+   "multHigh": 0.95,
+   "speedLow": 755.2,
+   "speedHigh": 760.0,
+   "prob": 1.461361
+  },
+  {
+   "multLow": 0.95,
+   "multHigh": 0.956,
+   "speedLow": 760.0,
+   "speedHigh": 764.8,
+   "prob": 3.018029
+  },
+  {
+   "multLow": 0.956,
+   "multHigh": 0.962,
+   "speedLow": 764.8,
+   "speedHigh": 769.6,
+   "prob": 6.250496
+  },
+  {
+   "multLow": 0.962,
+   "multHigh": 0.968,
+   "speedLow": 769.6,
+   "speedHigh": 774.4,
+   "prob": 7.227385
+  },
+  {
+   "multLow": 0.968,
+   "multHigh": 0.974,
+   "speedLow": 774.4,
+   "speedHigh": 779.2,
+   "prob": 7.664205
+  },
+  {
+   "multLow": 0.974,
+   "multHigh": 0.98,
+   "speedLow": 779.2,
+   "speedHigh": 784.0,
+   "prob": 7.90247
+  },
+  {
+   "multLow": 0.98,
+   "multHigh": 0.986,
+   "speedLow": 784.0,
+   "speedHigh": 788.8,
+   "prob": 7.942181
+  },
+  {
+   "multLow": 0.986,
+   "multHigh": 0.992,
+   "speedLow": 788.8,
+   "speedHigh": 793.6,
+   "prob": 7.068541
+  },
+  {
+   "multLow": 0.992,
+   "multHigh": 0.998,
+   "speedLow": 793.6,
+   "speedHigh": 798.4,
+   "prob": 6.290207
+  },
+  {
+   "multLow": 0.998,
+   "multHigh": 1.004,
+   "speedLow": 798.4,
+   "speedHigh": 803.2,
+   "prob": 5.599238
+  },
+  {
+   "multLow": 1.004,
+   "multHigh": 1.01,
+   "speedLow": 803.2,
+   "speedHigh": 808.0,
+   "prob": 4.979747
+  },
+  {
+   "multLow": 1.01,
+   "multHigh": 1.016,
+   "speedLow": 808.0,
+   "speedHigh": 812.8,
+   "prob": 4.431737
+  },
+  {
+   "multLow": 1.016,
+   "multHigh": 1.022,
+   "speedLow": 812.8,
+   "speedHigh": 817.6,
+   "prob": 3.947264
+  },
+  {
+   "multLow": 1.022,
+   "multHigh": 1.028,
+   "speedLow": 817.6,
+   "speedHigh": 822.4,
+   "prob": 3.510444
+  },
+  {
+   "multLow": 1.028,
+   "multHigh": 1.034,
+   "speedLow": 822.4,
+   "speedHigh": 827.2,
+   "prob": 3.129219
+  },
+  {
+   "multLow": 1.034,
+   "multHigh": 1.04,
+   "speedLow": 827.2,
+   "speedHigh": 832.0,
+   "prob": 2.779763
+  },
+  {
+   "multLow": 1.04,
+   "multHigh": 1.046,
+   "speedLow": 832.0,
+   "speedHigh": 836.8,
+   "prob": 2.47796
+  },
+  {
+   "multLow": 1.046,
+   "multHigh": 1.052,
+   "speedLow": 836.8,
+   "speedHigh": 841.6,
+   "prob": 2.207926
+  },
+  {
+   "multLow": 1.052,
+   "multHigh": 1.058,
+   "speedLow": 841.6,
+   "speedHigh": 846.4,
+   "prob": 1.961719
+  },
+  {
+   "multLow": 1.058,
+   "multHigh": 1.064,
+   "speedLow": 846.4,
+   "speedHigh": 851.2,
+   "prob": 1.74728
+  },
+  {
+   "multLow": 1.064,
+   "multHigh": 1.07,
+   "speedLow": 851.2,
+   "speedHigh": 856.0,
+   "prob": 1.556667
+  },
+  {
+   "multLow": 1.07,
+   "multHigh": 1.076,
+   "speedLow": 856.0,
+   "speedHigh": 860.8,
+   "prob": 1.381939
+  },
+  {
+   "multLow": 1.076,
+   "multHigh": 1.082,
+   "speedLow": 860.8,
+   "speedHigh": 865.6,
+   "prob": 1.231038
+  },
+  {
+   "multLow": 1.082,
+   "multHigh": 1.088,
+   "speedLow": 865.6,
+   "speedHigh": 870.4,
+   "prob": 1.096021
+  },
+  {
+   "multLow": 1.088,
+   "multHigh": 1.094,
+   "speedLow": 870.4,
+   "speedHigh": 875.2,
+   "prob": 0.976888
+  },
+  {
+   "multLow": 1.094,
+   "multHigh": 1.1,
+   "speedLow": 875.2,
+   "speedHigh": 880.0,
+   "prob": 0.865698
+  }
+ ],
+ "mounts": [
+  {
+   "name": "霜刃狼",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 800.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "乌尔",
+   "fixed": true,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 800.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "萝冠灵狐",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 800.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "环影猴",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 800.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "大羽鸮",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 800.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "炽煌龙",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行",
+    "飞行"
+   ],
+   "run": 850.0,
+   "fly": 850.0,
+   "swim": null
+  },
+  {
+   "name": "叶冠驼",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 500.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "火烈鹰",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 650.0,
+   "swim": null
+  },
+  {
+   "name": "风暴鹰",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 650.0,
+   "swim": null
+  },
+  {
+   "name": "帕莫拉",
+   "fixed": true,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 650.0,
+   "swim": null
+  },
+  {
+   "name": "星鳐",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行",
+    "游泳"
+   ],
+   "run": null,
+   "fly": 600.0,
+   "swim": 872.7
+  },
+  {
+   "name": "炎灼角羊",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 700.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "火烈鹰",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 700.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "哈罗",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 700.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "岩甲蜥",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 700.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "火岩卫",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 700.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "弗雷蜥",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 750.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "雷冠牦",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 750.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "希尔巴迪",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 750.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "野猪王",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 750.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "烈焰角牛",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 850.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "利牙虎",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 850.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "莱朵斯",
+   "fixed": true,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 850.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "河狸大师",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "run": 700.0,
+   "fly": null,
+   "swim": 840.0
+  },
+  {
+   "name": "炎豹",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 900.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "霆羽兽",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 900.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "恶喙龙",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 550.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "加杜",
+   "fixed": false,
+   "note": "普通获取",
+   "moves": [
+    "陆行"
+   ],
+   "run": 550.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "蒙蒙丁",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 550.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "浮浮丁 加杜   星光的 加杜",
+   "fixed": true,
+   "note": "旅程任务",
+   "moves": [
+    "陆行"
+   ],
+   "run": 550.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "水岩卫",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "run": 650.0,
+   "fly": null,
+   "swim": 650.0
+  },
+  {
+   "name": "苗鸡",
+   "fixed": true,
+   "note": "序章",
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 350.0,
+   "swim": null
+  },
+  {
+   "name": "菜鸡",
+   "fixed": true,
+   "note": "序章",
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 400.0,
+   "swim": null
+  },
+  {
+   "name": "幻蝶",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 750.0,
+   "swim": null
+  },
+  {
+   "name": "夜幕",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 750.0,
+   "swim": null
+  },
+  {
+   "name": "库库尔克",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 700.0,
+   "swim": null
+  },
+  {
+   "name": "夜猫鸮",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 600.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "浮云",
+   "fixed": false,
+   "note": "普通获取",
+   "moves": [
+    "陆行"
+   ],
+   "run": 600.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "盖娅  星光的 浮云",
+   "fixed": true,
+   "note": "活动奖励",
+   "moves": [
+    "陆行"
+   ],
+   "run": 600.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "拉加野猪",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 650.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "熔岩犰",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行"
+   ],
+   "run": 650.0,
+   "fly": null,
+   "swim": null
+  },
+  {
+   "name": "苗鸡",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 450.0,
+   "swim": null
+  },
+  {
+   "name": "菜鸡",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 450.0,
+   "swim": null
+  },
+  {
+   "name": "音霸蛙",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "run": 600.0,
+   "fly": null,
+   "swim": 780.0
+  },
+  {
+   "name": "飞信雀",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 550.0,
+   "swim": null
+  },
+  {
+   "name": "风翼狮鹫",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行",
+    "飞行"
+   ],
+   "run": 800.0,
+   "fly": 800.0,
+   "swim": null
+  },
+  {
+   "name": "笑面蝠",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行"
+   ],
+   "run": null,
+   "fly": 600.0,
+   "swim": null
+  },
+  {
+   "name": "霸王鲨",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "run": 650.0,
+   "fly": null,
+   "swim": 910.0
+  },
+  {
+   "name": "洛伊莱",
+   "fixed": true,
+   "note": null,
+   "moves": [
+    "陆行",
+    "飞行"
+   ],
+   "run": 850.0,
+   "fly": 750.04,
+   "swim": null
+  },
+  {
+   "name": "阿玛尔蒂亚",
+   "fixed": false,
+   "note": null,
+   "moves": [
+    "飞行",
+    "游泳"
+   ],
+   "run": null,
+   "fly": 800.0,
+   "swim": 800.0
+  }
+ ]
+}
