@@ -8,11 +8,11 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布：**v0.2.9**（GitHub Release + CNB 清单已同步）。
-- 本地 `main` 比 `github/main` **多 9 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
+- 本地 `main` 比 `github/main` **多 10 个提交**（含本文件最初的交接提交），工作区干净，**没推、没打 tag、没发版**。
 - 这批改动按约定攒着，**等用户说“发版”再一起发 0.3.0**，不要再改一点发一版。
 
 ```text
-HEAD = 本轮这一条：新增「游戏数据」模块（属性克制图位 + 韩网概率公示 5 板块）
+HEAD = 角色图鉴栏位重排 + 游戏数据去掉属性克制图位（本轮最后一条）
 v0.2.9 = 6522806 release: v0.2.9
 ```
 
@@ -33,7 +33,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ---
 
-## 3. 本地未发布的 9 个提交（就是“这批”）
+## 3. 本地未发布的 10 个提交（就是“这批”）
 
 | commit | 内容 | 主要文件 |
 |---|---|---|
@@ -45,7 +45,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | `fe93642` | 更新日志 | `UPDATE_LOG.md` |
 | `191542c` | 设置页「内置更新器」改名「更新设置」 | `SettingsView.tsx` |
 | `3bd4c06` | 本次会话交接文档 | `docs/SESSION-HANDOFF-2026-12-12.md` |
-| 本轮 HEAD | **新增「游戏数据」模块**：属性克制图位 + 韩网概率公示 5 板块（21 文件） | `src/modules/gamedata/*`、`src/data/probability.ts`、`src/utils/probabilityTable.ts`、`public/probability.json`、`public/game-data/README.md`、`tools/fetch_probability.py` |
+| 第 9 条 | **新增「游戏数据」模块**：韩网概率公示 5 板块（属性克制图位随后删除） | `src/modules/gamedata/*`、`src/data/probability.ts`、`src/utils/probabilityTable.ts`、`public/probability.json`、`tools/fetch_probability.py` |
+| 第 10 条（HEAD） | 角色图鉴栏位重排（材料→奇波→套装→队友，灵子在右）+ 游戏数据去掉属性克制 | `CharacterGuideView.tsx`、`GameDataView.tsx`、README、UPDATE_LOG |
 
 ### 3.1 材料汇总数据（v0.2.9 已上线，本地又加了图标）
 
@@ -79,14 +80,13 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ## 5. 待办（按优先级）
 
-### 5.1 新模块「游戏数据」（本轮已完成第一版）
+### 5.1 新模块「游戏数据」（本轮已完成）
 
-**状态：模块壳 + 属性克制图位 + 概率公示 5 板块全部落地，已在本地提交（未发版）。**
+**状态：概率公示 5 板块已落地，已在本地提交（未发版）。属性克制图位已按用户要求删掉，模块打开就是概率表。**
 
 - 侧边栏「其他」首位 `游戏数据`（`NavModuleId = "gamedata"`）；`types/app.ts` / `useAppStore.ts` 的 `VALID_MODULES` / `Sidebar.tsx` / `App.tsx` 四处已同步。
-- 第一屏 **属性克制**：`src/modules/gamedata/AttributeChartPanel.tsx`，图由用户自备，按 `attribute-chart.png/jpg/jpeg/webp/svg` 顺序探测 `public/game-data/`，没有图显示占位提示 + 放图路径；「重新检测」+ 全屏放大（Esc 关闭）。
-  - **待用户提供图片** → 落到 `public/game-data/attribute-chart.png` 即可，无需改代码。
-- 第二屏 **概率公示**：5 个板块 / 11 张明细表 / 2543 行，`public/probability.json`（610KB，2026-12-12 抓取）+ `src/data/probability.ts`（类型 + 运行时 fetch，带缓存）。
+- 内容：5 个板块 / 11 张明细表 / 2543 行，`public/probability.json`（610KB，2026-12-12 抓取）+ `src/data/probability.ts`（类型 + 运行时 fetch，带缓存）。左侧切板块，右侧切明细页；宽表多行表头 + 分组条，>40 行出现行过滤器，官方附件与韩文说明在页内可开。
+- **属性克制图位已删除**（用户明确不要这个入口）：`AttributeChartPanel.tsx`、`public/game-data/`、README 放图说明全部移除，不要再加回来。
 
 **概率页抓取链（已验证，别再重复试）**
 
@@ -108,10 +108,8 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 **下一步可做（未做）**
 
-- 用户给图后替换占位（这一屏就算彻底完成）。
 - 附件 xlsx（星链 / 综合 / 详细能力值）目前只给下载入口，没解析；要做需要按输入条件重算，工作量大，建议先问用户是否真需要。
 - 表里的「바로가기」格现在是纯文字，可做成点击跳对应明细页（需要抓取时记录每行链接位置）。
-
 
 ### 5.2 版本活动动态拉取（方案已批准，未实现）
 
@@ -123,6 +121,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 ### 5.3 角色攻略剩余替换
 
 - 已完成：培养推荐卡 + 奇波/队伍切换。
+- 2026-12-12 二次调整：右栏重排为「总览 → 培养材料（独立块）→ 左栏（毕业奇波 → 套装副本）/ 右栏（灵子 → 武器）→ 底部通栏队友」，删掉重复的「培养推荐」卡片。
 - 未完成：技能倍率、星赐临阶明细、装备/定弦、旧的手写套装与队友说明——目标是用 wiki 数据逐块替换，删掉没有来源的内容。
 
 ### 5.4 奇波多源核对

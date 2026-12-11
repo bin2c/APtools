@@ -5,7 +5,6 @@ import {
   Database,
   ExternalLink,
   FileSpreadsheet,
-  Grid2x2,
   Loader2,
   Paperclip,
   RefreshCw,
@@ -24,7 +23,6 @@ import {
 } from "@/data/probability";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { ProbabilityTableView } from "@/modules/gamedata/ProbabilityTableView";
-import { AttributeChartPanel } from "@/modules/gamedata/AttributeChartPanel";
 
 function openExternal(url: string) {
   const trimmed = (url ?? "").trim();
@@ -36,8 +34,6 @@ function openExternal(url: string) {
   }
 }
 
-type DataTab = "attribute" | "probability";
-
 const SECTION_LABELS: Record<string, string> = {
   gacha: "1",
   starlink: "2",
@@ -47,7 +43,6 @@ const SECTION_LABELS: Record<string, string> = {
 };
 
 export function GameDataView() {
-  const [tab, setTab] = useState<DataTab>("attribute");
   const [data, setData] = useState<ProbabilityData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,10 +71,10 @@ export function GameDataView() {
   );
 
   useEffect(() => {
-    if (tab === "probability" && !data && !loading && !error) {
+    if (!data && !loading && !error) {
       void load();
     }
-  }, [tab, data, loading, error, load]);
+  }, [data, loading, error, load]);
 
   const activeSection: ProbabilitySection | null = useMemo(() => {
     if (!data) return null;
@@ -120,7 +115,7 @@ export function GameDataView() {
               游戏数据
             </h1>
             <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              属性克制关系图 + 韩网概率公示（观测 / 星链 / 能力值 / 蛋孵化 / 回声 5 个板块）
+              韩网官方概率公示：观测（UP）/ 星链捕获 / 奇波能力值 / 蛋孵化获取 / 回声获取 5 个板块
             </p>
           </div>
         </div>
@@ -142,284 +137,250 @@ export function GameDataView() {
         </div>
       </div>
 
-      {/* 模块内 tab */}
-      <div className="shrink-0 flex items-center gap-1.5">
-        {(
-          [
-            { id: "attribute", label: "属性克制", icon: Grid2x2 },
-            { id: "probability", label: "概率公示", icon: Table2 },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`h-8 px-3.5 rounded-lg border text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                active
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)]"
-                  : "bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon size={14} />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <div className="flex-1 min-h-0 flex flex-col gap-3">
+        {loading && (
+          <div className="flex-1 flex flex-col items-center justify-center gap-2 text-[13px] text-[var(--text-muted)]">
+            <Loader2 size={20} className="animate-spin" />
+            正在读取概率表…
+          </div>
+        )}
 
-      {tab === "attribute" && <AttributeChartPanel />}
-
-      {tab === "probability" && (
-        <div className="flex-1 min-h-0 flex flex-col gap-3">
-          {loading && (
-            <div className="flex-1 flex flex-col items-center justify-center gap-2 text-[13px] text-[var(--text-muted)]">
-              <Loader2 size={20} className="animate-spin" />
-              正在读取概率表…
-            </div>
-          )}
-
-          {error && !loading && (
-            <div
-              className="rounded-xl border px-4 py-3 flex items-start gap-2.5 text-[13px]"
-              style={{ borderColor: "var(--danger)", backgroundColor: "var(--danger-soft)" }}
-            >
-              <AlertCircle size={16} className="mt-0.5 shrink-0" style={{ color: "var(--danger)" }} />
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold text-[var(--text-primary)]">概率数据读取失败</div>
-                <div className="text-[var(--text-secondary)] mt-0.5 break-all">{error}</div>
-                <div className="text-[12px] text-[var(--text-muted)] mt-1">
-                  数据来自 public/probability.json，可用 tools/fetch_probability.py 重新抓取
-                </div>
+        {error && !loading && (
+          <div
+            className="rounded-xl border px-4 py-3 flex items-start gap-2.5 text-[13px]"
+            style={{ borderColor: "var(--danger)", backgroundColor: "var(--danger-soft)" }}
+          >
+            <AlertCircle size={16} className="mt-0.5 shrink-0" style={{ color: "var(--danger)" }} />
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold text-[var(--text-primary)]">概率数据读取失败</div>
+              <div className="text-[var(--text-secondary)] mt-0.5 break-all">{error}</div>
+              <div className="text-[12px] text-[var(--text-muted)] mt-1">
+                数据来自 public/probability.json，可用 tools/fetch_probability.py 重新抓取
               </div>
-              <button
-                type="button"
-                onClick={() => void load()}
-                className="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <RefreshCw size={13} />
-                重试
-              </button>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <RefreshCw size={13} />
+              重试
+            </button>
+          </div>
+        )}
 
-          {!loading && !error && data && activeSection && (
-            <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
-              {/* 左：5 个板块 */}
-              <aside className="lg:col-span-3 h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col overflow-hidden shrink-0">
-                <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] text-[12px] font-semibold text-[var(--text-muted)] shrink-0">
-                  概率板块（共 {data.sections.length} 个）
-                </div>
-                <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
-                  {data.sections.map((section) => {
-                    const active = section.id === activeSection.id;
-                    return (
-                      <button
-                        key={section.id}
-                        type="button"
-                        onClick={() => handleSelectSection(section.id)}
-                        className={`w-full text-left rounded-xl border px-2.5 py-2 cursor-pointer ${
-                          active ? "" : "hover:bg-[var(--bg-hover)]"
-                        }`}
-                        style={{
-                          backgroundColor: active ? "var(--bg-active)" : "transparent",
-                          borderColor: active ? "var(--accent)" : "var(--border-subtle)",
-                        }}
-                      >
-                        <div className="flex items-start gap-2">
-                          <span
-                            className="w-5 h-5 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5"
-                            style={{
-                              backgroundColor: active ? "var(--accent)" : "var(--bg-elevated)",
-                              color: active ? "var(--accent-fg)" : "var(--text-secondary)",
-                            }}
-                          >
-                            {SECTION_LABELS[section.id] ?? "·"}
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-[13px] font-semibold text-[var(--text-primary)] leading-snug">
-                              {sectionTitle(section)}
-                            </span>
-                            <span className="block text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                              {section.titleKo}
-                            </span>
-                            <span className="block text-[11px] text-[var(--text-secondary)] mt-1 tabular">
-                              {section.pages.length} 个明细页 · {sectionRowCount(section)} 行
-                              {section.files.length > 0 ? ` · ${section.files.length} 个附件` : ""}
-                            </span>
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </aside>
-
-              {/* 右：明细页 */}
-              <section className="lg:col-span-9 h-full min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col overflow-hidden">
-                <div className="px-4 py-3 border-b border-[var(--border-subtle)] shrink-0 space-y-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="text-[15px] font-bold text-[var(--text-primary)] leading-snug">
-                        {sectionTitle(activeSection)}
-                      </h2>
-                      <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                        {activeSection.titleKo}
-                      </p>
-                    </div>
+        {!loading && !error && data && activeSection && (
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
+            {/* 左：5 个板块 */}
+            <aside className="lg:col-span-3 h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col overflow-hidden shrink-0">
+              <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)] text-[12px] font-semibold text-[var(--text-muted)] shrink-0 inline-flex items-center gap-1.5">
+                <Table2 size={12} />
+                概率板块（共 {data.sections.length} 个）
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
+                {data.sections.map((section) => {
+                  const active = section.id === activeSection.id;
+                  return (
                     <button
+                      key={section.id}
                       type="button"
-                      onClick={() => openExternal(activeSection.threadUrl)}
-                      className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                      onClick={() => handleSelectSection(section.id)}
+                      className={`w-full text-left rounded-xl border px-2.5 py-2 cursor-pointer ${
+                        active ? "" : "hover:bg-[var(--bg-hover)]"
+                      }`}
+                      style={{
+                        backgroundColor: active ? "var(--bg-active)" : "transparent",
+                        borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+                      }}
                     >
-                      <ExternalLink size={13} />
-                      官方公告
-                    </button>
-                  </div>
-
-                  {activeSection.tables.length > 0 && (
-                    <ProbabilityTableView table={activeSection.tables[0]} />
-                  )}
-
-                  {activeSection.pages.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {activeSection.pages.map((page) => {
-                        const active = page.id === activePage?.id;
-                        return (
-                          <button
-                            key={page.id}
-                            type="button"
-                            onClick={() => handleSelectPage(page.id)}
-                            className={`h-7.5 px-2.5 rounded-lg border text-[12px] font-medium cursor-pointer ${
-                              active
-                                ? "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)]"
-                                : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-                            }`}
-                          >
-                            {pageTitle(page)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {activeSection.files.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                      <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
-                        <Paperclip size={12} />
-                        官方附件
-                      </span>
-                      {activeSection.files.map((file) => (
-                        <button
-                          key={file.url}
-                          type="button"
-                          onClick={() => openExternal(file.url)}
-                          className="h-7 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[11.5px] text-[var(--text-secondary)] inline-flex items-center gap-1 cursor-pointer"
-                          title={file.nameKo}
+                      <div className="flex items-start gap-2">
+                        <span
+                          className="w-5 h-5 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5"
+                          style={{
+                            backgroundColor: active ? "var(--accent)" : "var(--bg-elevated)",
+                            color: active ? "var(--accent-fg)" : "var(--text-secondary)",
+                          }}
                         >
-                          <FileSpreadsheet size={12} />
-                          <span className="max-w-[190px] truncate">{file.nameKo}</span>
-                          {file.sizeKo && (
-                            <span className="text-[var(--text-muted)]">{file.sizeKo}</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                          {SECTION_LABELS[section.id] ?? "·"}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold text-[var(--text-primary)] leading-snug">
+                            {sectionTitle(section)}
+                          </span>
+                          <span className="block text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
+                            {section.titleKo}
+                          </span>
+                          <span className="block text-[11px] text-[var(--text-secondary)] mt-1 tabular">
+                            {section.pages.length} 个明细页 · {sectionRowCount(section)} 行
+                            {section.files.length > 0 ? ` · ${section.files.length} 个附件` : ""}
+                          </span>
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* 右：明细页 */}
+            <section className="lg:col-span-9 h-full min-h-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col overflow-hidden">
+              <div className="px-4 py-3 border-b border-[var(--border-subtle)] shrink-0 space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-[15px] font-bold text-[var(--text-primary)] leading-snug">
+                      {sectionTitle(activeSection)}
+                    </h2>
+                    <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                      {activeSection.titleKo}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openExternal(activeSection.threadUrl)}
+                    className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <ExternalLink size={13} />
+                    官方公告
+                  </button>
                 </div>
 
-                {activePage ? (
-                  <>
-                    <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] shrink-0">
-                      <div className="min-w-0">
-                        <span className="text-[13px] font-semibold text-[var(--text-primary)]">
-                          {pageTitle(activePage)}
-                        </span>
-                        {activePage.titleZh && (
-                          <span className="text-[11.5px] text-[var(--text-muted)] ml-2">
-                            {activePage.titleKo}
-                          </span>
-                        )}
-                        <span className="text-[11.5px] text-[var(--text-muted)] ml-2 tabular">
-                          {activePage.rows} 行
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {showFilter && (
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                            <input
-                              type="text"
-                              value={keyword}
-                              onChange={(event) => setKeyword(event.target.value)}
-                              placeholder="筛行（角色名 / 概率）"
-                              className="h-7.5 w-[190px] pl-8 pr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-primary)]"
-                            />
-                          </div>
-                        )}
+                {activeSection.tables.length > 0 && (
+                  <ProbabilityTableView table={activeSection.tables[0]} />
+                )}
+
+                {activeSection.pages.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeSection.pages.map((page) => {
+                      const active = page.id === activePage?.id;
+                      return (
                         <button
+                          key={page.id}
                           type="button"
-                          onClick={() => openExternal(activePage.url)}
-                          className="h-7.5 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[11.5px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1 cursor-pointer"
+                          onClick={() => handleSelectPage(page.id)}
+                          className={`h-7.5 px-2.5 rounded-lg border text-[12px] font-medium cursor-pointer ${
+                            active
+                              ? "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)]"
+                              : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
+                          }`}
                         >
-                          <ExternalLink size={12} />
-                          原文
+                          {pageTitle(page)}
                         </button>
-                      </div>
-                    </div>
-
-                    <div className="flex-1 min-h-0 overflow-hidden px-4 py-3 flex flex-col gap-2.5">
-                      <div className="flex-1 min-h-0 overflow-hidden">
-                        <ProbabilityTableView
-                          table={activePage.tables[0]}
-                          keyword={keyword}
-                        />
-                      </div>
-
-                      {activePage.notes.length > 0 && (
-                        <div className="shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setNotesOpen((prev) => !prev)}
-                            className="h-7 px-2 rounded-md text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <ChevronDown
-                              size={13}
-                              className={notesOpen ? "rotate-180 transition-transform" : "transition-transform"}
-                            />
-                            官方说明（韩文原文，{activePage.notes.length} 条）
-                          </button>
-                          {notesOpen && (
-                            <ul className="mt-1 max-h-[150px] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 space-y-1.5 text-[11.5px] text-[var(--text-secondary)] leading-relaxed select-text">
-                              {activePage.notes.map((note, index) => (
-                                <li key={`${index}-${note.ko.slice(0, 12)}`} className="flex gap-1.5">
-                                  <span className="text-[var(--text-muted)] shrink-0">{index + 1}.</span>
-                                  <span className="min-w-0">
-                                    {note.zh && (
-                                      <span className="block text-[var(--text-primary)]">{note.zh}</span>
-                                    )}
-                                    <span className="block">{note.ko}</span>
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex-1 flex items-center justify-center text-[13px] text-[var(--text-muted)]">
-                    该板块暂无可展开的明细页（详见官方公告或附件）
+                      );
+                    })}
                   </div>
                 )}
-              </section>
-            </div>
-          )}
-        </div>
-      )}
+
+                {activeSection.files.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                    <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
+                      <Paperclip size={12} />
+                      官方附件
+                    </span>
+                    {activeSection.files.map((file) => (
+                      <button
+                        key={file.url}
+                        type="button"
+                        onClick={() => openExternal(file.url)}
+                        className="h-7 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[11.5px] text-[var(--text-secondary)] inline-flex items-center gap-1 cursor-pointer"
+                        title={file.nameKo}
+                      >
+                        <FileSpreadsheet size={12} />
+                        <span className="max-w-[190px] truncate">{file.nameKo}</span>
+                        {file.sizeKo && (
+                          <span className="text-[var(--text-muted)]">{file.sizeKo}</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {activePage ? (
+                <>
+                  <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] shrink-0">
+                    <div className="min-w-0">
+                      <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        {pageTitle(activePage)}
+                      </span>
+                      {activePage.titleZh && (
+                        <span className="text-[11.5px] text-[var(--text-muted)] ml-2">
+                          {activePage.titleKo}
+                        </span>
+                      )}
+                      <span className="text-[11.5px] text-[var(--text-muted)] ml-2 tabular">
+                        {activePage.rows} 行
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {showFilter && (
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={keyword}
+                            onChange={(event) => setKeyword(event.target.value)}
+                            placeholder="筛行（角色名 / 概率）"
+                            className="h-7.5 w-[190px] pl-8 pr-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-primary)]"
+                          />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openExternal(activePage.url)}
+                        className="h-7.5 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[11.5px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink size={12} />
+                        原文
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-hidden px-4 py-3 flex flex-col gap-2.5">
+                    <div className="flex-1 min-h-0 overflow-hidden">
+                      <ProbabilityTableView table={activePage.tables[0]} keyword={keyword} />
+                    </div>
+
+                    {activePage.notes.length > 0 && (
+                      <div className="shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setNotesOpen((prev) => !prev)}
+                          className="h-7 px-2 rounded-md text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ChevronDown
+                            size={13}
+                            className={notesOpen ? "rotate-180 transition-transform" : "transition-transform"}
+                          />
+                          官方说明（韩文原文，{activePage.notes.length} 条）
+                        </button>
+                        {notesOpen && (
+                          <ul className="mt-1 max-h-[150px] overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 space-y-1.5 text-[11.5px] text-[var(--text-secondary)] leading-relaxed select-text">
+                            {activePage.notes.map((note, index) => (
+                              <li key={`${index}-${note.ko.slice(0, 12)}`} className="flex gap-1.5">
+                                <span className="text-[var(--text-muted)] shrink-0">{index + 1}.</span>
+                                <span className="min-w-0">
+                                  {note.zh && (
+                                    <span className="block text-[var(--text-primary)]">{note.zh}</span>
+                                  )}
+                                  <span className="block">{note.ko}</span>
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="flex-1 flex items-center justify-center text-[13px] text-[var(--text-muted)]">
+                  该板块暂无可展开的明细页（详见官方公告或附件）
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
