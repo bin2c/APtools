@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Store a CNB access token in the Windows Git credential manager.
 

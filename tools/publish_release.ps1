@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build and publish an APtools release (portable zip + version.json + GitHub/CNB release).
 
@@ -28,6 +28,8 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$Version,
   [string]$Notes = "",
+  # Windows PowerShell 5.1 会把命令行里的中文参数按 ANSI 解码；中文说明请写 UTF-8 文件后用这个参数传入。
+  [string]$NotesFile = "",
   [string]$Channel = "stable",
   [string]$MinVersion = "0.1.0",
   [string]$DataPackVersion = "",
@@ -44,6 +46,10 @@ Set-Location $RepoRoot
 
 $Version = $Version.Trim().TrimStart("v")
 if (-not $Version) { throw "Version is required" }
+if ($NotesFile) {
+  if (-not (Test-Path $NotesFile)) { throw "NotesFile not found: $NotesFile" }
+  $Notes = (Get-Content -LiteralPath $NotesFile -Raw -Encoding UTF8).Trim()
+}
 if (-not $Notes) { $Notes = "APtools v$Version" }
 if (-not $DataPackVersion) { $DataPackVersion = (Get-Date -Format "yyyy.MM.dd") }
 
@@ -149,6 +155,13 @@ if (-not $SkipPortable) {
 
 $exePath = Join-Path $PortableDir "APtools.exe"
 if (-not (Test-Path $exePath)) { throw "Portable exe not found: $exePath" }
+
+# 防止再把缺少内嵌 Python 的残缺包发出去
+foreach ($required in @("APtools.exe", "python\python.exe", "engine\live_tracker.py", "engine\requirements.txt")) {
+  if (-not (Test-Path (Join-Path $PortableDir $required))) {
+    throw "Portable staging is missing '$required'. Check the robocopy step above."
+  }
+}
 
 # ---------------------------------------------------------------------------
 # 3. zip + hash

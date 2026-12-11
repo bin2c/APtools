@@ -2,6 +2,28 @@
 
 ## 更新历史
 
+### [2026-12-11] 更新器端到端落地 + 角色装备公式改版（v0.2.0）
+
+- **类型**：新功能 / 发布
+- **背景**：CNB 仓库未初始化、GitHub 无仓库、仓库没有 `version.json`，应用内「检查更新」必然失败；设置页写的是 GitHub/Gitee，后端只认 CNB/GitHub，`giteeMirrorUrl` 与 `updateChannel` 完全未生效。角色装备页只有 4 件套模型，没有游戏实际的「1 武器（灵子）+ 4 个防具部位」口径。
+- **改动范围**：
+  - 新增 `src-tauri/src/updater.rs`：CNB / GitHub / 自定义三源清单、HTML 404 识别、版本比较、下载（`update-download-progress` 事件 + 大小/SHA256 校验）、生成 PowerShell 替换脚本并自动重启。
+  - `src-tauri/src/models.rs`：`UpdateCheckResult` 增加 `channel/downloadUrl/downloadSize/sha256/publishedAt/minVersion`；新增 `UpdateDownloadResult`。
+  - `src-tauri/src/lib.rs`：`check_for_updates` 改为异步 `spawn_blocking` 并委托 `updater`；注册 `download_update` / `install_update` / `open_update_folder` / `get_app_version`。
+  - `src/types/app.ts`、`src/services/nativeBridge.ts`、`src/stores/useAppStore.ts`、`src/modules/SettingsView.tsx`：显示真实版本、安装包大小/发布日期/SHA256、下载进度条与「下载 → 安装 → 重启」；更新源改为 自动 / CNB / GitHub / 自定义清单；检查失败不再误报「已是最新」。
+  - `src/data/characterGuides.ts`：新增 `GearingGuidance`（公式 / 部位词条 / 2+2 过渡 / 来源），末音补专属词条；`CharacterGuideView.tsx` 新增「装备公式与部位词条（2+2+1）」卡片，武器区改名「武器 / 灵子」。
+  - `docs/角色配装汇总.md`：更正「武器=灵子」口径，列出 7 人已入应用数据、7 组来源冲突与副本速查。
+  - 新增 `version.json`、`tools/publish_release.ps1`、`tools/set_cnb_token.ps1`；版本号 0.1.0 → 0.2.0。
+- **实现思路**：清单保持静态 JSON，更新包沿用便携 zip；下载用 PowerShell `Invoke-WebRequest`（不新增 Rust HTTP 依赖），下载中轮询文件大小发进度；安装脚本等进程退出后 `Expand-Archive` + `robocopy` 覆盖再启动，失败自动拉起旧版。打包改为复制到 `release_portable\_staging\APtools`，避免锁住正在运行的 exe，并强校验 `python\python.exe` 等必需文件。
+- **依赖变更**：无（未新增 crate / npm 包）。
+- **测试情况**：
+  - `cargo test --lib` ✅ 13 passed（含 updater 4 项：版本比较 / HTML 清单拒绝 / 清单字段解析 / 下载域名白名单）
+  - `npm run lint`（tsc --noEmit）✅
+  - `npm test` ✅ 9 files / 37 tests（新增 gearing 结构校验 1 项）
+  - `npm run tauri build -- --no-bundle` ✅ release profile 3m24s，产物 `src-tauri\target\release\aptools.exe`
+  - 便携包：`release_portable\APtools-v0.2.0-win64-portable.zip`（大小与 SHA256 见 `version.json`）
+- **后续待办**：CNB 首次推送需把访问令牌写入 Git 凭据（`tools\set_cnb_token.ps1`）；实机走一遍「检查 → 下载 → 安装重启」。
+
 ### [2026-12-11] 移除图鉴悬停地图浮窗
 
 - **类型**：界面精简
