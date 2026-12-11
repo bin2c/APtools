@@ -211,6 +211,12 @@ export function MountPanel() {
               ，没有计入骑术加成；抓到后 = 基准 × {data.ratioMin}~{data.ratioMax}（{data.bands} 档随机）。
               表里写作「基准 · 抓到区间」，例如 900 · 828~990。
             </div>
+            <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+              名单按客户端「骑乘类型」逐只核对，48 个鞍具 ID 全部覆盖；幻蝶 / 夜蝠是进化前形态，
+              坐骑形态是<strong className="text-[var(--text-secondary)]">森彩灵蝶</strong> /
+              <strong className="text-[var(--text-secondary)]">怯影之翼</strong>
+              ，表里的「旧称」和搜索都能命中这两个名字。
+            </div>
           </div>
 
           {/* 三大类最快 + 统计 */}
@@ -354,8 +360,16 @@ export function MountPanel() {
                               <span className="text-[var(--text-primary)] font-medium">{m.name}</span>
                               <KiboJumpButton name={m.name} />
                             </div>
-                            <div className="text-[10.5px] text-[var(--text-muted)] tabular pl-[18px]">
+                            <div
+                              className="text-[10.5px] text-[var(--text-muted)] tabular pl-[18px] truncate"
+                              title={`${m.no ? `NO.${m.no}` : "特殊形态"}${
+                                m.aliases.length > 0 ? ` · 旧称 ${m.aliases.join(" / ")}` : ""
+                              }`}
+                            >
                               {m.no ? `NO.${m.no}` : "特殊形态"}
+                              {m.aliases.length > 0 && (
+                                <span> · 旧称 {m.aliases.join(" / ")}</span>
+                              )}
                             </div>
                           </td>
                           <td className="px-2 py-1.5">

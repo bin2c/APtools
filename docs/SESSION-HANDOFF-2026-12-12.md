@@ -11,7 +11,7 @@
 ## 1. 当前状态（一句话）
 
 - 线上最新发布仍为 **v0.2.9**；本地 `main` 比 `github/main` **多 21 个提交**，工作区干净，**没推、没打 tag、没发版**。
-- HEAD = `d9b63f2 feat(character): 角色攻略全量改用 promilia.wiki（23 角色）`。
+- HEAD = 见 `git log -1`（在 `d9b63f2` 之后又追加了坐骑重做、地图修复、角色页回退等提交）。
 - 这批改动按约定攒着，**等用户说「发版」再一起发 0.3.0**，不要改一点发一版。
 
 ```text
@@ -76,7 +76,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 | 18 | `2d3f473` | 坐骑标注基础数据口径 + 名单切分修正（50 → 52 只） |
 | 19 | `06d5a9d` | 概率公示术语统一为「星彩」+ 11 页按段拆成 32 段 |
 | 20 | `8add972` | 新增「数值底座」板块（移速公式 + 理论极速排行，霆羽兽登顶） |
-| 21 | `d9b63f2` | 角色攻略全量改用 promilia.wiki（23 角色） |
+| 21 | `d9b63f2` | 角色攻略全量改用 promilia.wiki（23 角色）——后续已按用户要求回退到手写版 |
 
 ---
 
@@ -132,12 +132,11 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 
 ### 5.2 角色养成（角色图鉴页）
 
-- **数据全量改为 promilia.wiki**（用户明确「全权按照他们上面的来」）：`tools/fetch_characters.py` → `public/character-guides.json`（165KB，23 个角色）。
-  - 每人：技能 6 条（标题 + 正文）、专武奇波、四人配队（槽位 / 定位 / 奇波名）、灵子 core + 备选（职业·SSR/SR）、三阶段装备（Lv15 / 30 / 45 各 5 部位）、词条星级区间、属性与标签。
-- 页面：`src/modules/character/CharacterWikiView.tsx`（新）；`App.tsx` 的「角色养成」指向它；**旧的手写 `CharacterGuideView.tsx` 已删除**。
-- 旧的 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与它们的单测**暂时保留**（页面不再引用，仅测试用）。
-- 材料汇总仍取 azurpromiliawiki（promilia 没有该字段），界面标注了来源。
-- 装备图鉴 tab 保留（`EquipmentCodexView.tsx`）。
+- **当前已回退到手写攻略版**（2026-12-12 用户要求）：`src/modules/character/CharacterGuideView.tsx`（从 `d9b63f2^` 恢复）提供「角色图鉴 / 装备图鉴」双 tab，左侧角色列表 + 右侧材料汇总、毕业奇波与因子、套装掉落、武器、灵子、队友；**没有角色技能栏**。
+- promilia 版 `CharacterWikiView.tsx` 与 `src/data/characterWiki.ts` 保留但不再被引用；`App.tsx` 的「角色养成」指向旧版。`public/character-guides.json` 仍有数据，切回只需改 import。
+- 材料汇总仍取 azurpromiliawiki（`public/character-materials.json`）。
+- 旧的手写数据 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与它们的单测继续使用（不再只是测试用）。
+
 
 ### 5.3 自动任务（三个独立页面）
 
@@ -150,7 +149,7 @@ CNB Release 附件上传一直 403（令牌缺 `repo-release:rw`），但 CNB �
 ### 5.4 角色页栏位顺序（`ae1ce14`）
 
 总览 → 培养材料（独立块）→ 左栏（毕业奇波 → 套装与掉落副本）/ 右栏（灵子 → 武器）→ 底部通栏队友；删掉重复的「培养推荐」卡。
-注：`d9b63f2` 之后该页已被 promilia 版取代，这条只对应当时实现。
+注：该页在 `d9b63f2` 后曾被 promilia 版取代，2026-12-12 又按用户要求回退到这一版；现在生效的就是旧版。
 
 ---
 
@@ -210,7 +209,7 @@ cargo test --lib --manifest-path src-tauri\Cargo.toml   # 15 passed / 2 ignored�
 
 1. **发版**：用户说「发版」时把这 21 个提交一起发 0.3.0（`version.json`、`package.json`、`Cargo.toml`、`tauri.conf.json` 四处版本一致）。
 2. 概率公示：附件 xlsx（星链 / 综合 / 详细能力值）目前只给下载入口，没解析；表里「바로가기」仍是纯文字。
-3. 角色页：清理已无引用的 `src/data/characterGuides.ts`、`characterRecommendations.ts` 与对应单测；材料块是否也换 promilia 口径待用户决定。
+3. 角色页：已回退到手写版，`characterGuides.ts` / `characterRecommendations.ts` 重新启用；promilia 版 `CharacterWikiView.tsx` / `characterWiki.ts` 暂留未引用，后续要清理或切回都只需改 `App.tsx` 的 import。
 4. 坐骑：已改为 promilia 客户端全量（50 个可骑乘形态），后续若客户端新增坐骑，重跑 `tools/fetch_mounts.py --refresh` 即可。
 5. 版本活动动态拉取仍未实现（旧方案见 git 历史里的第一版交接文档）。
 6. 奇波多源核对（B 站 / NGA）仍受限于字幕与限流。
@@ -219,5 +218,5 @@ cargo test --lib --manifest-path src-tauri\Cargo.toml   # 15 passed / 2 ignored�
 
 ## 10. 建议的下个会话开场
 
-> 读 `docs/SESSION-HANDOFF-2026-12-12.md`。上一轮把「游戏数据」做成 4 个 tab（家园奇波 / 坐骑 / 数值底座 / 概率公示），角色攻略已全量改用 promilia.wiki，自动任务拆成三页；21 个提交都在本地，没发版。
+> 读 `docs/SESSION-HANDOFF-2026-12-12.md`。上一轮把「游戏数据」做成 4 个 tab（家园奇波 / 坐骑 / 数值底座 / 概率公示），角色页已回退到手写攻略版，自动任务拆成三页；提交都在本地，没发版。
 > 先 `git log --oneline -3` 确认状态，再按 §9 的待办挑一件做；**不要自己发版**。

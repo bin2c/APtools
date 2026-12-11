@@ -51,6 +51,12 @@ UA = (
 
 MODE_NAMES = ("陆行", "飞行", "游泳")
 
+# 官方概率公示 / 社区沿用的旧称，补进搜索别名（不改变客户端骑乘形态名）
+EXTRA_ALIASES = {
+    "500185": ["圣彩灵蝶"],  # 森彩灵蝶的社区写法
+    "500360": ["夜幕"],  # 官方概率公示对这只蝠的旧称
+}
+
 
 def http_get(url: str, timeout: int = 45) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -202,6 +208,7 @@ def build_mount(pet: dict, detail: dict) -> dict:
         v.get("max") for v in modes.values() if v.get("max") is not None
     ]
     aliases = [n["name"] for n in evo_nodes if n.get("name") and n["name"] != detail.get("title")]
+    aliases += EXTRA_ALIASES.get(detail.get("id") or "", [])
 
     no_text = (attrs.get("图鉴编号") or "").replace("NO.", "").strip()
     try:
