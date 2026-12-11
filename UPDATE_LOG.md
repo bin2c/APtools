@@ -15,11 +15,14 @@
   - 下载：同样代理优先、失败清半包后直连；保留原有进度事件与 SHA256 校验。
   - 新增 `#[ignore]` 的真实网络测试 `live_manifest_check` / `live_http_get`，发布前可手动跑。
 - **实测结果**：
-  - `live_manifest_check` ✅ `source=GitHub current=0.2.2 latest=0.2.2 url=... data_pack=2026.12.11`（CNB 失败后成功回退 GitHub）。
+  - 发布前 `live_manifest_check` ✅ `source=GitHub current=0.2.2 latest=0.2.2`（CNB 失败后成功回退 GitHub）。
+  - 发布后 `live_manifest_check` ✅ `source=GitHub current=0.2.3 latest=0.2.3 url=https://github.com/.../APtools-v0.2.3-win64-portable.zip data_pack=2026.12.11`。
   - `live_http_get` ✅ 读到 1160 字节清单。
   - `cargo test --lib` ✅ 14 passed / 2 ignored；`npm test` ✅ 38 passed；`npm run lint` ✅。
   - 代理下载 115,900,813 字节，SHA256 与 `version.json` 一致。
-- **后续待办**：CNB 令牌到位后完成 CNB Release；发布 v0.2.3 后跑一次真实 `live_manifest_check` 应看到 latest 0.2.3。
+  - `verify_package.ps1` 对 v0.2.3 ✅ PASS：1760 条目、根目录齐全、无嵌套、SHA256 匹配。
+- **发布**：v0.2.3 GitHub Release 已上传，资产 `APtools-v0.2.3-win64-portable.zip`，SHA256 `9f2a039be320d7c2841347eaeacb31ad6529386c91755cacca59420f2feecfb5`；`version.json` 已更新为 0.2.3。
+- **后续待办**：CNB 令牌到位后完成 CNB Release（`tools\set_cnb_token.ps1 -Publish`）。
 
 ### [2026-12-11] 新增便携包自检脚本，实测下载与安装复制链路
 
