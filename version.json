@@ -1,11 +1,11 @@
 {
-    "version":  "0.2.3",
+    "version":  "0.2.4",
     "channel":  "stable",
-    "notes":  "v0.2.3 修复更新检查在代理环境下的失败\n\n- 修复：更新器请求优先使用 HTTPS_PROXY / ALL_PROXY，失败再直连。解决「环境变量有代理、系统代理没设」时 GitHub 直连被拦成 HTML、CNB 又超时，检查更新误报失败的问题。\n- 修复：清单抓取改为「PowerShell 写临时文件 + Rust 读取」，绕开 PowerShell 5.1 把中文 JSON 写到重定向 stdout 时输出为空的问题。\n- 修复：PowerShell 脚本改用 -File 执行临时 .ps1，避免 -Command 传参导致脚本空跑。\n- 下载同样支持代理优先、直连回退。\n- 实测：真实清单检查成功（source=GitHub，size 与 SHA256 完整）；代理下载 115,900,813 字节，SHA256 匹配。\n- 角色攻略与扁平包结构同 v0.2.2。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.3/APtools-v0.2.3-win64-portable.zip",
-    "size":  115902276,
-    "sha256":  "9f2a039be320d7c2841347eaeacb31ad6529386c91755cacca59420f2feecfb5",
+    "notes":  "v0.2.4 精简便携包：移除旧 bat\n\n- 移除 8 个旧文件：一键收菜 / 自动出售 / 自动孵化 / 自动孵化（演练） / 自动磨坊 / 查看图鉴技能进度 / 更新并启动.bat、验证说明-定位重写.txt。\n- 家园功能已并入软件内「自动任务 → 一键家园」，不再需要这些 bat。\n- 保留 启动APtools.bat、检查运行环境.bat、使用说明.txt。\n- 内置更新器覆盖安装时会自动清理旧 bat，老用户升级后也不会残留。\n- 用户数据仍在 %APPDATA%\\com.aptools.desktop，不受影响。\n- 更新方式：内置更新器，或下载新 zip 解压到新文件夹直接运行新的 APtools.exe。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.4/APtools-v0.2.4-win64-portable.zip",
+    "size":  115897929,
+    "sha256":  "efd7134181a1639e3ba67caf3eb53bacec06883d8ebae54fe9cf7033184f6217",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-11T19:36:37.3362545+08:00",
+    "publishedAt":  "2026-12-11T21:12:40.8540096+08:00",
     "dataPackVersion":  "2026.12.11"
 }

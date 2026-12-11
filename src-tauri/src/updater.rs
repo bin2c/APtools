@@ -612,6 +612,11 @@ try {{
   if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ $src = $tmp }}
   if (-not (Test-Path (Join-Path $src 'APtools.exe'))) {{ throw '更新包内未找到 APtools.exe' }}
 
+  # 清理旧版手动 bat / 旧升级脚本，避免更新后残留
+  foreach ($legacy in @('一键收菜.bat', '自动出售.bat', '自动孵化.bat', '自动孵化（演练·不点击）.bat', '自动磨坊.bat', '查看图鉴技能进度.bat', '更新并启动.bat', '验证说明-定位重写.txt', 'APtools.exe.new')) {{
+    Remove-Item -LiteralPath (Join-Path $install $legacy) -Force -ErrorAction SilentlyContinue
+  }}
+
   if (Test-Path $exe) {{
     Copy-Item -LiteralPath $exe -Destination ($exe + '.bak-old') -Force
   }}
@@ -799,6 +804,8 @@ mod tests {
         assert!(script.contains("robocopy $src $install"));
         assert!(script.contains("Start-Process -FilePath $exe"));
         assert!(script.contains(r"C:\Apps\APtools\APtools.exe"));
+        assert!(script.contains("一键收菜.bat"));
+        assert!(script.contains("更新并启动.bat"));
     }
 
     #[test]
