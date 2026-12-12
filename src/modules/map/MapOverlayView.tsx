@@ -16,6 +16,7 @@ import {
 } from "@/types/map";
 import {
   createTileCache,
+  drawKiboSpawnMarker,
   ensureOverviewImage,
   getTileImage,
 } from "./mapCanvasRenderer";
@@ -430,12 +431,14 @@ export function MapOverlayView() {
         return;
       }
 
-      const routes = overlayData.routes ?? [];
+      const sameRegion = overlayData.region === d.region;
+      const routes = sameRegion ? (overlayData.routes ?? []) : [];
+      const kiboSpawns = d.region ? (overlayData.kiboSpawnsByRegion?.[d.region] ?? []) : [];
 
       // ── Mode A: In-game M Big Map ('冒险地图') -> bold, crisp route projection ──
       if (d.mode === "bigmap" && d.region) {
         const regionName = REGION_LABELS[d.region] ?? d.region;
-        if (overlayData.region !== d.region) {
+        if (!sameRegion && kiboSpawns.length === 0) {
           drawTopHintPill(
             ctx,
             width,
@@ -453,7 +456,7 @@ export function MapOverlayView() {
         ctx.lineCap = "round";
 
         // Render Kibo coverage layer on Big Map if enabled
-        const bmCov = overlayData.showCoverage ? (overlayData.coverageStrokes ?? []) : [];
+        const bmCov = sameRegion && overlayData.showCoverage ? (overlayData.coverageStrokes ?? []) : [];
         if (bmCov.length > 0) {
           if (!coverageBufferRef.current) {
             coverageBufferRef.current = document.createElement("canvas");
@@ -586,7 +589,15 @@ export function MapOverlayView() {
           drawMiniTag(ex, ey, false, endBadge, endSub);
         }
 
-        drawTopHintPill(ctx, width, `小地图覆盖模式 · ${regionName} · 大地图 ${routes.length} 条路线`);
+        for (const spawn of kiboSpawns) {
+          const [sx, sy] = toScreen(spawn.x, spawn.y);
+          if (sx < 0 || sx > width || sy < 0 || sy > height) continue;
+          drawKiboSpawnMarker(ctx, tileCacheRef.current, spawn.kiboId, sx, sy, markAssetDirty);
+        }
+
+        const details = [`大地图 ${routes.length} 条路线`];
+        if (kiboSpawns.length > 0) details.push(`${kiboSpawns.length} 个奇波点位`);
+        drawTopHintPill(ctx, width, `小地图覆盖模式 · ${regionName} · ${details.join(" · ")}`);
         return;
       }
 
@@ -605,11 +616,9 @@ export function MapOverlayView() {
           cy + (wy - d.y) * pxPerWorld,
         ];
 
-        const sameRegionRoutes = overlayData.region === d.region ? routes : [];
-        const target =
-          sameRegionRoutes.length > 0
-            ? pickOrAdvanceWaypoint(sameRegionRoutes, d.x, d.y, navRef.current)
-            : null;
+        const target = routes.length > 0
+          ? pickOrAdvanceWaypoint(routes, d.x, d.y, navRef.current)
+          : null;
 
         // 1. Draw 2x FOV HD terrain clipped inside the circular radar
         ctx.save();
@@ -691,7 +700,7 @@ export function MapOverlayView() {
         // 2. Draw BOLD routes at 2x FOV scale
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
-        for (const line of sameRegionRoutes) {
+        for (const line of routes) {
           if (line.points.length < 2) continue;
           const pts = line.points.map(([wx, wy]) => toMini(wx, wy));
 
@@ -720,6 +729,13 @@ export function MapOverlayView() {
               }
             }
           }
+        }
+
+        // Draw only the nearby selected Kibo, above the coverage and route lines.
+        for (const spawn of kiboSpawns) {
+          const [sx, sy] = toMini(spawn.x, spawn.y);
+          if ((sx - cx) ** 2 + (sy - cy) ** 2 > r * r) continue;
+          drawKiboSpawnMarker(ctx, tileCacheRef.current, spawn.kiboId, sx, sy, markAssetDirty, 20);
         }
 
         // 3. Next waypoint target inside the 2x minimap circle

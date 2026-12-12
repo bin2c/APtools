@@ -4,6 +4,7 @@ import {
   TILE_GRID_COUNT,
   TILE_MAP_SPAN,
   type CoverageStroke,
+  type KiboSpawnMarker,
   type LivePositionSnapshot,
   type PresetMapImage,
   type RegionId,
@@ -60,6 +61,50 @@ function ensureKiboIcon(
   };
   img.src = `/kibo-assets/icons/${kiboId}.png`;
   return null;
+}
+
+export function drawKiboSpawnMarker(
+  ctx: CanvasRenderingContext2D,
+  cache: TileCache,
+  kiboId: string,
+  sx: number,
+  sy: number,
+  onAssetReady: () => void,
+  iconSize = 26,
+): void {
+  const radius = iconSize / 2;
+  const icon = ensureKiboIcon(cache, kiboId, onAssetReady);
+
+  ctx.save();
+  // 外圈柔光，避免图标压在底图上看不清
+  ctx.beginPath();
+  ctx.arc(sx, sy, radius + 4, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(245, 196, 81, 0.22)";
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(sx, sy, radius + 1, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(10, 15, 24, 0.92)";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#F5C451";
+  ctx.stroke();
+
+  if (icon) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, radius - 1, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(icon, sx - radius, sy - radius, iconSize, iconSize);
+    ctx.restore();
+  } else {
+    // 图标还没加载完 / 缺图时保留原来的金点，避免闪烁成空白
+    ctx.beginPath();
+    ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+    ctx.fillStyle = "#F5C451";
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function ensurePointerSprite(cache: TileCache, onLoad: () => void): HTMLImageElement | null {
@@ -206,7 +251,7 @@ export interface RenderSceneParams {
   coverageStrokes: CoverageStroke[];
   mountRadiusM: number;
   livePos: LivePositionSnapshot | null;
-  highlightedSpawns: Array<{ x: number; y: number; kiboId: string; name: string }>;
+  highlightedSpawns: KiboSpawnMarker[];
   coverageBuffer: HTMLCanvasElement;
 }
 
@@ -761,46 +806,10 @@ export function renderMapScene(params: RenderSceneParams): void {
   }
 
   // Layer 5B: Highlighted Kibo Spawn Points (multi-select; each kibo uses its own icon)
-  if (highlightedSpawns.length > 0) {
-    const iconSize = 26;
-    const radius = iconSize / 2;
-    for (let i = 0; i < highlightedSpawns.length; i++) {
-      const sp = highlightedSpawns[i];
-      const [sx, sy] = mapToScreen(sp.x, sp.y, vp, width, height);
-      if (sx < -36 || sy < -36 || sx > width + 36 || sy > height + 36) continue;
-      const icon = ensureKiboIcon(cache, sp.kiboId, onAssetReady);
-
-      ctx.save();
-      // 外圈柔光，避免图标压在底图上看不清
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius + 4, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(245, 196, 81, 0.22)";
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(sx, sy, radius + 1, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(10, 15, 24, 0.92)";
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "#F5C451";
-      ctx.stroke();
-
-      if (icon) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(sx, sy, radius - 1, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(icon, sx - radius, sy - radius, iconSize, iconSize);
-        ctx.restore();
-      } else {
-        // 图标还没加载完 / 缺图时保留原来的金点，避免闪烁成空白
-        ctx.beginPath();
-        ctx.arc(sx, sy, 4, 0, Math.PI * 2);
-        ctx.fillStyle = "#F5C451";
-        ctx.fill();
-      }
-      ctx.restore();
-    }
+  for (const sp of highlightedSpawns) {
+    const [sx, sy] = mapToScreen(sp.x, sp.y, vp, width, height);
+    if (sx < -36 || sy < -36 || sx > width + 36 || sy > height + 36) continue;
+    drawKiboSpawnMarker(ctx, cache, sp.kiboId, sx, sy, onAssetReady);
   }
 
   // Layer 6: Live Player Pointer + Current Mount Radius Ring

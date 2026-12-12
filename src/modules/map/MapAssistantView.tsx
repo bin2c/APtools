@@ -33,7 +33,9 @@ import {
   type CoverageStroke,
   type CustomRouteMap,
   type ExportMapResult,
+  type KiboSpawnMarker,
   type LivePositionSnapshot,
+  type MapOverlayPayload,
   type MapSourceDescriptor,
   type PresetOverlay,
   type PresetMapImage,
@@ -265,20 +267,16 @@ export function MapAssistantView({
     return { presetRoutes: [], presetOverlays: [] };
   }, [activeSource, scanRoutes, customRouteMaps]);
 
-  const highlightedRegionSpawns = useMemo(
-    () =>
-      mapHighlightKibos.flatMap((kibo) =>
-        kibo.spawns
-          .filter((sp) => sp.region === region)
-          .map((sp) => ({
-            x: sp.x,
-            y: sp.y,
-            kiboId: kibo.kiboId,
-            name: kibo.name,
-          })),
-      ),
-    [mapHighlightKibos, region],
-  );
+  const kiboSpawnsByRegion = useMemo(() => {
+    const grouped: Partial<Record<RegionId, KiboSpawnMarker[]>> = {};
+    for (const kibo of mapHighlightKibos) {
+      for (const { region: spawnRegion, x, y } of kibo.spawns) {
+        (grouped[spawnRegion] ??= []).push({ x, y, kiboId: kibo.kiboId });
+      }
+    }
+    return grouped;
+  }, [mapHighlightKibos]);
+  const highlightedRegionSpawns = kiboSpawnsByRegion[region];
 
   const showPresetLayer =
     activeSource?.kind !== "base" && (!drawMode || keepPresetWhileDrawing);
@@ -497,18 +495,19 @@ export function MapAssistantView({
     };
   }, []);
 
-  // Push currently displayed routes & coverage to the transparent game overlay whenever they change
+  const overlayPayload = useMemo<MapOverlayPayload>(() => ({
+    region,
+    sourceLabel: activeSourceId,
+    routes: allDisplayedRoutes,
+    showWaypointNumbers: true,
+    showCoverage,
+    coverageStrokes,
+    kiboSpawnsByRegion,
+  }), [region, activeSourceId, allDisplayedRoutes, showCoverage, coverageStrokes, kiboSpawnsByRegion]);
+
   useEffect(() => {
-    if (!overlayEnabled) return;
-    void mapBridge.updateMapOverlayData({
-      region,
-      sourceLabel: activeSourceId,
-      routes: allDisplayedRoutes,
-      showWaypointNumbers: true,
-      showCoverage,
-      coverageStrokes,
-    });
-  }, [overlayEnabled, region, activeSourceId, allDisplayedRoutes, showCoverage, coverageStrokes]);
+    if (overlayEnabled) void mapBridge.updateMapOverlayData(overlayPayload);
+  }, [overlayEnabled, overlayPayload]);
 
   const toggleMapOverlay = async () => {
     if (togglingOverlay) return;
@@ -516,17 +515,7 @@ export function MapAssistantView({
     try {
       const next = !overlayEnabled;
       if (next) {
-        if (allDisplayedRoutes.length === 0) {
-          notify("当前地图暂无路线，请先选择一条内置扫图路线或自绘路线");
-        }
-        await mapBridge.updateMapOverlayData({
-          region,
-          sourceLabel: activeSourceId,
-          routes: allDisplayedRoutes,
-          showWaypointNumbers: true,
-          showCoverage,
-          coverageStrokes,
-        });
+        await mapBridge.updateMapOverlayData(overlayPayload);
         if (!livePos.running) {
           const started = await mapBridge.startLiveTracker();
           setLivePos(started);
@@ -536,7 +525,7 @@ export function MapAssistantView({
       setOverlayEnabled(st.enabled);
       notify(
         st.enabled
-          ? "已开启小地图覆盖模式：视野 ×2 导航 + 按 M 大地图显路线"
+          ? "已开启小地图覆盖模式：视野 ×2 · 同步路线与已选奇波点位"
           : "已关闭小地图覆盖模式",
       );
     } catch (err) {
@@ -771,7 +760,7 @@ export function MapAssistantView({
         coverageStrokes,
         mountRadiusM,
         livePos,
-        highlightedSpawns: highlightedRegionSpawns,
+        highlightedSpawns: highlightedRegionSpawns ?? [],
         coverageBuffer: coverageBufferRef.current,
       });
       ctx.restore();

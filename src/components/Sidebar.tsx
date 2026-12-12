@@ -66,6 +66,7 @@ const NAV_GROUPS: Array<{
 
 export function Sidebar() {
   const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
+  const collapsed = useAppStore((s) => s.sidebarCollapsed);
   const activeModule = useAppStore((s) => s.activeModule);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const staminaProfile = useAppStore((s) => s.staminaProfile);
@@ -126,7 +127,9 @@ export function Sidebar() {
 
   return (
     <aside
-      className="az-glass-sidebar shrink-0 border-r flex flex-col justify-between py-3"
+      id="app-sidebar"
+      hidden={collapsed}
+      className={collapsed ? "hidden" : "az-glass-sidebar shrink-0 border-r flex flex-col justify-between py-3"}
       style={{
         width: 206,
         borderColor: "var(--border-subtle)",

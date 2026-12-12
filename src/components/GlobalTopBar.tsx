@@ -6,6 +6,8 @@ import {
   FolderOpen,
   Gamepad2,
   Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Pin,
   PinOff,
@@ -18,11 +20,15 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { version as appVersion } from "../../package.json";
 import { nativeBridge } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
 
 export function GlobalTopBar() {
   const settings = useAppStore((s) => s.settings);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const sidebarLabel = sidebarCollapsed ? "展开侧边栏" : "收起侧边栏";
   const updateSettings = useAppStore((s) => s.updateSettings);
   const availableWindows = useAppStore((s) => s.availableWindows);
   const loadingWindows = useAppStore((s) => s.loadingWindows);
@@ -260,13 +266,24 @@ export function GlobalTopBar() {
   return (
     <>
       <header className="shrink-0 select-none">
-        {/* Row 1: Pure Titlebar (38px) — Title + Window Controls ONLY */}
+        {/* Titlebar with sidebar and window controls */}
         <div
-          className="az-glass-titlebar h-[38px] px-4 flex items-center justify-between border-b"
+          className="az-glass-titlebar h-[38px] px-4 flex items-center justify-between gap-2 border-b"
           style={{
             borderColor: "var(--border-subtle)",
           }}
         >
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-controls="app-sidebar"
+            aria-expanded={!sidebarCollapsed}
+            aria-label={sidebarLabel}
+            title={sidebarLabel}
+            className="w-8 h-7 shrink-0 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          </button>
           <div data-tauri-drag-region className="flex items-center gap-2.5 flex-1 h-full">
             <span
               className="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 pointer-events-none"
@@ -293,7 +310,7 @@ export function GlobalTopBar() {
                 color: "var(--text-secondary)",
               }}
             >
-              v0.1.0
+              v{appVersion}
             </span>
           </div>
 

@@ -89,12 +89,14 @@ flowchart TB
   - `StarAlertBanner.tsx`：特殊奇波触发时的顶部醒目告警横幅（带紫金图标与一键静音）。
 - **业务模块 (`src/modules/`)**
   - `map/MapAssistantView.tsx` & `map/mapCanvasRenderer.ts`：6 层 Canvas 离线瓦片渲染（总览底图 → 视口按需 HD WebP 瓦片 → 奇波覆盖层 → 预设/手绘路线与编号 → 传送信标/奇波高亮 → 真实精灵图玩家指针 `player-pointer.png`）+ 高清 PNG/JSON 导出。
+  - 地图助手以 MapOverlayPayload.kiboSpawnsByRegion 向游戏覆盖窗口同步已选奇波。MapOverlayView 按实时定位区域取点，沿用路线投影，并与主地图共用奇波图标渲染和缓存逻辑。
   - `gacha/GachaAnalyzerView.tsx` & `gacha/GachaCharts.tsx`：分卡池抽卡分析、44 张真实头像渲染（`NAME_TO_AVATAR_ID` 兜底）、横向五星出货抽数条形图（含当前已垫进度条）、投入占比环图、分卡池流水明细与自动翻页采集面板。
   - `kibo/KiboCodexView.tsx`：160 种奇波技能次数追踪、属性/完成度筛选、批量刷满、导出/导入与地图点位跳转。
   - `stamina/StaminaScheduleView.tsx`：顶栏一键「更新数据」+ 当前体力主卡 + 下方两栏布局（左栏：往厄残影 `3/3` / 蓝晶钥石 / 金晶钥石；右栏：当前/下个版本时间进度与可增删的活动倒计时日历，预置《蓝色星原》1.0 公测版本及官方活动时间）。
   - `autotask/AutoTaskView.tsx`：仅保留「地图 Boss」与「刷银币（奇波循环）」双任务控制台 + 全高实时日志窗口。
   - `character/EquipmentCodexView.tsx` 从侧栏「养成 → 装备图鉴」独立加载，导航 ID 为 `equipment`。
   - 自定义快捷键由 SettingsView 批量保存。hotkeys.rs 监听全局暂停，地图页使用 utils/hotkeys.ts 匹配小窗和跟随。默认分别为 F12、F10、F9。侧栏常驻显示暂停键，任务 HUD 和地图覆盖层通过 src/utils/pauseKey.ts 初读设置并订阅 pause-key-changed。
+  - GlobalTopBar 的主侧栏按钮读写 useAppStore 的 sidebarCollapsed 状态，Sidebar 消费该状态。地图小窗单独隐藏顶栏和侧栏，退出时恢复主侧栏的收起状态。
   - 一键家园由 HomeQuickSection 依次调用 start_home_task，home_task.rs 运行 engine/home_quick.py 和旧磨坊、出售脚本。全局暂停通过 stdin 通知执行器并停止队列。收菜识别建筑管理和奇波牧场旁的篮子，孵化先领取再补空位。小铺需用户自行进入，按本次选定的包数核价后购买。模板在 engine/home_loop，离线回放工具为 tools/home_quick_replay.py。
   - `SettingsView.tsx`：常规、闹钟规则、画面捕获/快捷键、本体与数据包双通道更新、SQLite 备份与诊断包导出。
   - 内置更新由 `src-tauri/src/updater.rs` 选择补丁。新清单保留 `patch`，可选的 `deltas[]` 与它使用相同字段。每份差分只对应一个起始版本。旧客户端首次升级仍走原路径。

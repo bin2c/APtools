@@ -148,6 +148,12 @@ export interface LivePositionSnapshot {
   bigMap?: BigMapViewInfo | null;
 }
 
+export interface KiboSpawnMarker {
+  x: number;
+  y: number;
+  kiboId: string;
+}
+
 export interface MapOverlayPayload {
   region: RegionId;
   sourceLabel: string;
@@ -155,6 +161,7 @@ export interface MapOverlayPayload {
   showWaypointNumbers?: boolean;
   showCoverage?: boolean;
   coverageStrokes?: CoverageStroke[];
+  kiboSpawnsByRegion?: Partial<Record<RegionId, KiboSpawnMarker[]>>;
 }
 
 export interface MapOverlayState {
