@@ -30,8 +30,9 @@
   - `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib` 18 项通过、2 项联网用例忽略。
   - `python -B tools/test_update_delta.py -v` 5 项通过（含 33 MiB 阈值用例）。
   - `tools/verify_package.ps1 -ZipPath release_portable\APtools-v0.2.12-win64-lite.zip -SkipHash` 通过：扁平结构、必需文件齐全。
-  - 回放：0.2.11 基线 + 整文件补丁 → 1069 个文件与目标逐一 SHA256 一致；0.2.11 基线 + 直差还原 → 1069 个文件一致。
-- **后续待办**：在真实 0.2.11 安装目录走一次「检查更新 → 增量下载 → 退出覆盖 → 重启」实机验证。
+  - 回放：0.2.11 基线 + 整文件补丁 → 1069 个文件与目标逐一 SHA256 一致；0.2.11 基线 + 直差还原 → 1069 个文件一致；重新下载线上直差再回放，同样 1069 个文件一致。
+- **发布结果**：GitHub Release `v0.2.12` 已发布并上传 3 个资产，API 返回的 size / sha256 digest 与本地一致；GitHub raw 与 CNB raw 的 `version.json` 均已读到 0.2.12。CNB 的 main 与 tag 已推送，但 CNB Release API 返回 403（令牌缺少 `repo-release:rw`），镜像 zip 未上传，清单里的下载地址仍指向 GitHub。
+- **后续待办**：在真实 0.2.11 安装目录走一次「检查更新 → 增量下载 → 退出覆盖 → 重启」实机验证；CNB 令牌补 `repo-release:rw` 后可重跑 `tools\publish_cnb.ps1` 补镜像资产。
 
 
 ### v0.2.11 · 2026-12-12
