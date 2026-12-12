@@ -199,34 +199,35 @@ def parse_rank_label(raw: str) -> str:
     return val
 
 
-def parse_star_bond_bar(text: str, crop_bgr: np.ndarray) -> tuple[int, int, bool]:
-    """
-    解析底部星结状态条：
-      - 「星结奖励已全部领取完成」 / 绿底 => 5 / 5 (completed=True)
-      - 「还可获取 X 次数奖励」 => max(0, 5 - X) / 5
-    """
-    compact = re.sub(r"\s+", "", text or "")
-    if "全部领取" in compact or "领取完成" in compact or "已全部" in compact:
-        return 5, 5, True
+def parse_star_bond_bar(text: str, crop_bgr: np.ndarray) -> tuple[int | None, int, bool]:
+    """Only accept explicit reward evidence. Green alone also occurs in artwork."""
+    import unicodedata
+    compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text or ""))
+    votes = set()
+    if "全部领取完成" in compact or "已全部领取" in compact:
+        votes.add(5)
+    for digits in re.findall(r"还可获取[^\d]{0,5}(\d+)(?=次|$)", compact):
+        votes.add(5 - int(digits))
+    for digits in re.findall(r"(?<!\d)(\d+)[/|]5(?!\d)", compact):
+        votes.add(int(digits))
+    if len(votes) == 1 and 0 <= min(votes) <= 5:
+        done = votes.pop()
+        return done, 5, done == 5
+    return None, 5, False
 
-    m_rem = re.search(r"还可获取[^\d]*(\d+)", compact)
-    if m_rem:
-        rem = max(0, min(5, int(m_rem.group(1))))
-        done = max(0, 5 - rem)
-        return done, 5, done >= 5
 
-    m_ratio = re.search(r"(\d+)\s*[/／|]\s*5", compact)
-    if m_ratio:
-        done = max(0, min(5, int(m_ratio.group(1))))
-        return done, 5, done >= 5
-
-    # Pixel hue fallback on the pill body (green ~75 vs amber ~22 in OpenCV HSV)
-    hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2HSV)
-    green_mask = (hsv[:, :, 0] >= 55) & (hsv[:, :, 0] <= 95) & (hsv[:, :, 1] >= 40)
-    amber_mask = (hsv[:, :, 0] >= 12) & (hsv[:, :, 0] <= 34) & (hsv[:, :, 1] >= 55)
-    if int(green_mask.sum()) > int(amber_mask.sum()) * 2 and int(green_mask.sum()) > 800:
-        return 5, 5, True
-    return 0, 5, False
+def read_star_bond(ocr, crop, scale):
+    from ocr_core import enhance
+    votes = []
+    for factor in (1.8, 2.4, 3.0):
+        image = enhance(crop) if factor == 2.4 else crop
+        text = ocr.recognize(image, scale=factor * scale).get("text", "")
+        count, target, _ = parse_star_bond_bar(text, image)
+        if count is not None:
+            if count in votes:
+                return count, target
+            votes.append(count)
+    return None, 5
 
 
 def _extract_ratio_pair(text: str) -> tuple[int, int] | None:
@@ -247,13 +248,15 @@ def parse_skill_mission(
     row1_text: str,
     full_missions_text: str,
     row1_bgr: np.ndarray,
-) -> tuple[int, int, int]:
+) -> tuple[int | None, int, int]:
     """
     解析「生态记录」中的主动战斗技能任务：
     返回 (skill_casts, mission_stage_target, final_goal=50)
     """
     # Prefer high-res Row 1 crop, fallback to full missions box
-    for src in (row1_text, full_missions_text):
+    # Never borrow level or potential ratios from the next mission.
+    skill_lines = [line for line in full_missions_text.splitlines() if "技能" in line]
+    for src in (row1_text, *skill_lines):
         compact = re.sub(r"\s+", "", src or "")
         # Look for skill task milestone number (3 / 10 / 20 / 25 / 30 / 50)
         m_stage = re.search(r"(?:主动战斗技能|战斗技能|释放.{0,12}技能)[^\d]{0,4}(\d{1,3})\s*次", compact)
@@ -274,10 +277,9 @@ def parse_skill_mission(
                 gold_fill = (right_slice[:, :, 0] >= 14) & (right_slice[:, :, 0] <= 32) & (right_slice[:, :, 1] >= 18)
                 if float(gold_fill.mean()) > 0.20:
                     return 50, 50, 50
-                return 0, 50, 50
-            # For lower stage (e.g. 3次 / 10次) where OCR missed `0/3`, assume 0 of stage_target
-            return 0, stage_target, 50
-    return 0, 50, 50
+                continue
+            continue
+    return None, 50, 50
 
 
 def parse_bottom_strip_cards(ocr_lines: list[dict], strip_width: int) -> list[tuple[str, float]]:
@@ -406,6 +408,11 @@ def inspect_detail_frame(
     full_eco_txt = ocr.recognize(_crop_norm(frame, BOX_ECO_MISSIONS), scale=1.5 * res_factor).get("text", "")
     skill_casts, skill_stage_target, goal_casts = parse_skill_mission(row1_txt, full_eco_txt, row1_bgr)
 
+    if skill_casts is None:
+        from ocr_core import enhance
+        retry = ocr.recognize(enhance(row1_bgr), scale=2.8 * res_factor).get("text", "")
+        skill_casts, skill_stage_target, goal_casts = parse_skill_mission(retry, "", row1_bgr)
+
     row2_bgr = _crop_norm(frame, BOX_LEVEL_ROW2)
     row2_txt = ocr.recognize(row2_bgr, scale=2.4 * res_factor).get("text", "")
     row2_num = ocr.recognize(_crop_norm(frame, BOX_LEVEL_NUM), scale=3.0 * res_factor).get("text", "")
@@ -417,8 +424,7 @@ def inspect_detail_frame(
     pot_cur, pot_target, pot_rank = parse_potential_mission(row3_txt, row3_num, row3_bgr)
 
     bond_bgr = _crop_norm(frame, BOX_STAR_BOND_BAR)
-    bond_txt = ocr.recognize(bond_bgr, scale=1.8 * res_factor).get("text", "")
-    star_done, star_target, _ = parse_star_bond_bar(bond_txt, bond_bgr)
+    star_done, star_target = read_star_bond(ocr, bond_bgr, res_factor)
 
     unlocked = bool(name) and not is_locked
     return {
@@ -589,7 +595,7 @@ def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
     """Require two separately captured frames with the same new title and settled tasks."""
     started = time.monotonic()
     deadline = started + timeout
-    hard_limit = deadline + 0.55
+    hard_limit = deadline + 1.4
     since = started + 0.09
     candidate = None
     while not stop_flag.is_set():
@@ -609,14 +615,17 @@ def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
             candidate = None
             continue
         panel = cv2.resize(_crop_norm(frame, BOX_ECO_MISSIONS), (150, 96))
+        bond = cv2.resize(_crop_norm(frame, BOX_STAR_BOND_BAR), (130, 24))
         if candidate is not None:
-            old_code, old_panel = candidate
-            if code == old_code and cv2.absdiff(panel, old_panel).mean() < 6:
+            old_code, old_name, old_panel, old_bond = candidate
+            if (code == old_code and name == old_name
+                    and cv2.absdiff(panel, old_panel).mean() < 6
+                    and cv2.absdiff(bond, old_bond).mean() < 5):
                 if name or "解锁" in ocr.recognize(_crop_norm(frame, BOX_LOCK_HINT), scale=1.5).get("text", ""):
                     return frame, title
         else:
-            deadline = min(hard_limit, max(deadline, time.monotonic() + 0.45))
-        candidate = code, panel
+            deadline = min(hard_limit, max(deadline, time.monotonic() + 0.85))
+        candidate = code, name, panel, bond
     return None
 
 
@@ -874,6 +883,8 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                         raise RuntimeError("未确认图鉴页面，已保留上次断点")
 
     pending = None
+    unresolved = {}
+    skipped_slots = set()
 
     def flush():
         nonlocal pending
@@ -887,18 +898,27 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
             seen.discard(code)
             return
         item.pop("lockedConfirmed", None)
+        if item["unlocked"] and (item["starBondCount"] is None or item["skillCasts"] is None):
+            unresolved[position] = item
+            seen.discard(code)
+            emit({"type": "status", "message": f"{code} 技能或星结未读清，待回查"})
+            return
+        unresolved.pop(position, None)
         done[position] = code
         scanned.append(item)
         emit({"type": "item", "index": restored + len(scanned), "slot": position, "startPage": start_page, "item": item,
               "message": f"已扫描 {code} {name or '未解锁'} · 技能 {item['skillCasts']}/{item['targetCasts']} · "
-                         f"星结 {item['starBondCount']}/{item['starBondTarget']}"
+                         + ("星结待复核" if item["starBondCount"] is None else f"星结 {item['starBondCount']}/{item['starBondTarget']}")
                          + (f" · 等级 {item['levelCurrent']}/{item['levelTarget']}" if item.get("levelTarget") else "")
                          + (f" · 潜能 {item['potentialCount']}/{item['potentialTarget']}" if item.get("potentialTarget") else "")})
 
     def record(image, title, position):
         nonlocal pending
         code, name = parse_title_text(title)
-        if not code or code in seen or code in skip_set:
+        if code in skip_set:
+            skipped_slots.add(position)
+            return
+        if not code or code in seen or (catalog and code not in catalog):
             return
         flush()
         seen.add(code)
@@ -919,9 +939,12 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
         expected_codes = catalog[start_page * 24:]
         deferred = {p for p in range(start_page, target_page)
                     if any(i not in done for i in range(p * 24, (p + 1) * 24))}
+        def accounted(slot):
+            return slot in done or slot in skipped_slots
+
         def destinations():
             yield from range(target_page, PANEL_PAGES)
-            if deferred:
+            if deferred and (not expected_codes or set(expected_codes) - seen - skip_set):
                 emit({"type": "status", "message": "已到末页，回查未核实的卡位"})
                 yield from sorted(deferred, reverse=True)
 
@@ -942,9 +965,10 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                 if len(seen) >= max_cards or stop_flag.is_set():
                     break
                 base = page * 24 + row * 8
-                if all(base + slot in done for slot in range(8)):
+                expected = min(8, max(0, len(catalog) - base)) if catalog else 8
+                if expected and all(accounted(base + slot) for slot in range(expected)):
                     continue
-                if panel is None and page == 0 and row == 0 and not done:
+                if panel is None and page == 0 and row == 0 and not done and page not in deferred:
                     title, origin, count = initial, FIRST_CARD_X, 8
                 else:
                     if panel is None:
@@ -952,6 +976,8 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                         if opened != page:
                             raise RuntimeError(f"展开后页码变化，预期第 {page+1} 页，实际第 {opened+1} 页")
                     count = _row_size(panel, row)
+                    if count < expected:
+                        deferred.add(page)
                     if not count:
                         _log(f"empty page={page+1} row={row+1}")
                         continue
@@ -966,23 +992,18 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                     raise RuntimeError("当前行首张与保存的断点不符，请检查图鉴筛选后继续")
                 record(frame, title, base)
                 _log(f"page={page+1} row={row+1} count={count} first={current} origin={origin:.3f}")
-                cards = []
-                if skip_set:
-                    strip = _crop_norm(frame, BOX_BOTTOM_STRIP)
-                    lines = ocr.recognize(strip, scale=1.5).get("lines", [])
-                    cards = parse_bottom_strip_cards(lines, strip.shape[1])
+                # Only a confirmed detail title may skip a completed card. A clipped
+                # strip label can drop the A/B suffix or belong to the adjacent slot.
                 for slot in range(1, count):
                     if stop_flag.is_set() or len(seen) >= max_cards:
                         break
-                    if base + slot in done:
+                    if accounted(base + slot):
                         continue
                     x = origin + slot * STRIP_CARD_STEP_X
                     if x > 0.85:
                         raise RuntimeError("卡片超出详情条，已停止点击")
                     x = min(x, 0.814)
-                    if any(code in skip_set and abs(cx - x) < 0.024 for code, cx in cards):
-                        continue
-                    for attempt, timeout in enumerate((0.48, 1.10)):
+                    for attempt, timeout in enumerate((0.85, 2.75)):
                         rect = _check_focus(cap, hwnd, stop_flag)
                         if attempt:
                             click_client(rect, x * rect[2], STRIP_CARD_Y * rect[3])
@@ -993,7 +1014,7 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                             continue
                         frame, title = result
                         current, _ = parse_title_text(title)
-                        if current in seen:
+                        if current in seen or (catalog and current not in catalog):
                             _log(f"duplicate code={current} at slot={slot+1}, retry={attempt}")
                             continue
                         _log(f"page={page+1} row={row+1} slot={slot+1} code={current} retry={attempt}")
@@ -1002,7 +1023,7 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                     else:
                         _log(f"unconfirmed page={page+1} row={row+1} slot={slot+1}")
                 flush()
-                if restored and not skip_set and any(base + slot not in done for slot in range(count)):
+                if any(not accounted(base + slot) for slot in range(count)):
                     deferred.add(page)
             if reached_end or len(seen) >= max_cards or stop_flag.is_set():
                 break
@@ -1017,9 +1038,16 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
     if stop_flag.is_set():
         emit({"type": "complete", "message": f"已暂停，已核实 {len(seen)} 条，可断点继续"})
         return
+    # Save other fields without committing a slot checkpoint on an ambiguous bond.
+    for item in unresolved.values():
+        if item["codexNo"] not in seen:
+            emit({"type": "item", "item": item, "startPage": start_page,
+                  "message": f"{item['codexNo']} 部分字段待复核，已保留其他识别结果"})
     missing = [code for code in expected_codes if code not in seen and code not in skip_set]
     _log(f"end={reached_end} unverified={missing}")
     message = f"已核实 {len(seen)} 条奇波记录"
+    if unresolved:
+        message += f"，{len(unresolved)} 个卡位待复核"
     if missing:
         message += "，可断点继续"
         message += f"，{len(missing)} 个编号未核实（含可能未解锁）：" + "、".join(missing[:8])
@@ -1029,7 +1057,7 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
         message += "，未确认到达末尾"
     if not catalog:
         message += "，缺少图鉴目录，无法核对完整性"
-    emit({"type": "complete", "verified": bool(catalog and reached_end and not missing), "totalScanned": len(seen), "items": scanned, "message": message})
+    emit({"type": "complete", "verified": bool(catalog and reached_end and not missing and not unresolved), "totalScanned": len(seen), "items": scanned, "message": message})
 
 
 def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None = None) -> None:

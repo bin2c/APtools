@@ -327,12 +327,15 @@ class ContinuousWindowCapture:
         v = self.view
         return rect[0]+v.left, rect[1]+v.top, v.width, v.height
 
-    def wait_frame(self, timeout: float = 2.5) -> np.ndarray | None:
+    def wait_frame(self, timeout: float = 2.5, *, after=None, stop=None) -> np.ndarray | None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if self.latest is not None and time.monotonic() - self.latest[0] <= 2.0:
+            if stop is not None and stop.is_set():
+                return None
+            sample = self.latest
+            if sample is not None and (after is None or sample[0] > after) and time.monotonic() - sample[0] <= 2.0:
                 rect = visible_client(self.hwnd)
-                frame = self.latest[1]
+                frame = sample[1]
                 if rect:
                     left, top, width, height = rect
                     if frame.shape[:2] != (height, width):
@@ -422,19 +425,8 @@ class GachaOcrWorker:
 
     def recognize_lines(self, image_bgr: np.ndarray) -> list[dict]:
         if self.backend == "rapidocr" and self._rapid is not None:
-            res, _ = self._rapid(image_bgr)
-            lines = []
-            for box, text, _score in res or []:
-                xs = [pt[0] for pt in box]
-                ys = [pt[1] for pt in box]
-                lines.append({
-                    "text": str(text),
-                    "x": float(min(xs)),
-                    "y": float(min(ys)),
-                    "w": float(max(xs) - min(xs)),
-                    "h": float(max(ys) - min(ys)),
-                })
-            return lines
+            from ocr_core import rapid_lines, read_crop
+            return read_crop(image_bgr, 1, lambda img: rapid_lines(self._rapid, img))
 
         if self.backend == "winrt" and self._proc is not None:
             ok, buf = cv2.imencode(".png", image_bgr)
@@ -452,18 +444,9 @@ class GachaOcrWorker:
         return []
 
     def close(self) -> None:
-        if self._proc is not None:
-            try:
-                if self._proc.stdin:
-                    self._proc.stdin.write("__EXIT__\n")
-                    self._proc.stdin.flush()
-                self._proc.wait(timeout=1.5)
-            except Exception:
-                try:
-                    self._proc.kill()
-                except Exception:
-                    pass
-            self._proc = None
+        from ocr_core import close_worker
+        close_worker(self._proc)
+        self._proc = None
         for f in self._tmp_dir.glob("*"):
             f.unlink(missing_ok=True)
         try:
@@ -690,24 +673,24 @@ def verify_timestamps_highres(frame: np.ndarray, ocr: GachaOcrWorker, records: l
                 rec["recordId"] = f"ocr-{rec['gachaType']}-{ux}-{rec['itemId']}"
 
 
-def read_history_rows(frame, ocr, lookup, uid, code, name, diag_dir: Path | None = None, page: int = 0):
+def read_history_rows(frame, ocr, lookup, uid, code, name, diag_dir: Path | None = None, page: int = 0, variant_index=0):
     roi_y0 = 0.14
     roi = history_crop(frame, 0.10, roi_y0, 0.90, 0.86)
-    # Normalize 1920x1080 (or smaller) frames to ~2560px effective scale so WinRT reads small glyphs accurately
-    frame_w = frame.shape[1]
-    roi_scale = (2560.0 / frame_w) if frame_w < 2400 else 1.0
-    roi_for_ocr = (
-        cv2.resize(roi, None, fx=roi_scale, fy=roi_scale, interpolation=cv2.INTER_CUBIC)
-        if roi_scale > 1.01
-        else roi
-    )
+    # Use two effective resolutions so a resampling artefact is less likely to
+    # produce identical wrong IDs. Restore line geometry using actual pixel sizes.
+    target = (2560, 2880, 2400, 2720)[variant_index % 4]
+    ratio = target / frame.shape[1]
+    if abs(ratio - 1) < .005:
+        roi_for_ocr = roi
+    else:
+        roi_for_ocr = cv2.resize(roi, None, fx=ratio, fy=ratio,
+                                 interpolation=cv2.INTER_AREA if ratio < 1 else cv2.INTER_CUBIC)
     lines = ocr.recognize_lines(roi_for_ocr)
-    if roi_scale > 1.01:
-        for ln in lines:
-            ln["x"] = float(ln["x"]) / roi_scale
-            ln["y"] = float(ln["y"]) / roi_scale
-            ln["w"] = float(ln["w"]) / roi_scale
-            ln["h"] = float(ln["h"]) / roi_scale
+    sx = roi.shape[1] / roi_for_ocr.shape[1]
+    sy = roi.shape[0] / roi_for_ocr.shape[0]
+    for ln in lines:
+        for key, factor in (("x", sx), ("y", sy), ("w", sx), ("h", sy)):
+            ln[key] = float(ln[key]) * factor
     joined = "".join("".join(str(line["text"]).split()) for line in lines)
     if "历史记录" not in joined and "抽卡时间" not in joined:
         raise RuntimeError("请将游戏留在观测的「历史记录」页面。")
@@ -720,6 +703,7 @@ def read_history_rows(frame, ocr, lookup, uid, code, name, diag_dir: Path | None
         return full_records
 
     results = []
+    gap = False
     for index in range(5):
         y = 0.415 + index * 0.049
         row_lines = [
@@ -728,10 +712,14 @@ def read_history_rows(frame, ocr, lookup, uid, code, name, diag_dir: Path | None
             and line["x"] >= frame.shape[1] * 0.15
         ]
         records = extract_page_records(row_lines, lookup, uid=uid, gacha_type=code, pool_name=name)
+        occupied = len(records) == 1 or row_has_content(frame, y)
+        if not occupied:
+            gap = True
+            continue
+        if gap:
+            raise RuntimeError(f"{name}第 {index + 1} 行前存在漏读")
         if len(records) == 1:
             results.append(records[0])
-            continue
-        if not row_has_content(frame, y):
             continue
         row = history_crop(frame, 0.257, y, 0.842, y + 0.047)
         # Try upscaled color row, raw row, then high-contrast black-on-white preprocessing
@@ -783,8 +771,9 @@ def read_history_rows(frame, ocr, lookup, uid, code, name, diag_dir: Path | None
             else:
                 save_diag_crop(diag_dir, f"gacha_fail_p{code}_page{page}_row{index + 1}.png", row)
                 raise RuntimeError(f"{name}第 {index + 1} 行未能完整识别，请保留该页重试。")
-    if not results and "暂无" not in joined and "没有" not in joined:
+    if not results:
         raise RuntimeError(f"{name}未读到有效记录，无法确认该卡池为空。")
+    verify_timestamps_highres(frame, ocr, results)
     return results
 
 
@@ -960,7 +949,7 @@ def scan_all_history_pools(
         emit(event)
 
     def frame_now():
-        frame = cap.wait_frame()
+        frame = cap.wait_frame(timeout=4, after=time.monotonic(), stop=stop_flag)
         if frame is None:
             raise RuntimeError("无法取得游戏画面，请保持游戏窗口可见。")
         return frame
@@ -984,7 +973,7 @@ def scan_all_history_pools(
             return False, "Windows 拦截了自动点击，请确认工具以管理员身份运行"
         return True, ""
 
-    def navigate(x, y, expected, instruction):
+    def navigate(x, y, expected, instruction, *, page_turn=False):
         ok, reason = click_at(x, y)
         start = time.monotonic()
         attempts = 1 if ok else 0
@@ -999,8 +988,10 @@ def scan_all_history_pools(
                 if expected(settled):
                     return settled
             now = time.monotonic()
-            if attempts < 3 and now >= next_retry_at:
+            # A delayed click can still arrive. Repeating a sent page turn can skip a page.
+            if attempts < 3 and now >= next_retry_at and not (page_turn and ok):
                 retry_ok, retry_reason = click_at(x, y)
+                ok = retry_ok
                 attempts += 1
                 next_retry_at = now + 1.8
                 if not retry_ok and retry_reason:
@@ -1050,59 +1041,96 @@ def scan_all_history_pools(
                         arrow_x,
                         0.718,
                         lambda f: selected_history_pool(f) == code and history_page_changed(f, old),
-                        instruction,
+                        instruction, page_turn=True,
                     )
 
-                # Return to page 1 first if opened on an intermediate page
-                for _ in range(page_limit):
-                    if not arrow_enabled(frame, 0.264):
-                        break
-                    frame = move_page(frame, 0.264, "请点左下角上一页，先回到第 1 页")
-                else:
-                    raise RuntimeError(f"{pool_name}未能定位到第 1 页。")
+                def seek_edge(image, arrow, hint):
+                    moves = 0
+                    while not stop_flag.is_set():
+                        if not arrow_enabled(image, arrow):
+                            time.sleep(.22)
+                            image = frame_now()
+                            if selected_history_pool(image) != code:
+                                raise RuntimeError("定位页码时卡池发生变化")
+                            if not arrow_enabled(image, arrow):
+                                return image, moves
+                        if moves >= page_limit - 1:
+                            raise RuntimeError(f"仍可翻页，已达到 {page_limit} 页上限")
+                        image = move_page(image, arrow, hint)
+                        moves += 1
+                        report("progress", f"{pool_name}定位中，已翻 {moves} 页")
+                    raise RuntimeError("采集已暂停")
 
-                # Single-pass forward scan (reads each page once instead of walking 1->N->1)
+                frame, _ = seek_edge(frame, .264, "请点左下角上一页，先回到第 1 页")
+                full = cutoff is None
+                if full:
+                    frame, moves = seek_edge(frame, .831, "请点右下角下一页，定位至最早记录")
+                    page = moves + 1
+                    last_page = page
                 pages_collected: list[list[dict]] = []
-                seen_pages: set[tuple[str, ...]] = set()
+                previous_counter = None
+                previous_ids = None
                 while not stop_flag.is_set():
-                    records = read_history_rows(frame, ocr, lookup, uid, code, pool_name, diag_dir=diag_dir, page=page)
-                    if not records:
-                        report("progress", f"{pool_name}暂无新记录")
-                        break
-
-                    fingerprint = tuple(sorted(record["recordId"] for record in records))
-                    if fingerprint in seen_pages:
-                        report("progress", f"{pool_name}第 {page} 页内容未变化，尝试重新翻页")
-                        if not arrow_enabled(frame, 0.831):
+                    candidates = set()
+                    for attempt in range(4):
+                        if attempt:
+                            time.sleep(.08 if attempt == 1 else .30)
+                            frame = frame_now()
+                        if stop_flag.is_set():
+                            return
+                        try:
+                            if selected_history_pool(frame) != code:
+                                raise RuntimeError("卡池尚未稳定")
+                            records = read_history_rows(frame, ocr, lookup, uid, code, pool_name,
+                                                        diag_dir=diag_dir, page=page, variant_index=attempt)
+                            has_next = arrow_enabled(frame, 0.831)
+                            if full and (has_next != (page < last_page)
+                                         or arrow_enabled(frame, .264) != (page > 1)):
+                                raise RuntimeError("往返翻页计数不符，未合并该池")
+                            if has_next and len(records) != 5:
+                                raise RuntimeError(f"非末页只识别到 {len(records)}/5 条")
+                            if not records and page > 1:
+                                raise RuntimeError("翻页后出现空白列表")
+                            ids = tuple(r["recordId"] for r in records)
+                            counter = page_signature(frame)[1]
+                            # Identical rewards in the same minute can span adjacent pages.
+                            if ids == previous_ids and cv2.absdiff(counter, previous_counter).mean() < 2.1:
+                                raise RuntimeError("无法确认页码变化")
+                            vote = (ids, has_next)
+                            if vote not in candidates:
+                                candidates.add(vote)
+                                if attempt == 3:
+                                    raise RuntimeError("多帧记录或翻页状态不一致")
+                                continue
                             break
-                        frame = move_page(frame, 0.831, "请点右下角下一页")
-                        continue
-
-                    has_next = arrow_enabled(frame, 0.831)
-                    if has_next and len(records) != 5:
-                        # Retry once on a settled frame before aborting
-                        time.sleep(0.35)
-                        frame = frame_now()
-                        records = read_history_rows(frame, ocr, lookup, uid, code, pool_name, diag_dir=diag_dir, page=page)
-                        has_next = arrow_enabled(frame, 0.831)
-                        if has_next and len(records) != 5:
-                            raise RuntimeError(f"{pool_name}第 {page} 页只读到 {len(records)} 条，请保留该页重试。")
-
-                    seen_pages.add(fingerprint)
+                        except RuntimeError as exc:
+                            if attempt == 3:
+                                raise RuntimeError(f"{pool_name}第 {page} 页复核失败：{exc}") from exc
+                    if not records:
+                        break
+                    previous_ids, previous_counter = ids, counter
                     pages_collected.append(records)
                     staged_count = sum(len(p) for p in pages_collected)
                     report("progress", f"{pool_name}已读取第 {page} 页（本池待合并 {staged_count} 条）")
 
-                    # Incremental stop check: once oldest record on this page is strictly > 60s earlier
+                    # Incremental stop check: once every record on this page is strictly > 60s earlier
                     # than latest DB timestamp for this pool, no split-minute edge case remains.
                     if cutoff is not None:
-                        oldest_ts = min(r["pulledAtUnix"] for r in records)
-                        if oldest_ts < cutoff - 60:
+                        newest_ts = max(r["pulledAtUnix"] for r in records)
+                        if newest_ts < cutoff - 60:
                             report("progress", f"{pool_name}第 {page} 页已衔接本地最新记录")
                             break
 
-                    if not has_next or page >= page_limit:
+                    if full:
+                        if page == 1:
+                            break
+                        frame = move_page(frame, .264, "请点左下角上一页继续核对")
+                        page -= 1
+                        continue
+                    if not has_next:
                         break
+                    if page >= page_limit:
+                        raise RuntimeError(f"达到 {page_limit} 页上限，仍有下一页")
                     frame = move_page(frame, 0.831, "请点右下角下一页继续")
                     page += 1
 
@@ -1111,7 +1139,7 @@ def scan_all_history_pools(
 
                 if pages_collected:
                     staged: list[dict] = []
-                    for page_recs in reversed(pages_collected):
+                    for page_recs in (pages_collected if full else reversed(pages_collected)):
                         staged.extend(reversed(page_recs))
                     for record in staged:
                         key = record["recordId"]
@@ -1137,7 +1165,7 @@ def scan_all_history_pools(
 
         summary_text = " · ".join(pool_summaries)
         if pool_errors:
-            report("done", f"已遍历 {len(pools)} 个卡池（{summary_text}），部分异常：{pool_errors[0]}")
+            report("error", f"已遍历 {len(pools)} 个卡池（{summary_text}），部分异常：{pool_errors[0]}")
         else:
             report("done", f"5 个卡池已全部同步（{summary_text}），共核对 {total} 条")
     except Exception as exc:

@@ -193,30 +193,9 @@ def find_game_window() -> int | None:
 
 
 def parse_stamina_from_text(text: str, max_val: int = STAMINA_MAX) -> tuple[int, str] | None:
-    """
-    Extracts `current / 300` from OCR text with strict validation.
-    Handles minor OCR confusions around the slash (e.g. `186 / 300`, `186/3OO`, `295|300`).
-    """
-    if not text:
-        return None
-    normalized = text.replace("／", "/").replace("｜", "|").replace("\\", "/")
-    # Match token like `186 / 300` allowing O/o for 0 in the `300` denominator and current value
-    pattern = re.compile(r"(?<![0-9A-Za-z])([0-9OoIl]{1,3})\s*[/|]\s*(3[0Oo]{2})(?![0-9])")
-    for m in pattern.finditer(normalized):
-        raw_cur = m.group(1)
-        clean_cur = (
-            raw_cur.replace("O", "0")
-            .replace("o", "0")
-            .replace("I", "1")
-            .replace("l", "1")
-        )
-        if not clean_cur.isdigit():
-            continue
-        val = int(clean_cur)
-        # Allow natural 0..300 and reasonable overflow up to 999
-        if 0 <= val <= 999:
-            return val, f"{val}/{max_val}"
-    return None
+    from ocr_core import stamina_value
+    value = stamina_value(text, max_val)
+    return (value, f"{value}/{max_val}") if value is not None else None
 
 
 class StaminaOcrEngine:
@@ -278,10 +257,9 @@ class StaminaOcrEngine:
 
     def recognize_text(self, image_bgr: np.ndarray) -> str:
         if self.backend == "rapidocr" and self._rapid is not None:
-            res, _ = self._rapid(image_bgr)
-            if not res:
-                return ""
-            return " ".join(str(item[1]) for item in res if len(item) >= 2)
+            from ocr_core import rapid_lines, read_crop
+            lines = read_crop(image_bgr, 1, lambda img: rapid_lines(self._rapid, img))
+            return " ".join(line["text"] for line in lines)
 
         if self.backend == "winrt_ocr" and self._ps_proc is not None:
             if self._ps_proc.poll() is not None:
@@ -340,18 +318,9 @@ class StaminaOcrEngine:
         return None
 
     def close(self) -> None:
-        if self._ps_proc is not None:
-            try:
-                if self._ps_proc.stdin:
-                    self._ps_proc.stdin.write("__EXIT__\n")
-                    self._ps_proc.stdin.flush()
-                self._ps_proc.wait(timeout=1.5)
-            except Exception:
-                try:
-                    self._ps_proc.kill()
-                except Exception:
-                    pass
-            self._ps_proc = None
+        from ocr_core import close_worker
+        close_worker(self._ps_proc)
+        self._ps_proc = None
         try:
             for p in self._tmp_dir.glob("*"):
                 p.unlink(missing_ok=True)

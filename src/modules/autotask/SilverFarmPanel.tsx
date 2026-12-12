@@ -100,7 +100,7 @@ export function SilverFarmPanel({
               </span>
             </div>
             <p className="text-[12.5px] text-[var(--text-secondary)] tabular mt-0.5">
-              请先打开深渊「日渡尘影」，选好三人队伍后再开启任务。<br />
+              请先打开深渊「日渡尘影」，选好三人队伍，点开奇波栏，看到可筛选的奇波列表后再开启任务。<br />
               每只默认施放 {kiboTargetCasts} 次 · 自动换批衔接 · 不可与「自动刷地图Boss」同时运行
             </p>
           </div>

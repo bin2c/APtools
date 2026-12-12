@@ -169,6 +169,7 @@ class Desktop:
         self.window = window or USER.GetForegroundWindow()
         self.pid = window_process(self.window)
         self.size = tuple(size)
+        self.last_capture = None
         self.cancelled = cancelled
         if process_name(self.pid) not in GAME_NAMES:
             raise RunStopped("前台窗口不是《蓝色星原：旅谣》")
@@ -189,8 +190,8 @@ class Desktop:
         if not (USER.GetClientRect(self.window, ct.byref(rect)) and
                 USER.ClientToScreen(self.window, ct.byref(origin))):
             raise RunStopped("无法定位游戏窗口")
-        if rect.bottom <= 0 or abs(rect.right - rect.bottom * self.size[0] / self.size[1]) > max(2, rect.right*.003):
-            raise RunStopped(f"当前游戏窗口为 {rect.right}×{rect.bottom}，请使用与录制画面比例一致的窗口")
+        if min(rect.right, rect.bottom) <= 0:
+            raise RunStopped("游戏窗口不可见")
         return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
 
     def wait_until_foreground(self):
@@ -201,11 +202,30 @@ class Desktop:
                 time.sleep(0.15)
 
     def capture(self):
-        bounds = self.bounds()
-        frame = ImageGrab.grab(bbox=bounds, all_screens=True).convert("RGB")
-        self.check_bounds(bounds)
+        import sys
+        root = str(Path(__file__).resolve().parents[1])
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from game_view import GameView
+        import numpy as np
+        self.last_capture = None
+        deadline = time.monotonic() + 3
+        while True:
+            bounds = self.bounds()
+            frame = ImageGrab.grab(bbox=bounds, all_screens=True).convert("RGB")
+            self.check_bounds(bounds)
+            try:
+                view = GameView.detect(np.asarray(frame))
+                break
+            except RuntimeError as exc:
+                if time.monotonic() >= deadline:
+                    raise RunStopped(str(exc)) from exc
+                self.pause(.15)
+        if (view.width, view.height) != frame.size:
+            frame = frame.crop((view.left, view.top, view.left + view.width, view.top + view.height))
         if frame.size != self.size:
             frame = frame.resize(self.size, Image.Resampling.BICUBIC)
+        self.last_capture = bounds, view
         return frame
 
     def check_bounds(self, previous):
@@ -257,7 +277,11 @@ class Desktop:
         if not (0 <= x < self.size[0] and 0 <= y < self.size[1]):
             raise ValueError("点击位置位于游戏窗口外")
         bounds = self.bounds()
-        left, top, right, bottom = bounds
+        if self.last_capture is None or self.last_capture[0] != bounds:
+            raise FocusInterrupted("窗口变化，需重新识别画面后再点击")
+        view = self.last_capture[1]
+        left, top = bounds[0]+view.left, bounds[1]+view.top
+        right, bottom = left+view.width, top+view.height
         width, height = self.size
         x = left + x * (right - left) // width
         y = top + y * (bottom - top) // height

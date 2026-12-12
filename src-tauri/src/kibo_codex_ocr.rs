@@ -312,10 +312,12 @@ impl KiboCodexOcrManager {
                     let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
                     let unlocked = item.get("unlocked").and_then(|v| v.as_bool()).unwrap_or(false);
                     let rank_label = item.get("rankLabel").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-                    let skill_casts = item.get("skillCasts").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                    let skill_reading = item.get("skillCasts").and_then(|v| v.as_u64())
+                        .filter(|&n| n <= 50).map(|n| n as u32);
                     let skill_mission_target = item.get("skillMissionTarget").and_then(|v| v.as_u64()).unwrap_or(50) as u32;
                     let target_casts = item.get("targetCasts").and_then(|v| v.as_u64()).unwrap_or(50) as u32;
-                    let star_bond_count = item.get("starBondCount").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                    let bond_reading = item.get("starBondCount").and_then(|v| v.as_u64())
+                        .filter(|&n| n <= 5).map(|n| n as u32);
                     let star_bond_target = item.get("starBondTarget").and_then(|v| v.as_u64()).unwrap_or(5) as u32;
                     let level_current = item.get("levelCurrent").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                     let level_target = item.get("levelTarget").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
@@ -345,7 +347,8 @@ impl KiboCodexOcrManager {
                                 .flatten();
                             let entry = KiboProgressEntry {
                                 kibo_id,
-                                skill_casts,
+                                skill_casts: skill_reading.or_else(|| existing.as_ref()
+                                    .map(|e| e.skill_casts)).unwrap_or(0),
                                 target_casts: target_casts.max(50),
                                 shiny_owned: existing.as_ref().map(|e| e.shiny_owned).unwrap_or(false),
                                 pinned: existing.as_ref().map(|e| e.pinned).unwrap_or(false),
@@ -353,9 +356,18 @@ impl KiboCodexOcrManager {
                                 name,
                                 rank_label,
                                 unlocked: true,
-                                skill_mission_target,
-                                star_bond_count,
-                                star_bond_target: star_bond_target.max(1),
+                                skill_mission_target: if skill_reading.is_some() {
+                                    skill_mission_target
+                                } else {
+                                    existing.as_ref().map(|e| e.skill_mission_target).unwrap_or(50)
+                                },
+                                star_bond_count: bond_reading.or_else(|| existing.as_ref()
+                                    .map(|e| e.star_bond_count)).unwrap_or(0),
+                                star_bond_target: if bond_reading.is_some() {
+                                    star_bond_target.max(1)
+                                } else {
+                                    existing.as_ref().map(|e| e.star_bond_target).unwrap_or(5)
+                                },
                                 level_current,
                                 level_target,
                                 potential_count,

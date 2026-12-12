@@ -194,7 +194,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         [Console]::Out.WriteLine($payload)
         [Console]::Out.Flush()
     } catch {
-        [Console]::Out.WriteLine('{"text":"","lines":[]}')
+        [Console]::Out.WriteLine('{"error":true}')
         [Console]::Out.Flush()
     } finally {
         if ($null -ne $bitmap) { $bitmap.Dispose() }
@@ -296,6 +296,8 @@ class BoxOcrWorker:
         self._tmp_dir = Path(tempfile.mkdtemp(prefix="azpr_res_ocr_"))
         self._seq = 0
         self._rapid = None
+        self._fallback = None
+        self._fallback_failed = False
         self._proc = None
         try:
             self._start_winrt()
@@ -331,53 +333,54 @@ class BoxOcrWorker:
             raise RuntimeError("系统 OCR 引擎初始化失败")
 
     def recognize(self, image_bgr: np.ndarray, scale: float = 1.0) -> dict:
-        if scale != 1.0:
-            work = cv2.resize(image_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
-        else:
-            work = image_bgr
+        from ocr_core import read_crop
+        lines = read_crop(image_bgr, scale, self._detect)
+        if (not lines and self._rapid is None and not self._fallback_failed
+                and image_bgr is not None and image_bgr.size
+                and image_bgr.shape[0] <= 180 and image_bgr.shape[1] <= 1400
+                and image_bgr[::2, ::2].mean(axis=2).std() >= 5):
+            from ocr_core import rapid_lines
+            if self._fallback is None:
+                try:
+                    from rapidocr_onnxruntime import RapidOCR
+                    self._fallback = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+                except (ImportError, RuntimeError, OSError, ValueError):
+                    self._fallback_failed = True
+            if self._fallback is not None:
+                lines = read_crop(image_bgr, scale, lambda img: rapid_lines(self._fallback, img),
+                                  retry=False)
+        return {"text": "\n".join(line["text"] for line in lines), "lines": lines}
+
+    def _detect(self, work):
         if self._rapid is not None:
-            results, _ = self._rapid(work)
-            lines = []
-            for box, text, _ in results or []:
-                xs, ys = zip(*box)
-                lines.append(dict(text=text, x=min(xs)/scale, y=min(ys)/scale,
-                                  w=(max(xs)-min(xs))/scale, h=(max(ys)-min(ys))/scale))
-            return {"text": "\n".join(line["text"] for line in lines), "lines": lines}
+            from ocr_core import rapid_lines
+            return rapid_lines(self._rapid, work)
         ok, buf = cv2.imencode(".png", work)
         if not ok:
-            return {"text": "", "lines": []}
+            return []
         self._seq += 1
         png_path = self._tmp_dir / f"f_{self._seq % 8}.png"
         png_path.write_bytes(buf.tobytes())
         assert self._proc.stdin is not None and self._proc.stdout is not None
-        self._proc.stdin.write(str(png_path) + "\n")
-        self._proc.stdin.flush()
-        raw = self._proc.stdout.readline()
-        data = json.loads(raw) if raw.strip() else {"text": "", "lines": []}
-        if scale != 1.0:
-            for ln in data.get("lines", []):
-                ln["x"] /= scale
-                ln["y"] /= scale
-                ln["w"] /= scale
-                ln["h"] /= scale
-                for wd in ln.get("words", []):
-                    wd["x"] /= scale
-                    wd["y"] /= scale
-                    wd["w"] /= scale
-                    wd["h"] /= scale
-        return data
+        try:
+            self._proc.stdin.write(str(png_path) + "\n")
+            self._proc.stdin.flush()
+            raw = self._proc.stdout.readline()
+            if not raw:
+                raise EOFError()
+            data = json.loads(raw)
+            if data.get("error"):
+                raise ValueError("WinRT OCR failed")
+            return data.get("lines") or []
+        except (OSError, EOFError, ValueError):
+            from rapidocr_onnxruntime import RapidOCR
+            self._rapid = self._fallback or RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+            return self._detect(work)
 
     def close(self) -> None:
-        try:
-            if self._proc.stdin:
-                self._proc.stdin.write("__EXIT__\n")
-                self._proc.stdin.flush()
-            self._proc.wait(timeout=1.5)
-        except Exception:
-            try:
-                self._proc.kill()
-            except Exception:
-                pass
+        from ocr_core import close_worker
+        close_worker(self._proc)
+        self._proc = None
         for f in self._tmp_dir.glob("*"):
             f.unlink(missing_ok=True)
         try:
@@ -388,18 +391,8 @@ class BoxOcrWorker:
 
 # ── Parsers for Stamina, 往厄残影 (3/3), and 蓝色/金色晶钥石 ─────────────────
 def parse_stamina(text: str) -> int | None:
-    if not text:
-        return None
-    norm = text.replace("／", "/").replace("｜", "|").replace("\\", "/")
-    m = re.search(r"(?<![0-9A-Za-z])([0-9OoIl]{1,3})\s*[/|]\s*(3[0Oo]{2})(?![0-9])", norm)
-    if not m:
-        return None
-    cleaned = m.group(1).replace("O", "0").replace("o", "0").replace("I", "1").replace("l", "1")
-    if cleaned.isdigit():
-        val = int(cleaned)
-        if 0 <= val <= 999:
-            return val
-    return None
+    from ocr_core import stamina_value
+    return stamina_value(text)
 
 
 def parse_stamina_recovery(text: str) -> tuple[int | None, int | None]:

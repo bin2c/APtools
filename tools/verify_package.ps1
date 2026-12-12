@@ -40,6 +40,7 @@ if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath" }
 $required = @(
   "APtools.exe",
   "engine/live_tracker.py",
+  "engine/ocr_core.py",
   "engine/requirements.txt",
   "python/python.exe",
   "启动APtools.bat",

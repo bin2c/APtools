@@ -12,6 +12,8 @@ META = "_delta.json"
 DATA = "_aptools.delta"
 DELETE = "_delete.txt"
 MAX_EXE = 256 << 20
+# DELTA_FLAG_IGNORE_FILE_SIZE_LIMIT: allow buffers above MSDelta's 32 MiB default.
+DELTA_FLAG_IGNORE_FILE_SIZE_LIMIT = 0x00020000
 
 
 class Input(c.Structure):
@@ -31,7 +33,10 @@ def transform(source, payload, *, create):
     if create:
         api.CreateDeltaB.argtypes = [c.c_int64] * 3 + [Input] * 5 + [
             c.c_void_p, c.c_uint, c.POINTER(Output)]
-        ok = api.CreateDeltaB(1, 0, 0, *args, Input(), Input(), Input(), None, 0, c.byref(out))
+        # MSDelta rejects source/target buffers over 32 MiB by default. The
+        # executable has been larger since v0.2.11, so allow it explicitly;
+        # applying the result still works without the flag on older clients.
+        ok = api.CreateDeltaB(1, DELTA_FLAG_IGNORE_FILE_SIZE_LIMIT, 0, *args, Input(), Input(), Input(), None, 0, c.byref(out))
     else:
         api.ApplyDeltaB.argtypes = [c.c_int64, Input, Input, c.POINTER(Output)]
         ok = api.ApplyDeltaB(0, *args, c.byref(out))

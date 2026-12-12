@@ -65,12 +65,15 @@ def filter_state(f):
 class Reader:
     def __init__(self, data):
         from rapidocr_onnxruntime import RapidOCR
-        self.rec = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1).text_recognizer
+        engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+        self.rec = getattr(engine, "text_rec", None) or getattr(engine, "text_recognizer", None)
+        if not callable(self.rec):
+            raise RuntimeError("当前 RapidOCR 缺少批量文字识别接口，请检查运行包")
         self.catalog = data["kibos"]
 
     def texts(self, f, boxes):
-        samples = [f[y:y+h, x:x+w] for x,y,w,h in boxes]
-        return [s.strip() if c >= .38 else "" for s,c in self.rec(samples)[0]]
+        from ocr_core import batch_texts
+        return batch_texts(self.rec, f, boxes)
 
     def title(self, f):
         return self.texts(f, [(117,39,151,47)])[0]
@@ -541,10 +544,10 @@ class Session:
         self.move(x,y)
         f=self.frame(.35)
         pet=self.reader.detail(f,job)
-        if not pet or (job=="照料" and job not in pet.talents):
+        if not pet or ((job=="照料" or job in PIONEER) and job not in pet.talents):
             f=self.frame(.21)
             second=self.reader.detail(f,job)
-            if second is not None:
+            if second is not None and (not pet or second.name == pet.name):
                 pet=second
         return pet,f
 
@@ -561,6 +564,8 @@ class Session:
                         continue
                     pet,f=self.hover(job,x,y)
                     if not pet:
+                        # A missed earlier card invalidates the sorted-score bound.
+                        shortlist = None
                         misses+=1
                         continue
                     results.append(dict(pet=pet,row=row,x=x))

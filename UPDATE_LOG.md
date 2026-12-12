@@ -2,6 +2,38 @@
 
 ## 更新历史
 
+### v0.2.12 · 2026-12-13
+
+- 奇波图鉴会回查漏扫卡位。技能和星结读数不确定时保留已有进度。
+- 抽卡每页使用不同缩放比例复核。补历史记录请选择「全池完整重扫补漏」，程序会从末页往回扫描，耗时较长。
+- 修复家园派驻启动时的 RapidOCR 接口报错，增强技能筛选和入场提示识别。刷技能前请先打开奇波候选列表。
+- 改进低分辨率、偏色和卡顿时的画面识别。原生超宽屏布局仍建议使用 16:9 窗口。
+
+已安装用户请在「设置 → 更新设置」检查更新。首次使用请下载 win64-lite.zip，完整解压后打开 APtools.exe。包内含 Python 和 OCR，界面使用系统 WebView2。请勿手动解压 apdelta.zip。
+
+### 2026-12-13 发布 v0.2.12 精简包与增量更新
+
+- **类型**：发布 / 更新器修复。
+- **背景 / 根因**：主程序从 v0.2.11 起超过 32 MiB，MSDelta 默认拒绝更大的源/目标缓冲，`tools/update_delta.py` 创建差分直接抛 `WinError 13`，发布脚本只能退回 32 MB 的整文件补丁。
+- **改动范围**：
+  - `tools/update_delta.py`：创建差分时传入 `DELTA_FLAG_IGNORE_FILE_SIZE_LIMIT (0x20000)`；应用端仍传 0，旧客户端无需改动即可还原。
+  - `tools/test_update_delta.py`：新增 33 MiB 用例，覆盖阈值回归。
+  - `version.json`：0.2.12 清单，含 `patch`（0.2.11 → 0.2.12）与 `deltas`（同源直差）。
+- **发布资产**：
+  - 全量 `APtools-v0.2.12-win64-lite.zip`，164,710,985 字节，SHA256 `eb4ad851888c79a4fd13f26dabccb6c4736b37e78e796978127de1fd9926b9a5`。
+  - 整文件补丁 `APtools-v0.2.12-patch-from-v0.2.11.zip`，32,395,438 字节，SHA256 `dc7c0fd241dd2b69b1642cb5845bfeee2d60c4643ab915440b160f7311b7b26b`。
+  - 直差 `APtools-v0.2.12-from-v0.2.11.apdelta.zip`，725,441 字节，SHA256 `1d638c358799f05dadec1c594d626854cb925a0671764ee42495e58d85662bde`。
+- **关键决策 / 复用**：包体沿用 0.2.11 精简版（系统 WebView2 + 内置 Python/OCR），只替换 exe、9 个引擎脚本与新增 `engine/ocr_core.py`，无文件删除。
+- **影响与风险**：0.2.11 客户端装了内置 Python，会优先命中 725 KB 直差；未支持直差的旧版退回 32 MB 整文件补丁；更低版本仍下载全量包。
+- **测试情况**：
+  - `npm run lint` 通过；`node_modules\.bin\vitest run --maxWorkers=3 --minWorkers=1` 13 个文件 51 项通过。
+  - `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib` 18 项通过、2 项联网用例忽略。
+  - `python -B tools/test_update_delta.py -v` 5 项通过（含 33 MiB 阈值用例）。
+  - `tools/verify_package.ps1 -ZipPath release_portable\APtools-v0.2.12-win64-lite.zip -SkipHash` 通过：扁平结构、必需文件齐全。
+  - 回放：0.2.11 基线 + 整文件补丁 → 1069 个文件与目标逐一 SHA256 一致；0.2.11 基线 + 直差还原 → 1069 个文件一致。
+- **后续待办**：在真实 0.2.11 安装目录走一次「检查更新 → 增量下载 → 退出覆盖 → 重启」实机验证。
+
+
 ### v0.2.11 · 2026-12-12
 
 - 地图助手已选奇波的刷新点会同步到游戏的小地图覆盖层，并在按 M 打开的游戏大地图上显示。多选和移除即时生效。

@@ -7,7 +7,9 @@ from pathlib import Path
 import sys
 import time
 
-from PIL import Image, ImageChops, ImageStat
+import cv2
+import numpy as np
+from PIL import Image, ImageChops
 
 from loop import AfterInputTimeout, BeforeInputTimeout, RunStopped, run_challenge
 
@@ -35,6 +37,30 @@ def active_party_slot(frame):
     return None
 
 
+def anchor_features(image):
+    gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
+    # Smooth both images at the reference resolution to suppress resampling noise.
+    return cv2.GaussianBlur(gray, (5, 5), 1.15)
+
+
+def anchor_match(area, reference):
+    """Local translation search with independent contrast and structure checks."""
+    source = anchor_features(area)
+    h, w = reference.shape
+    if reference.std() < 5 or source.std() < 4:
+        return False
+    similarity = cv2.matchTemplate(source, reference, cv2.TM_CCOEFF_NORMED)
+    _, peak, _, (x, y) = cv2.minMaxLoc(similarity)
+    if peak < .88:
+        return False
+    patch = source[y:y+h, x:x+w]
+    if not .48 <= patch.std()/reference.std() <= 1.8:
+        return False
+    # Background alone can dominate a rectangular button. Require matching strokes too.
+    edges = [cv2.Laplacian(img, cv2.CV_32F, ksize=3)[2:-2,2:-2] for img in (reference, patch)]
+    return float(cv2.matchTemplate(edges[0], edges[1], cv2.TM_CCORR_NORMED)[0,0]) >= .65
+
+
 class Playbook:
     def __init__(self, path):
         self.data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -42,6 +68,7 @@ class Playbook:
         if len(self.size) != 2 or any(type(n) is not int or n <= 0 for n in self.size):
             raise ValueError("size 必须为两个正整数")
         self.anchors = {}
+        self.features = {}
         for name, spec in self.data["anchors"].items():
             if "active_slot" in spec:
                 slot = spec["active_slot"]
@@ -77,6 +104,8 @@ class Playbook:
                 if tolerance < 20:
                     raise ValueError(f"图像模板 {name} 缺少清晰图案")
             self.anchors[name] = rectangle, (template, points), tolerance
+            if template.mode != "1":
+                self.features[name] = anchor_features(template)
 
     def validate_steps(self, label, steps):
         if not isinstance(steps, list) or not steps:
@@ -142,11 +171,8 @@ class Playbook:
             mask = emblem_mask(current)
             overlap = ImageChops.logical_and(mask, template).histogram()[255]
             return 2 * overlap >= 0.78 * (tolerance + mask.histogram()[255])
-        if points is not None:
-            pixels = current.load()
-            return sum(min(pixels[x, y]) >= 160 for x, y in points) / len(points) >= 0.78
-        delta = ImageChops.difference(current, template)
-        return max(ImageStat.Stat(delta).mean) <= tolerance
+        x1, y1, x2, y2 = region
+        return anchor_match(frame.crop((x1-5, y1-5, x2+5, y2+5)), self.features[name])
 
 
 SKILL_RING = [tuple((round(2192 + radius * cos(tau * angle / 72)),
@@ -180,9 +206,43 @@ class KiboGame:
             raise BeforeInputTimeout(f"{message}（{detail}）")
         raise AfterInputTimeout(message)
 
+    def wait_for_entry(self, timeout, *, dismiss):
+        """Confirm popup or HUD twice. Only repeat a click on a stable popup."""
+        deadline = time.monotonic() + timeout
+        last = None
+        clicks = 0
+        next_click = 0
+        while time.monotonic() < deadline:
+            frame = self.desktop.capture()
+            match = lambda name: self.book.matches(frame, name)
+            title, icon = match("圜影遗响提示"), match("遗响图标")
+            state = None
+            if match("奇波候选栏") and match("开始挑战"):
+                state = "ready"
+            elif title and icon:
+                state = "popup"
+            elif match("战斗界面") and not title and not icon:
+                state = "battle"
+            if state and state == last:
+                if state == "battle" or (state == "popup" and not dismiss):
+                    return
+                if state == "ready" and dismiss:
+                    raise AfterInputTimeout("已返回编队，未确认进入战斗，请检查队伍后继续")
+                if state == "popup" and clicks < 3 and time.monotonic() >= next_click:
+                    self.desktop.click(1280, (1383, 1280, 1350)[clicks])
+                    clicks += 1
+                    next_click = time.monotonic() + 1.2
+                    state = None
+            last = state
+            self.desktop.pause(.10)
+        raise AfterInputTimeout(f"入场画面未确认，关闭提示已尝试 {clicks} 次，未计入技能次数")
+
     def perform(self, label, steps, *, before_cast=None):
         for number, step in enumerate(steps, start=1):
             description = step.get("label", f"第 {number} 步")
+            if description == "关闭入场提示":
+                self.wait_for_entry(step.get("timeout", 7), dismiss=True)
+                continue
             frame = self.wait(step["before"], [], step.get("timeout", 7),
                               f"{label} · {description}：没有识别到操作前画面", before_input=True)
             after = step.get("after", [])
@@ -199,6 +259,9 @@ class KiboGame:
                 if step["key"].upper() == "Q" and before_cast is not None:
                     before_cast()
                 self.desktop.key(step["key"].upper(), step.get("hold", 0.08))
+            if after == ["圜影遗响提示", "遗响图标"]:
+                self.wait_for_entry(step.get("timeout", 24), dismiss=False)
+                continue
             self.wait(after, gone, step.get("timeout", 7),
                       f"{label} · {description}：未观察到预期反馈")
 

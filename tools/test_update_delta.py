@@ -6,7 +6,7 @@ import tempfile
 import unittest
 import zipfile
 
-from update_delta import DELETE, EXE, META, build, expand, safe_name, sha
+from update_delta import DELETE, EXE, META, build, expand, safe_name, sha, transform
 
 
 @unittest.skipUnless(os.name == "nt", "Windows MSDelta")
@@ -64,6 +64,15 @@ class DeltaTests(unittest.TestCase):
         for name in ("../exit", "a\\..\\exit", "C:exit", "/exit", "\\\\host\\file", "file:stream"):
             with self.assertRaises(ValueError):
                 safe_name(name)
+
+    def test_executable_above_default_size_limit(self):
+        # MSDelta caps buffers at 32 MiB unless asked otherwise; the exe crossed it in v0.2.11.
+        size = 33 * 1024 * 1024 + 1
+        source = (b"aptools" * ((size // 7) + 1))[:size]
+        target = source[:-16] + b"0123456789abcdef"
+        delta = transform(source, target, create=True)
+        self.assertLess(len(delta), 1 << 20)
+        self.assertEqual(transform(source, delta, create=False), target)
 
 
 if __name__ == "__main__":

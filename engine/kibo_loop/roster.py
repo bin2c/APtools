@@ -265,16 +265,21 @@ class Inventory:
             y2 = min(frame.height, ly + 4)
             crop_rgb = np.array(frame.crop((x1, y1, x2, y2)).convert("RGB"))
             crop_bgr = crop_rgb[:, :, ::-1].copy()
-            raw = self._get_ocr().recognize(crop_bgr, scale=2.4).get("text", "")
-            cleaned = re.sub(r"[^一-龥]", "", raw)
-            for pfx in ("星彩", "异色", "闪光"):
-                if cleaned.startswith(pfx) and len(cleaned) > len(pfx):
-                    cleaned = cleaned[len(pfx):]
-            self._ocr_cache[key] = cleaned
-            return cleaned
-        except Exception:
-            self._ocr_cache[key] = ""
+            known = self._pending_names | self._completed_names
+            previous = None
+            for scale in (2.4, 3.4):
+                raw = self._get_ocr().recognize(crop_bgr, scale=scale).get("text", "")
+                cleaned = re.sub(r"[^一-龥]", "", raw)
+                for pfx in ("星彩", "异色", "闪光"):
+                    if cleaned.startswith(pfx) and len(cleaned) > len(pfx):
+                        cleaned = cleaned[len(pfx):]
+                if cleaned and (cleaned in known or (not self._pending_names and cleaned == previous)):
+                    self._ocr_cache[key] = cleaned
+                    return cleaned
+                previous = cleaned
             return ""
+        except Exception as exc:
+            raise RunStopped(f"奇波名称识别失败，已暂停筛选：{exc}") from exc
 
     def _choose_card_with_codex(self, frame, cards, completed, unavailable):
         if not self._codex_enabled or (not self._pending_names and not self._completed_names):
@@ -288,13 +293,8 @@ class Inventory:
                 continue
             if cname in self._completed_names:
                 continue
-            if self._pending_names:
-                matched = cname in self._pending_names or any(
-                    (cname in p or p in cname) and min(len(cname), len(p)) >= 2
-                    for p in self._pending_names
-                )
-                if not matched:
-                    continue
+            if self._pending_names and cname not in self._pending_names:
+                continue
             self._last_selected_name = cname
             return card
         return None
