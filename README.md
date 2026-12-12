@@ -24,9 +24,11 @@
 
 | 入口 | 内容 |
 | --- | --- |
-| [Windows x64 便携包][latest] | 解压即用，不装 Python、不装运行库。转发给别人时发整个 zip |
+| [Windows x64 便携包][latest] | 使用系统 WebView2，内置 Python 和 OCR。转发给别人时发整个 zip |
 | [全部版本与更新说明][releases] | 每个版本改了什么 |
 | [CNB 国内镜像][cnb] | 国内直连；应用内更新器默认优先走这里，失败自动回退 GitHub |
+
+默认下载为精简版，使用系统 WebView2。若无法启动，请运行「检查运行环境.bat」，按提示安装 [微软 WebView2](https://developer.microsoft.com/zh-cn/microsoft-edge/webview2/)。
 
 便携包已经内置 Python 视觉引擎、离线地图瓦片和奇波图鉴，首次打开不需要再联网下载素材。
 
@@ -40,10 +42,10 @@ APtools\
 ├─ 使用说明.txt
 ├─ engine\              截图定位、识别与自动化脚本
 ├─ python\              内置 Python 3.12、RapidOCR 和模型
-└─ WebView2\            内置 Microsoft WebView2 x64 运行时
+└─ public\              图鉴与角色资源
 ```
 
-必须是**扁平结构**：`APtools.exe`、`engine\`、`python\`、`WebView2\` 直接在同一层。不要把 exe 单独拖出来运行，也不要让 `engine` / `python` 落到上一级目录，否则地图、图鉴和自动任务会找不到依赖。
+必须是**扁平结构**：`APtools.exe`、`engine\`、`python\`、`public\` 直接在同一层。不要把 exe 单独拖出来运行，也不要让 `engine` / `python` 落到上一级目录，否则地图、图鉴和自动任务会找不到依赖。
 
 <a name="quickstart"></a>
 

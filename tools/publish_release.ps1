@@ -183,7 +183,7 @@ if (-not $SkipPortable) {
   New-Item -ItemType Directory -Path $PortableDir -Force | Out-Null
 
   # Never copy the working portable folder wholesale: it may contain backups and private state.
-  foreach ($runtime in @("python", "WebView2")) {
+  foreach ($runtime in @("python")) {
     $null = robocopy (Join-Path $PortableSourceDir $runtime) (Join-Path $PortableDir $runtime) /E /XD __pycache__ /XF "*.log" "*.pyc" "*.bak" /NFL /NDL /NJH /NJS /R:2 /W:1
     if ($LASTEXITCODE -ge 8) { throw "Missing or unreadable runtime: $runtime" }
   }
@@ -246,7 +246,7 @@ if (-not $SkipZip) {
 $zipCheck = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
 try {
   $zipNames = @($zipCheck.Entries | ForEach-Object { ($_.FullName -replace '\\', '/') })
-  foreach ($requiredEntry in @("APtools.exe", "engine/live_tracker.py", "engine/game_view.py", "WebView2/msedgewebview2.exe", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
+  foreach ($requiredEntry in @("APtools.exe", "engine/live_tracker.py", "engine/game_view.py", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
     if (-not ($zipNames -contains $requiredEntry)) {
       throw "Zip root is missing '$requiredEntry'. The package would not run after extraction."
     }
