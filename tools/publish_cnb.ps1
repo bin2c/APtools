@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
   Publish the current APtools version to CNB (git push + release + asset upload + manifest check).
@@ -58,7 +58,10 @@ $Version = $Version.Trim().TrimStart("v")
 if (-not $Version) { throw "Cannot determine version" }
 
 $Tag = "v$Version"
-$ZipName = "APtools-v$Version-win64-portable.zip"
+$ZipName = "APtools-v$Version-win64-lite.zip"
+if (-not (Test-Path (Join-Path $RepoRoot "release_portable\$ZipName"))) {
+  $ZipName = "APtools-v$Version-win64-portable.zip"
+}
 $ZipPath = Join-Path $RepoRoot "release_portable\$ZipName"
 $Notes = [string]$manifest.notes
 
