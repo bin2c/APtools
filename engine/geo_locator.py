@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import math
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -70,6 +71,7 @@ class TerrainMatch:
     x: float
     y: float
     scale: float
+    detailed: bool = False
 
     @property
     def position(self) -> tuple[str, float, float]:
@@ -197,6 +199,18 @@ def crop_minimap(frame: np.ndarray, circle: tuple[float, float, float]) -> np.nd
     return patch
 
 
+def terrain_detail(gray: np.ndarray) -> np.ndarray:
+    """去掉大范围明暗变化，保留等高线、河岸和道路。"""
+    return cv2.addWeighted(gray, 1, cv2.GaussianBlur(gray, (0, 0), 2.5), -1, 128)
+
+
+def detail_mask(crop: np.ndarray, clean: np.ndarray) -> np.ndarray:
+    # 飞行光晕、蓝色坐标标记和暖色任务图标会盖住等高线。
+    blue, _, red = cv2.split(crop)
+    overlay = ((blue > 155) | (red > 165)).astype(np.uint8)
+    return clean & (1 - cv2.dilate(overlay, np.ones((9, 9), np.uint8)))
+
+
 class TerrainTracker:
     """对外接口与旧实现保持一致：minimap / track / confirm / find / candidate / last。"""
 
@@ -204,13 +218,22 @@ class TerrainTracker:
     NEARBY_RECOVERY_SECONDS = NEARBY_RECOVERY_SECONDS
     SEARCH_RESULT_SECONDS = SEARCH_RESULT_SECONDS
 
-    def __init__(self, maps: dict[str, np.ndarray]):
+    def __init__(self, maps: dict[str, np.ndarray], maps_dir: Path | None = None):
         self.images: dict[str, np.ndarray] = {}
+        self.coarse_detail = {}
+        self.fine_detail = {}
+        directory = maps_dir or Path(__file__).with_name("maps_cache")
         self.integrals: dict[str, np.ndarray] = {}
         for region, bgr in maps.items():
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             valid = self._coverage(bgr)
             self.images[region] = gray
+            path = directory / f"{region}_z7_d2.jpg"
+            if path.is_file() and path.stat().st_size:
+                fine = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+                if fine is not None and fine.shape == (gray.shape[0] * 4, gray.shape[1] * 4):
+                    self.fine_detail[region] = terrain_detail(fine)
+                    self.coarse_detail[region] = terrain_detail(gray)
             self.integrals[region] = cv2.integral((valid > 0).astype(np.float32))
         self.reset()
 
@@ -288,8 +311,8 @@ class TerrainTracker:
 
     def _peaks(self, region: str, scale: float, template, mask, half,
                around: tuple[float, float, float] | None = None,
-               count: int = 1, distinct: float = 44.0) -> list[TerrainMatch]:
-        image = self.images[region]
+               count: int = 1, distinct: float = 44.0, detail=False) -> list[TerrainMatch]:
+        image = self.coarse_detail[region] if detail else self.images[region]
         height, width = image.shape
         left = top = 0
         if around is not None:
@@ -359,14 +382,58 @@ class TerrainTracker:
             return replace(ranked[0], score=ranked[0].score)
         return replace(ranked[0], score=ranked[0].score)
 
+    def _fine_match(self, anchor, template, mask, half, radius):
+        # 对外始终使用 d8 坐标，只有此处在 d2 像素上搜索。
+        image = self.fine_detail[anchor.region]
+        cx, cy = round(anchor.x * 4), round(anchor.y * 4)
+        pad = half + math.ceil(radius * 4)
+        left, top = max(0, cx - pad), max(0, cy - pad)
+        source = image[top:cy + pad + 1, left:cx + pad + 1]
+        if min(source.shape) < template.shape[0]:
+            return None
+        scores = cv2.matchTemplate(source, template, cv2.TM_CCOEFF_NORMED, mask=mask)
+        scores[~np.isfinite(scores) | (scores > 1.001)] = -np.inf
+        _, score, _, (px, py) = cv2.minMaxLoc(scores)
+        x, y = (left + px + half) / 4, (top + py + half) / 4
+        if not math.isfinite(score) or math.hypot(x - anchor.x, y - anchor.y) > radius:
+            return None
+        return TerrainMatch(score, anchor.region, x, y, anchor.scale, detailed=True)
+
+    def _detail_search(self, crop, clean, scale):
+        mask = detail_mask(crop, clean)
+        if np.count_nonzero(mask) < MIN_USABLE_FRACTION * np.count_nonzero(base_mask()):
+            return None
+        small, small_mask, half = self._template(crop, mask, scale)
+        small = terrain_detail(small)
+        candidates = []
+        for region in self.coarse_detail:
+            candidates.extend(self._peaks(region, scale, small, small_mask, half,
+                                          count=3, distinct=12, detail=True))
+        fine, fine_mask, half = self._template(crop, mask, scale * 4)
+        fine = terrain_detail(fine)
+        verified = []
+        for candidate in self._distinct(candidates, 6, radius=12):
+            hit = self._fine_match(candidate, fine, fine_mask, half, 4)
+            if hit is not None:
+                verified.append(hit)
+        verified.sort(key=lambda hit: hit.score, reverse=True)
+        if not verified or verified[0].score < GLOBAL_SCORE:
+            return None
+        if len(verified) > 1 and verified[0].score - verified[1].score < GLOBAL_MARGIN:
+            return None
+        return verified[0]
+
     # ── 全局搜索 ────────────────────────────────────────────────────────
     def find(self, crop: np.ndarray) -> TerrainMatch | None:
-        self.visible = minimap_visible(crop)
-        if not self.visible:
+        if not minimap_visible(crop):
             return None
         crop, clean, _, fogged = self._prepare(crop)
         if fogged:
             return None
+        if self.fine_detail and len(self.fine_detail) == len(self.images):
+            best = self._detail_search(crop, clean, SCALES[0])
+            if best is not None:
+                return best
         best = self._rank(crop, clean, SCALES)
         if best is not None:
             return best
@@ -402,6 +469,13 @@ class TerrainTracker:
     # ── 局部跟踪 ────────────────────────────────────────────────────────
     def _local(self, crop: np.ndarray, clean: np.ndarray, anchor: TerrainMatch,
                radius: float) -> TerrainMatch | None:
+        if anchor.detailed:
+            usable = detail_mask(crop, clean)
+            if np.count_nonzero(usable) < MIN_USABLE_FRACTION * np.count_nonzero(base_mask()):
+                return None
+            # 长时间丢失交给异步全图搜索，避免前台逐帧扫描超大窗口。
+            fine, mask, half = self._template(crop, usable, anchor.scale * 4)
+            return self._fine_match(anchor, terrain_detail(fine), mask, half, min(radius, 48))
         template, mask, half = self._template(crop, clean, anchor.scale)
         hits = self._peaks(anchor.region, anchor.scale, template, mask, half,
                            around=(anchor.x, anchor.y, radius), count=2)
@@ -419,7 +493,7 @@ class TerrainTracker:
         if self.last is None or not self.visible:
             return None
         age = now - self.last_at
-        if age > self.NEARBY_RECOVERY_SECONDS:
+        if age > self.NEARBY_RECOVERY_SECONDS or (self.last.detailed and age > HOLD_SECONDS):
             return None
         anchor = self.last
         dt = max(0.0, age)
@@ -431,12 +505,13 @@ class TerrainTracker:
         if hit is None:
             return None
         distance = math.hypot(hit.x - anchor.x, hit.y - anchor.y)
-        if hit.score < TRACK_SCORE or distance > radius:
+        minimum = GLOBAL_SCORE if age > 0.5 else TRACK_SCORE
+        if hit.score < minimum or distance > radius:
             return None
         return self.accept(hit, now)
 
     def confirm(self, proposal: TerrainMatch | None, crop: np.ndarray, sampled: float, now: float):
-        if proposal is None or now - sampled > self.SEARCH_RESULT_SECONDS:
+        if proposal is None or not minimap_visible(crop) or now - sampled > self.SEARCH_RESULT_SECONDS:
             self.candidate = None
             return None
         crop, clean, _, fogged = self._prepare(crop)

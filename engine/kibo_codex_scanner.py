@@ -6,12 +6,13 @@ APtools 「星临图志」自动扫描采集器（奇波图鉴助手）
   2. 逐张识别左侧编号/名称（NO.x 名称）及未解锁状态；
   3. 识别右侧面板「生态记录」中的主动战斗技能释放次数（如 0/3、3/10、25/50、50次已完成）
      与底部「星结奖励」完成次数（星结奖励已全部领取完成 => 5/5；还可获取 X 次数奖励 => 5-X / 5）；
-  4. 自动点击下方横排图鉴条或滚轮/拖拽向右翻页，逐条实时通过 stdout JSON 回传结果并支持随时停止。
+  4. 按第 1、3、2 行扫描，展开图鉴选择后拖到下一页，逐条实时通过 stdout JSON 回传结果并支持随时停止。
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import ctypes as ct
 from ctypes import wintypes as wt
 import json
@@ -51,9 +52,9 @@ from resource_updater import (
 # Normalized anchor coordinates (calibrated from 2560x1440 Bandicam recording)
 ESC_CODEX_BTN = (0.6992, 0.8998)     # ESC 菜单底栏「星临图志」图标
 GRID_FIRST_CARD = (0.1056, 0.2088)   # 图志网格首张卡片「NO.1」
-STRIP_HOVER_POS = (0.5200, 0.8820)   # 详情页底部奇波卡片条中心
 STRIP_CARD_Y = 0.8820
 STRIP_CARD_STEP_X = 221.0 / 2560.0   # 底部每张卡片固定间距 (~0.08633)
+FIRST_CARD_X = 0.211
 
 # Normalized crop boxes: (x1, y1, x2, y2)
 BOX_TOP_TITLE = (0.030, 0.018, 0.145, 0.068)         # 左上「星临图志」页标题
@@ -113,24 +114,7 @@ def _crop_norm(frame: np.ndarray, box: tuple[float, float, float, float]) -> np.
     return frame[y1:y2, x1:x2]
 
 
-def _mouse_wheel_at(rect: tuple[int, int, int, int], norm_x: float, norm_y: float, delta: int) -> None:
-    left, top, w, h = rect
-    sx = int(round(left + norm_x * w))
-    sy = int(round(top + norm_y * h))
-    vx = USER32.GetSystemMetrics(76)
-    vy = USER32.GetSystemMetrics(77)
-    vw = max(1, USER32.GetSystemMetrics(78))
-    vh = max(1, USER32.GetSystemMetrics(79))
-    nx = int(round((sx - vx) * 65535 / max(1, vw - 1)))
-    ny = int(round((sy - vy) * 65535 / max(1, vh - 1)))
-    move = _Input(0, _InputUnion(mi=_MouseInput(nx, ny, 0, 0xC001, 0, 0)))
-    wheel = _Input(0, _InputUnion(mi=_MouseInput(0, 0, wt.DWORD(delta & 0xFFFFFFFF), 0x0800, 0, 0)))
-    send_input(move)
-    time.sleep(0.05)
-    send_input(wheel)
-
-
-def _drag_horizontal(
+def _pointer_gesture(
     rect: tuple[int, int, int, int],
     x_from: float,
     x_to: float,
@@ -156,16 +140,18 @@ def _drag_horizontal(
     send_input(_Input(0, _InputUnion(mi=_MouseInput(ax0, ay0, 0, 0xC001, 0, 0))))
     time.sleep(0.05)
     send_input(_Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0002, 0, 0))))  # LEFTDOWN
-    time.sleep(0.03)
-    for i in range(1, steps + 1):
-        t = i / steps
-        ax, ay = to_abs(x_from + (x_to - x_from) * t, norm_y)
-        send_input(_Input(0, _InputUnion(mi=_MouseInput(ax, ay, 0, 0xC001, 0, 0))))
-        time.sleep(0.020)
-    # Pause before releasing mouse button to kill UI scroll-view inertia/momentum
-    if hold_before_release > 0:
-        time.sleep(hold_before_release)
-    send_input(_Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0004, 0, 0))))  # LEFTUP
+    try:
+        time.sleep(0.03)
+        for i in range(1, steps + 1):
+            t = i / steps
+            ax, ay = to_abs(x_from + (x_to - x_from) * t, norm_y)
+            send_input(_Input(0, _InputUnion(mi=_MouseInput(ax, ay, 0, 0xC001, 0, 0))))
+            time.sleep(0.020)
+        # Pause before releasing mouse button to kill UI scroll-view inertia/momentum
+        if hold_before_release > 0:
+            time.sleep(hold_before_release)
+    finally:
+        send_input(_Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0004, 0, 0))))  # LEFTUP
 
 
 def normalize_codex_code(raw: str) -> str | None:
@@ -382,20 +368,22 @@ def inspect_detail_frame(
     frame: np.ndarray,
     ocr: BoxOcrWorker,
     fallback_code: str | None = None,
+    title_text: str | None = None,
 ) -> dict:
-    title_crop = _crop_norm(frame, BOX_DETAIL_TITLE)
-    title_res = ocr.recognize(title_crop, scale=1.5)
-    codex_no, name = parse_title_text(title_res.get("text", ""), fallback_code=fallback_code)
+    if title_text is None:
+        title_text = ocr.recognize(_crop_norm(frame, BOX_DETAIL_TITLE), scale=1.5).get("text", "")
+    codex_no, name = parse_title_text(title_text, fallback_code=fallback_code)
 
     lock_crop = _crop_norm(frame, BOX_LOCK_HINT)
     lock_txt = re.sub(r"\s+", "", ocr.recognize(lock_crop, scale=1.4).get("text", ""))
     is_locked = "解锁该条目" in lock_txt or "相遇解锁" in lock_txt
 
-    if is_locked and not name:
+    if is_locked:
         return {
             "codexNo": codex_no or "",
             "name": name,
             "unlocked": False,
+            "lockedConfirmed": True,
             "rankLabel": "",
             "skillCasts": 0,
             "skillMissionTarget": 50,
@@ -437,6 +425,7 @@ def inspect_detail_frame(
         "codexNo": codex_no or "",
         "name": name,
         "unlocked": unlocked,
+        "lockedConfirmed": is_locked,
         "rankLabel": rank_label,
         "skillCasts": skill_casts,
         "skillMissionTarget": skill_stage_target,
@@ -575,158 +564,472 @@ def _grab_settled_frame(cap: ContinuousWindowCapture, wait_s: float = 0.85) -> n
     return last
 
 
-def _find_active_card_x(
-    frame: np.ndarray,
-    cards: list[tuple[str, float]],
-    current_code: str | None,
-    hint_x: float | None = None,
-) -> float | None:
-    # 1. Exact codexNo match in OCR strip cards (most accurate when visible)
-    if current_code:
-        for code, cx_norm in cards:
-            if code == current_code and 0.175 <= cx_norm <= 0.850:
-                return cx_norm
+def _catalog_codes() -> list[str]:
+    default = Path(_ENGINE_DIR).parent / "public/kibo-assets/kibo-catalog.json"
+    path = Path(os.environ.get("APTOOLS_CODEX_CATALOG", default))
+    if not path.is_file():
+        return []
+    items = json.loads(path.read_text(encoding="utf-8-sig"))["items"]
+    return list(dict.fromkeys(item["codexNo"] for item in items if item.get("codexNo")))
 
-    # 2. Rim-only gold selection border detection (top 26% + bottom 26% of strip,
-    #    avoiding portraits in the middle while tolerating vertical padding) with a 1-card-wide matched filter.
-    strip_crop = _crop_norm(frame, BOX_BOTTOM_STRIP)
-    sh, sw = strip_crop.shape[:2]
-    if sh >= 12 and sw >= 40:
-        hsv = cv2.cvtColor(strip_crop, cv2.COLOR_BGR2HSV)
-        rim_h = max(6, int(round(sh * 0.26)))
-        rim_top = hsv[:rim_h, :]
-        rim_bot = hsv[sh - rim_h:, :]
-        gold_top = (
-            (rim_top[:, :, 0] >= 12)
-            & (rim_top[:, :, 0] <= 34)
-            & (rim_top[:, :, 1] >= 70)
-            & (rim_top[:, :, 2] >= 155)
-        )
-        gold_bot = (
-            (rim_bot[:, :, 0] >= 12)
-            & (rim_bot[:, :, 0] <= 34)
-            & (rim_bot[:, :, 1] >= 70)
-            & (rim_bot[:, :, 2] >= 155)
-        )
-        col_signal = (gold_top.sum(axis=0) + gold_bot.sum(axis=0)).astype(np.float32)
-        w_span = BOX_BOTTOM_STRIP[2] - BOX_BOTTOM_STRIP[0]
-        win = max(12, int(round((STRIP_CARD_STEP_X * 0.82 / w_span) * sw)))
-        if win < sw:
-            kernel = np.ones(win, dtype=np.float32)
-            conv = np.convolve(col_signal, kernel, mode="valid")
-            best_idx = int(np.argmax(conv))
-            best_val = float(conv[best_idx])
-            if best_val >= max(12.0, win * 0.18):
-                center_in_crop = best_idx + win * 0.5
-                return BOX_BOTTOM_STRIP[0] + (center_in_crop / float(sw)) * w_span
 
-    # 3. Fallback to last known clicked x position when strip has not scrolled
-    if hint_x is not None and 0.175 <= hint_x <= 0.850:
-        return hint_x
-    # 4. At the very beginning (NO.1), the first card sits at the left edge of the strip
-    if current_code == "NO.1":
-        return 0.215
+def _fresh_frame(cap, since, deadline, stop_flag):
+    while not stop_flag.is_set() and time.monotonic() < deadline:
+        sample = cap.latest
+        if sample is not None and sample[0] > since:
+            frame = cap.wait_frame(timeout=0.1)
+            if frame is not None and not _is_dark_transition(frame):
+                return frame
+            since = sample[0]
+        stop_flag.wait(0.025)
     return None
 
 
-def _crop_active_card_template(strip_crop: np.ndarray, cur_cx_norm: float) -> np.ndarray | None:
-    """截取当前选中卡片的模板，用于翻页后通过模板匹配精确定位其新位置（避免漏扫）。"""
-    sh, sw = strip_crop.shape[:2]
-    w_span = BOX_BOTTOM_STRIP[2] - BOX_BOTTOM_STRIP[0]
-    rel_cx = (cur_cx_norm - BOX_BOTTOM_STRIP[0]) / max(1e-6, w_span)
-    cx_px = int(round(rel_cx * sw))
-    half_w = max(14, int(round((STRIP_CARD_STEP_X * 0.40 / w_span) * sw)))
-    x1 = max(0, cx_px - half_w)
-    x2 = min(sw, cx_px + half_w)
-    if x2 - x1 < 20 or sh < 20:
+def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
+    """Require two separately captured frames with the same new title and settled tasks."""
+    started = time.monotonic()
+    deadline = started + timeout
+    hard_limit = deadline + 0.55
+    since = started + 0.09
+    candidate = None
+    while not stop_flag.is_set():
+        frame = _fresh_frame(cap, since, deadline, stop_flag)
+        if frame is None:
+            return None
+        since = time.monotonic()
+        if _panel_page(frame) is not None:
+            candidate = None
+            continue
+        crop = _crop_norm(frame, BOX_DETAIL_TITLE)
+        if candidate is None and since - started > 0.45:
+            crop = cv2.convertScaleAbs(crop, alpha=1.35, beta=-40)
+        title = ocr.recognize(crop, scale=1.6 if candidate is None else 1.9).get("text", "")
+        code, name = parse_title_text(title)
+        if not code or code == previous:
+            candidate = None
+            continue
+        panel = cv2.resize(_crop_norm(frame, BOX_ECO_MISSIONS), (150, 96))
+        if candidate is not None:
+            old_code, old_panel = candidate
+            if code == old_code and cv2.absdiff(panel, old_panel).mean() < 6:
+                if name or "解锁" in ocr.recognize(_crop_norm(frame, BOX_LOCK_HINT), scale=1.5).get("text", ""):
+                    return frame, title
+        else:
+            deadline = min(hard_limit, max(deadline, time.monotonic() + 0.45))
+        candidate = code, panel
+    return None
+
+
+# The expandable 图鉴选择 panel has its own grid, distinct from the initial 图志 list.
+PANEL_PAGES = 9  # One selected marker and eight dots in the recorded panel.
+ROW_ORDER = (0, 2, 1)
+ROW_Y = (494, 724, 954)
+EXPAND_BUTTON = (2218 / 2560, 1275 / 1440)
+
+
+def _panel_page(frame):
+    """Read the white active-page pill only when the panel header is visible."""
+    title = _crop_norm(frame, (1200/2560, 229/1440, 1360/2560, 260/1440))
+    if cv2.cvtColor(title, cv2.COLOR_BGR2GRAY).std() < 20:
         return None
-    # Trim 8% top/bottom margin so slight vertical jitter won't hurt template score
-    y1 = max(0, int(round(sh * 0.06)))
-    y2 = min(sh, int(round(sh * 0.94)))
-    return strip_crop[y1:y2, x1:x2].copy()
+    bar = _crop_norm(frame, (1130/2560, 1220/1440, 1400/2560, 1254/1440))
+    gray = cv2.resize(cv2.cvtColor(bar, cv2.COLOR_BGR2GRAY), (270, 34))
+    stats = cv2.connectedComponentsWithStats((gray > 237).astype(np.uint8))[2]
+    for x, y, width, height, _ in stats[1:]:
+        if 41 <= width <= 56 and 4 <= height <= 12 and abs(y + height / 2 - 16) <= 4:
+            index = (x + width / 2 - 55.5) / 15.35
+            if abs(index - round(index)) < 0.3 and 0 <= round(index) < PANEL_PAGES:
+                return round(index)
+    return None
 
 
-def _locate_template_x(strip_after: np.ndarray, template: np.ndarray | None) -> tuple[float | None, float]:
-    if template is None:
-        return None, 0.0
-    sh, sw = strip_after.shape[:2]
-    th, tw = template.shape[:2]
-    if th >= sh or tw >= sw or tw < 16:
-        return None, 0.0
-    res = cv2.matchTemplate(strip_after, template, cv2.TM_CCOEFF_NORMED)
-    _, max_val, _, max_loc = cv2.minMaxLoc(res)
-    if max_val < 0.70:
-        return None, float(max_val)
-    center_px = float(max_loc[0]) + tw * 0.5
-    w_span = BOX_BOTTOM_STRIP[2] - BOX_BOTTOM_STRIP[0]
-    cx_norm = BOX_BOTTOM_STRIP[0] + (center_px / max(1.0, float(sw))) * w_span
-    return cx_norm, float(max_val)
+def _panel_gray(frame):
+    area = _crop_norm(frame, (0, 360/1440, 1, 1080/1440))
+    return cv2.resize(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), (1280, 360), interpolation=cv2.INTER_AREA)
 
 
-def _detail_page_changed(
-    prev_frame: np.ndarray,
-    next_frame: np.ndarray,
-    prev_code: str | None,
-    next_code: str | None,
-) -> bool:
-    # When both OCR codes are available, trust them directly (3D background motion can skew pixel diff)
-    if prev_code and next_code:
-        return next_code != prev_code
-    prev_title = _crop_norm(prev_frame, BOX_DETAIL_TITLE)
-    next_title = _crop_norm(next_frame, BOX_DETAIL_TITLE)
-    if prev_title.shape == next_title.shape:
-        diff = float(np.mean(cv2.absdiff(prev_title, next_title)))
-        if diff >= 8.0:
-            return True
-    return False
+def _row_size(panel, row):
+    cy = (ROW_Y[row] - 360) // 2
+    for col in reversed(range(8)):
+        cx = 264 + 106 * col
+        if panel[cy-42:cy+42, cx-33:cx+33].std() >= 25:
+            return col + 1
+    return 0
 
 
-def _click_and_verify_step(
-    cap: ContinuousWindowCapture,
-    ocr: BoxOcrWorker,
-    hwnd: int,
-    rect: tuple[int, int, int, int],
-    click_x_norm: float,
-    prev_frame: np.ndarray,
-    prev_code: str | None,
-    allow_nudge_retry: bool = True,
-) -> tuple[bool, np.ndarray | None, str | None, float]:
-    """点击指定横坐标的卡片，验证详情页确实切换；若未切换（例如未解锁卡片不可点）最多微调重试一次，绝不原地死循环。"""
-    click_x = max(0.180, min(0.848, click_x_norm))
-    cur_rect = visible_client(hwnd) or rect
-    click_client(cur_rect, click_x * cur_rect[2], STRIP_CARD_Y * cur_rect[3])
-    cand_frame = _grab_settled_frame(cap, wait_s=0.68)
-    if cand_frame is None:
-        return False, None, None, click_x
-    cand_code = normalize_codex_code(
-        ocr.recognize(_crop_norm(cand_frame, BOX_DETAIL_TITLE), scale=1.6).get("text", "")
-    )
-    if _detail_page_changed(prev_frame, cand_frame, prev_code, cand_code):
-        return True, cand_frame, cand_code, click_x
-
-    if not allow_nudge_retry:
-        return False, cand_frame, cand_code, click_x
-
-    # Retry once slightly to the right/lower in case first click landed on card gap
-    retry_x = min(0.848, click_x + STRIP_CARD_STEP_X * 0.20)
-    cur_rect = visible_client(hwnd) or rect
-    click_client(cur_rect, retry_x * cur_rect[2], (STRIP_CARD_Y + 0.012) * cur_rect[3])
-    cand_frame2 = _grab_settled_frame(cap, wait_s=0.68)
-    if cand_frame2 is None:
-        return False, cand_frame, cand_code, retry_x
-    cand_code2 = normalize_codex_code(
-        ocr.recognize(_crop_norm(cand_frame2, BOX_DETAIL_TITLE), scale=1.6).get("text", "")
-    )
-    if _detail_page_changed(prev_frame, cand_frame2, prev_code, cand_code2):
-        return True, cand_frame2, cand_code2, retry_x
-    return False, cand_frame2, cand_code2, retry_x
+def _wait_panel(cap, stop_flag, expected=None):
+    deadline = time.monotonic() + 3.5
+    since = time.monotonic()
+    previous = None
+    while not stop_flag.is_set():
+        frame = _fresh_frame(cap, since, deadline, stop_flag)
+        if frame is None:
+            break
+        since = time.monotonic()
+        page = _panel_page(frame)
+        if page is None or (expected is not None and page != expected):
+            previous = None
+            continue
+        gray = _panel_gray(frame)
+        if (previous is not None and previous[0] == page
+                and cv2.absdiff(previous[1], gray).mean() < 3 and _row_size(gray, 0)):
+            return page, gray
+        previous = page, gray
+    if stop_flag.is_set():
+        raise InterruptedError
+    target = "图鉴选择" if expected is None else f"图鉴选择第 {expected + 1} 页"
+    raise RuntimeError(f"{target} 未停稳或页码未确认，已停止点击")
 
 
-def _strip_moved(prev_strip: np.ndarray, next_strip: np.ndarray) -> bool:
-    if prev_strip.shape != next_strip.shape:
-        return True
-    diff = cv2.absdiff(prev_strip, next_strip)
-    return float(np.mean(diff)) >= 2.8
+def _check_focus(cap, hwnd, stop_flag):
+    if stop_flag.is_set():
+        raise InterruptedError
+    rect = visible_client(hwnd)
+    if not rect or USER32.GetForegroundWindow() != hwnd:
+        raise RuntimeError("游戏窗口失去焦点，已停止图鉴扫描")
+    return cap.input_rect(rect)
+
+
+def _tap_card(rect, x, y):
+    _pointer_gesture(rect, x, x, y, steps=0, hold_before_release=0.04)
+
+
+def _open_panel(cap, hwnd, stop_flag):
+    rect = _check_focus(cap, hwnd, stop_flag)
+    x, y = EXPAND_BUTTON
+    _tap_card(rect, x, y)
+    try:
+        return _wait_panel(cap, stop_flag)
+    except RuntimeError:
+        latest = cap.wait_frame(timeout=0.5)
+        if latest is None or _panel_page(latest) is not None:
+            raise
+        rect = _check_focus(cap, hwnd, stop_flag)
+        click_client(rect, x * rect[2], y * rect[3])
+        return _wait_panel(cap, stop_flag)
+
+
+def _change_panel_page(cap, hwnd, stop_flag, page, direction):
+    rect = _check_focus(cap, hwnd, stop_flag)
+    start, end = (0.75, 0.25) if direction > 0 else (0.25, 0.75)
+    _pointer_gesture(rect, start, end, 0.50, steps=14, hold_before_release=0.10)
+    try:
+        return _wait_panel(cap, stop_flag, page + direction)
+    except RuntimeError:
+        actual, panel = _wait_panel(cap, stop_flag)
+        if actual == page + direction:
+            return actual, panel
+        # A missed gesture and an overshoot need opposite corrections.
+        rect = _check_focus(cap, hwnd, stop_flag)
+        delta = page + direction - actual
+        if abs(delta) != 1:
+            raise
+        _pointer_gesture(rect, 0.5 + 0.22 * delta, 0.5 - 0.22 * delta, 0.50,
+                         steps=18, hold_before_release=0.14)
+        return _wait_panel(cap, stop_flag, page + direction)
+
+
+def _row_origin(panel, row, count, frame):
+    """Check selected portraits and determine where the row starts in the detail strip."""
+    strip = _crop_norm(frame, BOX_BOTTOM_STRIP)
+    gray = cv2.resize(cv2.cvtColor(strip, cv2.COLOR_BGR2GRAY), (877, 112), interpolation=cv2.INTER_AREA)
+    y = (ROW_Y[row] - 360) // 2
+    offsets = []
+    for col in range(min(count, 5)):
+        x = 264 + 106 * col
+        portrait = panel[y-20:y+36, x-28:x+28]
+        if portrait.std() < 18:
+            continue
+        scores = cv2.matchTemplate(gray, portrait, cv2.TM_CCOEFF_NORMED)
+        _, score, _, (left, _) = cv2.minMaxLoc(scores)
+        if score >= 0.69:
+            offset = (435 + 2 * (left + 28) - 221 * col) / 2560
+            if 0.18 <= offset <= (0.245 if count == 8 else 0.85):
+                offsets.append(offset)
+    if not offsets:
+        return None
+    origin = float(np.median(offsets))
+    if sum(abs(x - origin) < 0.012 for x in offsets) < min(3, count):
+        return None
+    return origin
+
+
+def _select_row(cap, ocr, hwnd, stop_flag, panel, row, count, page):
+    rect = _check_focus(cap, hwnd, stop_flag)
+    _tap_card(rect, 528 / 2560, ROW_Y[row] / 1440)
+    result = _read_changed_card(cap, ocr, None, stop_flag, 1.1)
+    if result is None and not stop_flag.is_set():
+        latest = cap.wait_frame(timeout=0.5)
+        if latest is not None and _panel_page(latest) == page:
+            _wait_panel(cap, stop_flag, page)
+            rect = _check_focus(cap, hwnd, stop_flag)
+            click_client(rect, 528 / 2560 * rect[2], ROW_Y[row] / 1440 * rect[3])
+        result = _read_changed_card(cap, ocr, None, stop_flag, 2.2)
+    if stop_flag.is_set():
+        raise InterruptedError
+    if result is not None:
+        frame, title = result
+        origin = _row_origin(panel, row, count, frame)
+        if origin is not None:
+            return (frame, title, origin), None
+
+    # A slow title and an ignored tap look identical to the OCR reader.
+    latest = cap.wait_frame(timeout=0.6)
+    if latest is None:
+        raise RuntimeError("未收到图鉴画面，已保留断点")
+    if _panel_page(latest) is not None:
+        _, stable = _wait_panel(cap, stop_flag, page)
+        _log(f"panel still open page={page+1} row={row+1}")
+        return None, stable
+    origin = _row_origin(panel, row, count, latest)
+    if origin is not None:
+        if result is None:
+            _log(f"retry strip first page={page+1} row={row+1} origin={origin:.3f}")
+            rect = _check_focus(cap, hwnd, stop_flag)
+            click_client(rect, origin * rect[2], STRIP_CARD_Y * rect[3])
+        retry = _read_changed_card(cap, ocr, None, stop_flag, 1.4)
+        if retry is not None:
+            frame, title = retry
+            origin = _row_origin(panel, row, count, frame)
+            if origin is not None:
+                return (frame, title, origin), None
+    if stop_flag.is_set():
+        raise InterruptedError
+    latest = cap.wait_frame(timeout=0.6)
+    if latest is None:
+        raise RuntimeError("详情画面中断，已保留断点")
+    if _panel_page(latest) is not None:
+        _, stable = _wait_panel(cap, stop_flag, page)
+    else:
+        matched = _row_origin(panel, row, count, latest) is not None
+        if not matched and _detect_codex_screen(latest, ocr)[0] != "detail":
+            raise RuntimeError(f"第 {page+1} 页第 {row+1} 行画面无法定位，已保留断点")
+        _log(f"row unconfirmed page={page+1} row={row+1} portraits={matched}")
+        opened, stable = _open_panel(cap, hwnd, stop_flag)
+        if opened != page:
+            raise RuntimeError("重新展开后页码变化，已保留断点")
+    return None, stable
+
+
+def _scan_details(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag, scanned):
+    # Each OCR worker owns its own pipe. Only one detail image can be pending.
+    detail_ocr = BoxOcrWorker()
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
+                        scanned, pool, detail_ocr)
+    finally:
+        detail_ocr.close()
+
+
+def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
+                scanned, pool, detail_ocr):
+    catalog = _catalog_codes()
+    snapshot = json.loads(os.environ["APTOOLS_SCAN_CHECKPOINT"]) if mode == "resume" else {}
+    done = {int(slot): code for slot, code in snapshot.get("slots", {}).items()}
+    seen = set(done.values())
+    restored = len(seen)
+    start_page = snapshot.get("startPage", 0)
+    target_page = start_page
+    if done:
+        # Earlier OCR gaps should not send an interrupted scan back to page one.
+        target_page = max(start_page, max(done) // 24)
+        if target_page >= PANEL_PAGES:
+            raise RuntimeError("断点页码超出图鉴范围，请重新扫描")
+        if target_page < PANEL_PAGES - 1 and all(
+            slot in done for slot in range(target_page * 24, (target_page + 1) * 24)
+        ):
+            target_page += 1
+        emit({"type": "status", "message": f"已恢复 {restored} 条，从第 {target_page+1} 页继续核对"})
+    expanded = _panel_page(frame) is not None
+    first = None
+    initial = ""
+    if not expanded:
+        initial = ocr.recognize(_crop_norm(frame, BOX_DETAIL_TITLE), scale=1.6).get("text", "")
+        first, first_name = parse_title_text(initial)
+        if not first or not first_name:
+            result = _read_changed_card(cap, ocr, None, stop_flag, 1.6)
+            if result:
+                frame, initial = result
+                first, _ = parse_title_text(initial)
+            elif not stop_flag.is_set():
+                latest = cap.wait_frame(timeout=0.6)
+                if latest is None:
+                    raise RuntimeError("首张画面未加载，已保留上次断点")
+                expanded = _panel_page(latest) is not None
+                if not expanded:
+                    kind, _ = _detect_codex_screen(latest, ocr)
+                    if kind == "grid":
+                        rect = _check_focus(cap, hwnd, stop_flag)
+                        click_client(rect, GRID_FIRST_CARD[0] * rect[2], GRID_FIRST_CARD[1] * rect[3])
+                        result = _read_changed_card(cap, ocr, None, stop_flag, 2.3)
+                        if not result:
+                            raise RuntimeError("首张二次打开失败，已保留上次断点")
+                        frame, initial = result
+                        first, _ = parse_title_text(initial)
+                    elif kind == "detail":
+                        # Re-enter through the verified panel if the title was unreadable.
+                        first = None
+                    else:
+                        raise RuntimeError("未确认图鉴页面，已保留上次断点")
+
+    pending = None
+
+    def flush():
+        nonlocal pending
+        if pending is None:
+            return
+        code, name, position, future = pending
+        pending = None
+        item = future.result()
+        if not item["unlocked"] and not item["lockedConfirmed"]:
+            _log(f"unconfirmed title {code}")
+            seen.discard(code)
+            return
+        item.pop("lockedConfirmed", None)
+        done[position] = code
+        scanned.append(item)
+        emit({"type": "item", "index": restored + len(scanned), "slot": position, "startPage": start_page, "item": item,
+              "message": f"已扫描 {code} {name or '未解锁'} · 技能 {item['skillCasts']}/{item['targetCasts']} · "
+                         f"星结 {item['starBondCount']}/{item['starBondTarget']}"
+                         + (f" · 等级 {item['levelCurrent']}/{item['levelTarget']}" if item.get("levelTarget") else "")
+                         + (f" · 潜能 {item['potentialCount']}/{item['potentialTarget']}" if item.get("potentialTarget") else "")})
+
+    def record(image, title, position):
+        nonlocal pending
+        code, name = parse_title_text(title)
+        if not code or code in seen or code in skip_set:
+            return
+        flush()
+        seen.add(code)
+        pending = code, name, position, pool.submit(inspect_detail_frame, image, detail_ocr, title_text=title)
+
+    if stop_flag.is_set():
+        return
+    reached_end = False
+    page = 0
+    panel = None
+    try:
+        if expanded:
+            page, panel = _wait_panel(cap, stop_flag)
+        elif first != "NO.1" or done:
+            page, panel = _open_panel(cap, hwnd, stop_flag)
+        if mode == "current_view":
+            start_page = target_page = page
+        expected_codes = catalog[start_page * 24:]
+        deferred = {p for p in range(start_page, target_page)
+                    if any(i not in done for i in range(p * 24, (p + 1) * 24))}
+        def destinations():
+            yield from range(target_page, PANEL_PAGES)
+            if deferred:
+                emit({"type": "status", "message": "已到末页，回查未核实的卡位"})
+                yield from sorted(deferred, reverse=True)
+
+        for destination in destinations():
+            if len(seen) >= max_cards or stop_flag.is_set():
+                break
+            if page != destination and panel is None:
+                opened, panel = _open_panel(cap, hwnd, stop_flag)
+                if opened != page:
+                    raise RuntimeError("图鉴页码变化，已停止翻页")
+            while page != destination:
+                direction = 1 if page < destination else -1
+                page, panel = _change_panel_page(cap, hwnd, stop_flag, page, direction)
+            for row in ROW_ORDER:
+                if restored and expected_codes and all(code in seen or code in skip_set for code in expected_codes):
+                    reached_end = True
+                    break
+                if len(seen) >= max_cards or stop_flag.is_set():
+                    break
+                base = page * 24 + row * 8
+                if all(base + slot in done for slot in range(8)):
+                    continue
+                if panel is None and page == 0 and row == 0 and not done:
+                    title, origin, count = initial, FIRST_CARD_X, 8
+                else:
+                    if panel is None:
+                        opened, panel = _open_panel(cap, hwnd, stop_flag)
+                        if opened != page:
+                            raise RuntimeError(f"展开后页码变化，预期第 {page+1} 页，实际第 {opened+1} 页")
+                    count = _row_size(panel, row)
+                    if not count:
+                        _log(f"empty page={page+1} row={row+1}")
+                        continue
+                    selected, panel = _select_row(cap, ocr, hwnd, stop_flag, panel, row, count, page)
+                    if selected is None:
+                        deferred.add(page)
+                        emit({"type": "status", "message": f"第 {page+1} 页第 {row+1} 行未核实，先扫其他行"})
+                        continue
+                    frame, title, origin = selected
+                current, _ = parse_title_text(title)
+                if base in done and current != done[base]:
+                    raise RuntimeError("当前行首张与保存的断点不符，请检查图鉴筛选后继续")
+                record(frame, title, base)
+                _log(f"page={page+1} row={row+1} count={count} first={current} origin={origin:.3f}")
+                cards = []
+                if skip_set:
+                    strip = _crop_norm(frame, BOX_BOTTOM_STRIP)
+                    lines = ocr.recognize(strip, scale=1.5).get("lines", [])
+                    cards = parse_bottom_strip_cards(lines, strip.shape[1])
+                for slot in range(1, count):
+                    if stop_flag.is_set() or len(seen) >= max_cards:
+                        break
+                    if base + slot in done:
+                        continue
+                    x = origin + slot * STRIP_CARD_STEP_X
+                    if x > 0.85:
+                        raise RuntimeError("卡片超出详情条，已停止点击")
+                    x = min(x, 0.814)
+                    if any(code in skip_set and abs(cx - x) < 0.024 for code, cx in cards):
+                        continue
+                    for attempt, timeout in enumerate((0.48, 1.10)):
+                        rect = _check_focus(cap, hwnd, stop_flag)
+                        if attempt:
+                            click_client(rect, x * rect[2], STRIP_CARD_Y * rect[3])
+                        else:
+                            _tap_card(rect, x, STRIP_CARD_Y)
+                        result = _read_changed_card(cap, ocr, current, stop_flag, timeout)
+                        if result is None:
+                            continue
+                        frame, title = result
+                        current, _ = parse_title_text(title)
+                        if current in seen:
+                            _log(f"duplicate code={current} at slot={slot+1}, retry={attempt}")
+                            continue
+                        _log(f"page={page+1} row={row+1} slot={slot+1} code={current} retry={attempt}")
+                        record(frame, title, base + slot)
+                        break
+                    else:
+                        _log(f"unconfirmed page={page+1} row={row+1} slot={slot+1}")
+                flush()
+                if restored and not skip_set and any(base + slot not in done for slot in range(count)):
+                    deferred.add(page)
+            if reached_end or len(seen) >= max_cards or stop_flag.is_set():
+                break
+        else:
+            reached_end = True
+    except InterruptedError:
+        if not stop_flag.is_set():
+            raise
+    finally:
+        flush()
+
+    if stop_flag.is_set():
+        emit({"type": "complete", "message": f"已暂停，已核实 {len(seen)} 条，可断点继续"})
+        return
+    missing = [code for code in expected_codes if code not in seen and code not in skip_set]
+    _log(f"end={reached_end} unverified={missing}")
+    message = f"已核实 {len(seen)} 条奇波记录"
+    if missing:
+        message += "，可断点继续"
+        message += f"，{len(missing)} 个编号未核实（含可能未解锁）：" + "、".join(missing[:8])
+        if len(missing) > 8:
+            message += "等，详见 codex_scan.log"
+    if not reached_end and (missing or not catalog):
+        message += "，未确认到达末尾"
+    if not catalog:
+        message += "，缺少图鉴目录，无法核对完整性"
+    emit({"type": "complete", "verified": bool(catalog and reached_end and not missing), "totalScanned": len(seen), "items": scanned, "message": message})
 
 
 def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None = None) -> None:
@@ -734,6 +1037,14 @@ def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None =
     skip_set: set[str] = {c.strip().upper() for c in (skip_codes or set()) if c.strip()}
     _log(f"start hwnd={hwnd} mode={mode} max_cards={max_cards} skip_count={len(skip_set)}")
     stop_flag = threading.Event()
+
+    def report_uid(uid):
+        expected = os.environ.get("APTOOLS_SCAN_UID")
+        if expected and uid != expected:
+            if mode == "resume":
+                raise RuntimeError("当前游戏账号与断点账号不同，请切换到对应账号")
+            skip_set.clear()
+        emit({"type": "uid", "uid": uid})
 
     def stdin_watcher() -> None:
         try:
@@ -761,11 +1072,10 @@ def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None =
 
     ocr: BoxOcrWorker | None = None
     scanned: list[dict] = []
-    visited_codes: set[str] = set()
 
     try:
         ocr = BoxOcrWorker()
-        with ContinuousWindowCapture(hwnd) as cap:
+        with ContinuousWindowCapture(hwnd, content_only=True) as cap:
             frame = _grab_settled_frame(cap, wait_s=0.35)
             if frame is None:
                 emit({"type": "error", "message": "未能捕获游戏画面，请检查游戏窗口是否处于可见状态。"})
@@ -773,11 +1083,14 @@ def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None =
 
             detected_uid = detect_hud_uid(frame, ocr)
             if detected_uid:
-                emit({"type": "uid", "uid": detected_uid})
+                report_uid(detected_uid)
 
-            screen_kind, codex_pos = _detect_codex_screen(frame, ocr)
+            if _panel_page(frame) is not None:
+                screen_kind, codex_pos = "detail", ESC_CODEX_BTN
+            else:
+                screen_kind, codex_pos = _detect_codex_screen(frame, ocr)
 
-            if mode in ("enter_and_scan", "update_scan"):
+            if mode in ("enter_and_scan", "update_scan", "resume"):
                 # Step 0: If currently left inside 委托 sub-page (e.g. right after resource updater), back out first
                 if screen_kind == "subpage":
                     emit({"type": "status", "message": "检测到当前处于其他系统子界面，正在返回主菜单..."})
@@ -831,12 +1144,12 @@ def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None =
                     if not detected_uid:
                         detected_uid = detect_hud_uid(frame, ocr)
                         if detected_uid:
-                            emit({"type": "uid", "uid": detected_uid})
+                            report_uid(detected_uid)
                     emit({"type": "status", "message": "正在点击「星临图志」入口..."})
                     for click_try in range(2):
                         if stop_flag.is_set():
                             return
-                        rect = visible_client(hwnd) or rect
+                        rect = _check_focus(cap, hwnd, stop_flag)
                         click_client(rect, codex_pos[0] * rect[2], codex_pos[1] * rect[3])
                         deadline = time.monotonic() + 5.5
                         while time.monotonic() < deadline:
@@ -864,7 +1177,7 @@ def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None =
                 if screen_kind == "grid":
                     emit({"type": "status", "message": "已进入「星临图志」，等待卡片渲染并打开 NO.1 详情..."})
                     time.sleep(1.0)
-                    rect = visible_client(hwnd) or rect
+                    rect = _check_focus(cap, hwnd, stop_flag)
                     click_client(rect, GRID_FIRST_CARD[0] * rect[2], GRID_FIRST_CARD[1] * rect[3])
                     deadline = time.monotonic() + 5.5
                     entered_detail = False
@@ -886,296 +1199,16 @@ def run_scan(hwnd: int, mode: str, max_cards: int, skip_codes: set[str] | None =
             else:
                 if screen_kind == "grid":
                     emit({"type": "status", "message": "当前处于图志列表，正在打开 NO.1 详情..."})
-                    rect = visible_client(hwnd) or rect
+                    rect = _check_focus(cap, hwnd, stop_flag)
                     click_client(rect, GRID_FIRST_CARD[0] * rect[2], GRID_FIRST_CARD[1] * rect[3])
                     frame = _grab_settled_frame(cap, wait_s=1.2)
                     if frame is None:
                         emit({"type": "error", "message": "打开图志详情页超时。"})
                         return
 
-            visited_order: list[str] = []
-            pending_code: str | None = None
-            last_active_x: float | None = None
-            consecutive_already_visited = 0
-
-            for idx in range(max_cards):
-                if stop_flag.is_set():
-                    emit({"type": "status", "message": f"已暂停扫描，已保存 {len(scanned)} 条图鉴数据"})
-                    break
-
-                if frame is None:
-                    break
-
-                item = inspect_detail_frame(frame, ocr, fallback_code=pending_code)
-                current_code = item.get("codexNo") or ""
-                code_key = current_code or f"IDX-{idx + 1}"
-
-                already_seen = bool(current_code and current_code in visited_codes)
-                if already_seen:
-                    consecutive_already_visited += 1
-                    if consecutive_already_visited >= 6:
-                        emit({"type": "status", "message": f"底部奇波条已无更多未扫描条目，共采集 {len(scanned)} 条"})
-                        break
-                else:
-                    consecutive_already_visited = 0
-                    if current_code:
-                        visited_codes.add(current_code)
-                        visited_order.append(current_code)
-                    scanned.append(item)
-                    emit({
-                        "type": "item",
-                        "index": len(scanned),
-                        "item": item,
-                        "message": (
-                            f"已扫描 {code_key} {item['name'] or '未解锁'} · "
-                            f"技能 {item['skillCasts']}/{item['targetCasts']} · "
-                            f"星结 {item['starBondCount']}/{item['starBondTarget']}"
-                            + (
-                                f" · 等级 {item['levelCurrent']}/{item['levelTarget']}"
-                                if item.get("levelTarget", 0) > 0
-                                else ""
-                            )
-                            + (
-                                f" · 潜能 {item['potentialCount']}/{item['potentialTarget']}"
-                                if item.get("potentialTarget", 0) > 0
-                                else ""
-                            )
-                        ),
-                    })
-
-                if stop_flag.is_set():
-                    emit({"type": "status", "message": f"已暂停扫描，已保存 {len(scanned)} 条图鉴数据"})
-                    break
-
-                # Locate current active card on bottom strip
-                strip_crop = _crop_norm(frame, BOX_BOTTOM_STRIP)
-                strip_res = ocr.recognize(strip_crop, scale=1.5)
-                cards = parse_bottom_strip_cards(strip_res.get("lines", []), strip_crop.shape[1])
-                cur_cx = _find_active_card_x(frame, cards, current_code or None, hint_x=last_active_x)
-                _log(
-                    f"idx={idx} code={current_code} cur_cx={cur_cx} hint={last_active_x} "
-                    f"cards={[(c, round(x, 3)) for c, x in cards]}"
-                )
-
-                # Step 1: Strictly advance slot-by-slot (+1, +2, +3...) to skip locked/unclickable cards
-                # without jumping over unlocked cards or triggering unnecessary drags.
-                stepped_in_view = False
-                if cur_cx is not None:
-                    slot_offset = 1
-                    while (cur_cx + slot_offset * STRIP_CARD_STEP_X) <= 0.835 and slot_offset <= 6:
-                        if stop_flag.is_set():
-                            break
-                        slot_x = cur_cx + slot_offset * STRIP_CARD_STEP_X
-                        # Only snap to an OCR card if it sits right at this exact slot (within ±0.024)
-                        expected_next_code: str | None = None
-                        for code, cx_norm in cards:
-                            if abs(cx_norm - slot_x) <= 0.024 and code != current_code:
-                                slot_x = cx_norm
-                                expected_next_code = code
-                                break
-
-                        if expected_next_code and expected_next_code.upper() in skip_set:
-                            _log(f"  skip completed {expected_next_code} at slot +{slot_offset} (x={slot_x:.3f})")
-                            visited_codes.add(expected_next_code)
-                            slot_offset += 1
-                            continue
-
-                        ok, cand_frame, cand_code, clicked_x = _click_and_verify_step(
-                            cap,
-                            ocr,
-                            hwnd,
-                            rect,
-                            slot_x,
-                            frame,
-                            current_code or None,
-                            allow_nudge_retry=(slot_offset == 1),
-                        )
-                        if ok and cand_frame is not None:
-                            pending_code = cand_code or expected_next_code
-                            last_active_x = clicked_x
-                            frame = cand_frame
-                            stepped_in_view = True
-                            break
-                        _log(f"  slot +{slot_offset} at x={slot_x:.3f} did not switch (likely locked), probing next slot")
-                        slot_offset += 1
-
-                if stepped_in_view:
-                    continue
-
-                # Step 2: Controlled zero-inertia scroll left (~3.5 cards) + template/anchor alignment.
-                # Supports up to 6 scroll pages so even long stretches of locked cards won't prematurely stop the scan.
-                active_tpl = _crop_active_card_template(strip_crop, cur_cx) if cur_cx is not None else None
-                prev_strip_for_scroll = strip_crop
-                advanced = False
-                stalled_scrolls = 0
-
-                for scroll_try in range(6):
-                    if stop_flag.is_set():
-                        break
-                    rect = visible_client(hwnd) or rect
-                    if scroll_try < 4:
-                        _drag_horizontal(rect, 0.68, 0.36, STRIP_CARD_Y, steps=18, hold_before_release=0.18)
-                    elif scroll_try == 4:
-                        _drag_horizontal(rect, 0.72, 0.34, STRIP_CARD_Y, steps=18, hold_before_release=0.18)
-                    else:
-                        _mouse_wheel_at(rect, STRIP_HOVER_POS[0], STRIP_HOVER_POS[1], -240)
-
-                    time.sleep(0.45)
-                    after_scroll = cap.wait_frame(timeout=2.0)
-                    if after_scroll is None:
-                        continue
-
-                    strip_after = _crop_norm(after_scroll, BOX_BOTTOM_STRIP)
-                    moved = _strip_moved(prev_strip_for_scroll, strip_after)
-
-                    if not moved:
-                        stalled_scrolls += 1
-                        # Strip hit the right boundary; probe any remaining right-edge slots once before stopping
-                        if cur_cx is not None and stalled_scrolls == 1:
-                            edge_offset = 1
-                            while (cur_cx + edge_offset * STRIP_CARD_STEP_X) <= 0.855 and edge_offset <= 4:
-                                ok, cand_frame, cand_code, clicked_x = _click_and_verify_step(
-                                    cap,
-                                    ocr,
-                                    hwnd,
-                                    rect,
-                                    cur_cx + edge_offset * STRIP_CARD_STEP_X,
-                                    frame,
-                                    current_code or None,
-                                    allow_nudge_retry=False,
-                                )
-                                if ok and cand_frame is not None:
-                                    pending_code = cand_code
-                                    last_active_x = clicked_x
-                                    frame = cand_frame
-                                    advanced = True
-                                    break
-                                edge_offset += 1
-                            if advanced:
-                                break
-                        if stalled_scrolls >= 2:
-                            _log("  strip stopped moving twice -> reached true end of codex")
-                            break
-                        continue
-
-                    stalled_scrolls = 0
-                    prev_strip_for_scroll = strip_after
-                    cards_after = parse_bottom_strip_cards(
-                        ocr.recognize(strip_after, scale=1.5).get("lines", []),
-                        strip_after.shape[1],
-                    )
-
-                    # Anchor A: Template-match our previously active card to find its exact new x
-                    anchor_x, tpl_score = _locate_template_x(strip_after, active_tpl)
-                    anchor_offset_slots = 1
-
-                    # Anchor B: OCR match of current_code or recent visited codes
-                    if anchor_x is None and visited_order:
-                        recent_tail = visited_order[-3:]
-                        for dist_from_last, vcode in enumerate(reversed(recent_tail), start=1):
-                            for code, cx_norm in cards_after:
-                                if code == vcode and 0.170 <= cx_norm <= 0.840:
-                                    anchor_x = cx_norm
-                                    anchor_offset_slots = dist_from_last
-                                    break
-                            if anchor_x is not None:
-                                break
-
-                    # Anchor C: Overshoot protection — only on first scroll_try if anchor scrolled off left edge
-                    if anchor_x is None and active_tpl is not None and scroll_try == 0:
-                        _drag_horizontal(rect, 0.34, 0.56, STRIP_CARD_Y, steps=14, hold_before_release=0.18)
-                        time.sleep(0.42)
-                        back_frame = cap.wait_frame(timeout=2.0)
-                        if back_frame is not None:
-                            strip_back = _crop_norm(back_frame, BOX_BOTTOM_STRIP)
-                            anchor_x, tpl_score = _locate_template_x(strip_back, active_tpl)
-                            anchor_offset_slots = 1
-                            cards_after = parse_bottom_strip_cards(
-                                ocr.recognize(strip_back, scale=1.5).get("lines", []),
-                                strip_back.shape[1],
-                            )
-                            if anchor_x is None and visited_order:
-                                for dist_from_last, vcode in enumerate(reversed(visited_order[-3:]), start=1):
-                                    for code, cx_norm in cards_after:
-                                        if code == vcode and 0.170 <= cx_norm <= 0.840:
-                                            anchor_x = cx_norm
-                                            anchor_offset_slots = dist_from_last
-                                            break
-                                    if anchor_x is not None:
-                                        break
-                            prev_strip_for_scroll = strip_back
-
-                    # Probe slots strictly rightward from anchor (+0, +1, +2...) to skip any locked cards cleanly
-                    probe_xs: list[tuple[float, str | None]] = []
-                    if anchor_x is not None:
-                        extra = 0
-                        while True:
-                            cand_x = anchor_x + (anchor_offset_slots + extra) * STRIP_CARD_STEP_X
-                            if cand_x > 0.848 or extra > 6:
-                                break
-                            if cand_x >= 0.180:
-                                snapped_x = cand_x
-                                snapped_code: str | None = None
-                                for code, cx_norm in cards_after:
-                                    if abs(cx_norm - cand_x) <= 0.024 and code != current_code:
-                                        snapped_x = cx_norm
-                                        snapped_code = code
-                                        break
-                                probe_xs.append((snapped_x, snapped_code))
-                            extra += 1
-                    else:
-                        # No anchor visible (e.g. scrolled past a long block of locked cards):
-                        # scan visible slots from left to right (preferring unvisited OCR cards first)
-                        for code, cx_norm in cards_after:
-                            if code not in visited_codes and 0.180 <= cx_norm <= 0.840:
-                                probe_xs.append((cx_norm, code))
-                        if not probe_xs:
-                            # Fallback fixed grid sweep across the visible strip
-                            x_scan = 0.260
-                            while x_scan <= 0.835:
-                                probe_xs.append((x_scan, None))
-                                x_scan += STRIP_CARD_STEP_X
-
-                    for p_idx, (px, pcode) in enumerate(probe_xs):
-                        if stop_flag.is_set():
-                            break
-                        if pcode and pcode.upper() in skip_set:
-                            _log(f"  skip completed {pcode} after scroll (x={px:.3f})")
-                            visited_codes.add(pcode)
-                            continue
-                        ok, cand_frame, cand_code, clicked_x = _click_and_verify_step(
-                            cap,
-                            ocr,
-                            hwnd,
-                            rect,
-                            px,
-                            frame,
-                            current_code or None,
-                            allow_nudge_retry=(p_idx == 0),
-                        )
-                        if ok and cand_frame is not None:
-                            pending_code = cand_code or pcode
-                            last_active_x = clicked_x
-                            frame = cand_frame
-                            advanced = True
-                            break
-                    if advanced:
-                        break
-                    _log(f"  scroll_try={scroll_try} had no clickable unlocked card (anchor_x={anchor_x}), scrolling further")
-
-                if not advanced:
-                    if stop_flag.is_set():
-                        emit({"type": "status", "message": f"已暂停扫描，已保存 {len(scanned)} 条图鉴数据"})
-                    else:
-                        emit({"type": "status", "message": f"已到达图志末尾，共采集 {len(scanned)} 条奇波记录"})
-                    break
-
-            emit({
-                "type": "complete",
-                "totalScanned": len(scanned),
-                "items": scanned,
-                "message": f"星临图志扫描完成，共读取 {len(scanned)} 条奇波记录",
-            })
+            _scan_details(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag, scanned)
+    except InterruptedError:
+        emit({"type": "complete", "message": "已暂停，可断点继续"})
     except Exception as exc:
         _log("EXCEPTION:\n" + traceback.format_exc())
         emit({"type": "error", "message": f"图志扫描异常：{exc}"})
@@ -1215,7 +1248,7 @@ def main() -> None:
     parser.add_argument("--hwnd", type=int, default=0)
     parser.add_argument(
         "--mode",
-        choices=["enter_and_scan", "current_view", "update_scan", "self_test"],
+        choices=["enter_and_scan", "current_view", "update_scan", "resume", "self_test"],
         default="enter_and_scan",
     )
     parser.add_argument("--max-cards", type=int, default=260)

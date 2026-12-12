@@ -50,6 +50,8 @@ pub struct UpdateManifest {
     pub data_pack_version: String,
     #[serde(default)]
     pub patch: Option<PatchManifest>,
+    #[serde(default)]
+    pub deltas: Vec<PatchManifest>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -328,6 +330,44 @@ fn fetch_manifest(settings: &AppSettings) -> Result<(UpdateManifest, String), St
     Err(failures.join("；"))
 }
 
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn bundled_python(exe: &Path) -> Option<PathBuf> {
+    let python = exe.parent()?.join("python").join("python.exe");
+    python.is_file().then_some(python)
+}
+
+/// A direct delta includes all other files changed since that exact release.
+fn select_patch<'a>(
+    manifest: &'a UpdateManifest,
+    current: &str,
+    can_expand: bool,
+) -> Option<&'a PatchManifest> {
+    let matches = |p: &PatchManifest| {
+        !p.url.trim().is_empty() && p.from_version.trim().trim_start_matches('v') == current
+    };
+    let legacy = manifest.patch.as_ref().filter(|p| matches(p));
+    if !can_expand {
+        return legacy;
+    }
+    manifest
+        .deltas
+        .iter()
+        .filter(|p| {
+            matches(p)
+                && p.size > 0
+                && (manifest.size == 0 || p.size < manifest.size)
+                && legacy.is_none_or(|old| old.size == 0 || p.size < old.size)
+                && valid_sha256(&p.sha256)
+                && validate_download_url(&p.url).is_ok()
+                && file_name_from_url(&p.url).ends_with(".apdelta.zip")
+        })
+        .min_by_key(|p| p.size)
+        .or(legacy)
+}
+
 /// 检查更新。网络失败不返回 Err，而是把原因写进 `source`，让设置页能直接展示。
 pub fn check(settings: &AppSettings) -> UpdateCheckResult {
     let current = env!("CARGO_PKG_VERSION").to_string();
@@ -357,10 +397,11 @@ pub fn check(settings: &AppSettings) -> UpdateCheckResult {
             }
             // 只有「清单提供补丁 + 补丁正好从当前版本出发」才走增量。
             let patch = if has_update {
-                manifest.patch.as_ref().filter(|patch| {
-                    !patch.url.trim().is_empty()
-                        && patch.from_version.trim().trim_start_matches('v') == current.as_str()
-                })
+                let can_expand = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| bundled_python(&exe))
+                    .is_some();
+                select_patch(&manifest, &current, can_expand)
             } else {
                 None
             };
@@ -477,6 +518,41 @@ fn file_name_from_url(url: &str) -> String {
     sanitize_file_name(name)
 }
 
+/// Use the helper embedded in this build, never a script supplied by the update.
+fn expand_delta(package: &Path, hash: &str) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let python = bundled_python(&exe).ok_or("缺少便携版 Python，请改用完整包")?;
+    let ready = package.with_extension("ready.zip");
+    let mut cmd = Command::new(python);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let output = cmd
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            include_str!("../../tools/update_delta.py"),
+            "expand",
+        ])
+        .arg(exe)
+        .arg(package)
+        .arg(&ready)
+        .arg(hash)
+        .output()
+        .map_err(|e| format!("启动差分合并失败：{e}"))?;
+    if !output.status.success() || !ready.is_file() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let reason = detail.lines().last().unwrap_or("合并失败");
+        return Err(format!(
+            "差分补丁无法合并，原程序未改动，请改下完整包（{reason}）"
+        ));
+    }
+    Ok(ready)
+}
+
 /// 下载更新包并校验。下载中每 ~400ms 发一次 `update-download-progress` 事件。
 fn download_update_blocking(
     app: AppHandle,
@@ -490,33 +566,18 @@ fn download_update_blocking(
 
     let file_name = file_name_from_url(&url);
     let final_path = dir.join(&file_name);
-    let part_path = dir.join(format!("{file_name}.part"));
-    let _ = fs::remove_file(&part_path);
-
-    // 先走环境变量代理（国内常见），失败清掉半包再直连。
-    let script = r#"$ProgressPreference='SilentlyContinue'
-[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-$url='__URL__'
-$out='__OUT__'
-$proxy=$env:HTTPS_PROXY
-if (-not $proxy) { $proxy=$env:ALL_PROXY }
-$ok=$false
-if ($proxy) {
-  try {
-    Invoke-WebRequest -UseBasicParsing -TimeoutSec 1800 -Uri $url -OutFile $out -Proxy $proxy
-    $ok=$true
-  } catch {
-    Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
-  }
-}
-if (-not $ok) {
-  Invoke-WebRequest -UseBasicParsing -TimeoutSec 1800 -Uri $url -OutFile $out
-}"#
-    .replace("__URL__", &escape_ps_single_quote(&url))
-    .replace("__OUT__", &escape_ps_single_quote(&part_path.to_string_lossy()));
-
-    let script_file = write_temp_ps1(&script)?;
+    let expected = sha256.trim().to_ascii_lowercase();
+    let is_delta = file_name.ends_with(".apdelta.zip");
+    if (is_delta || !expected.is_empty()) && !valid_sha256(&expected) {
+        return Err("更新清单缺少有效的 SHA256".to_string());
+    }
+    let part_path = dir.join(format!("{file_name}.{expected}.part"));
+    let script_file = write_temp_ps1(include_str!("download_update.ps1"))?;
     let mut cmd = powershell_file_command(&script_file);
+    cmd.arg(&url)
+        .arg(&final_path)
+        .arg(&expected)
+        .arg(size.to_string());
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -526,7 +587,7 @@ if (-not $ok) {
 
     let started = Instant::now();
     let mut last_emit = started - Duration::from_secs(1);
-    loop {
+    let actual_sha = loop {
         match child.try_wait() {
             Ok(Some(status)) => {
                 let mut out = String::new();
@@ -538,13 +599,9 @@ if (-not $ok) {
                     let _ = stream.read_to_string(&mut err);
                 }
                 if !status.success() {
-                    let _ = fs::remove_file(&part_path);
-                    return Err(format!(
-                        "下载失败：{}",
-                        clean_powershell_error(&err, &out)
-                    ));
+                    return Err(format!("下载失败：{}", clean_powershell_error(&err, &out)));
                 }
-                break;
+                break out.trim().to_ascii_lowercase();
             }
             Ok(None) => {
                 if last_emit.elapsed() >= Duration::from_millis(400) {
@@ -567,49 +624,44 @@ if (-not $ok) {
                 if started.elapsed() > Duration::from_secs(1800) {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = fs::remove_file(&part_path);
                     return Err("下载超时（30 分钟），请检查网络后重试".to_string());
                 }
                 std::thread::sleep(Duration::from_millis(120));
             }
             Err(err) => {
-                let _ = fs::remove_file(&part_path);
                 return Err(format!("等待下载进程失败：{err}"));
             }
         }
+    };
+    if !valid_sha256(&actual_sha) || (!expected.is_empty() && actual_sha != expected) {
+        return Err("SHA256 校验失败，请重新下载".to_string());
     }
-
-    if final_path.exists() {
-        let _ = fs::remove_file(&final_path);
-    }
-    fs::rename(&part_path, &final_path).map_err(|err| format!("保存更新包失败：{err}"))?;
-
     let bytes = fs::metadata(&final_path)
         .map_err(|err| format!("读取更新包信息失败：{err}"))?
         .len();
     if size > 0 && bytes != size {
         let _ = fs::remove_file(&final_path);
-        return Err(format!("更新包大小校验失败：期望 {size} 字节，实际 {bytes} 字节"));
+        return Err(format!(
+            "更新包大小校验失败：期望 {size} 字节，实际 {bytes} 字节"
+        ));
     }
 
-    let actual_sha = run_powershell(
-        &format!(
-            "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash",
-            escape_ps_single_quote(&final_path.to_string_lossy())
-        ),
-        Duration::from_secs(120),
-    )?
-    .trim()
-    .to_ascii_lowercase();
-
-    let expected = sha256.trim().to_ascii_lowercase();
-    if !expected.is_empty() && actual_sha != expected {
-        let _ = fs::remove_file(&final_path);
-        return Err("SHA256 校验失败，更新包可能不完整或被篡改".to_string());
-    }
+    let _ = app.emit(
+        DOWNLOAD_PROGRESS_EVENT,
+        DownloadProgress {
+            downloaded: bytes,
+            total: bytes,
+            percent: 100.0,
+        },
+    );
+    let install_path = if is_delta {
+        expand_delta(&final_path, &expected)?
+    } else {
+        final_path
+    };
 
     Ok(UpdateDownloadResult {
-        path: final_path.to_string_lossy().to_string(),
+        path: install_path.to_string_lossy().to_string(),
         bytes,
         sha256: actual_sha,
         verified: !expected.is_empty(),
@@ -692,6 +744,9 @@ try {{
   if ($LASTEXITCODE -ge 8) {{ throw "robocopy 失败，退出码 $LASTEXITCODE" }}
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  if ($isPatch -and $zip.EndsWith('.apdelta.ready.zip')) {{
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+  }}
   Write-Log "安装完成，启动新版本"
   Start-Process -FilePath $exe
 }} catch {{
@@ -883,6 +938,51 @@ mod tests {
     }
 
     #[test]
+    fn direct_delta_must_be_smaller_verified_and_compatible() {
+        let body = r#"{"version":"1.3.0","size":100,
+            "patch":{"fromVersion":"1.2.0","url":"https://github.com/old.zip","size":80},
+            "deltas":[{"fromVersion":"1.0.0","url":"https://github.com/a.apdelta.zip","size":30},
+                      {"fromVersion":"1.2.0","url":"https://github.com/b.apdelta.zip","size":10}]}"#;
+        let mut m = parse_manifest(body, "test").unwrap();
+        assert!(select_patch(&m, "1.0.0", true).is_none());
+        for p in &mut m.deltas {
+            p.sha256 = "ab".repeat(32);
+        }
+        assert_eq!(select_patch(&m, "1.0.0", true).unwrap().size, 30);
+        assert_eq!(select_patch(&m, "1.2.0", true).unwrap().size, 10);
+        assert_eq!(select_patch(&m, "1.2.0", false).unwrap().size, 80);
+        assert!(select_patch(&m, "1.1.0", true).is_none());
+        m.deltas[1].size = 90;
+        assert_eq!(select_patch(&m, "1.2.0", true).unwrap().size, 80);
+        m.deltas[0].url = "https://example.org/b.apdelta.zip".into();
+        assert!(select_patch(&m, "1.0.0", true).is_none());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn verified_partial_replaces_bad_cache_then_reuses_it_offline() {
+        let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let script = write_temp_ps1(include_str!("download_update.ps1")).unwrap();
+        let dest = script.0.with_extension("zip");
+        let part = dest.with_extension(format!("zip.{hash}.part"));
+        fs::write(&dest, b"bad").unwrap();
+        fs::write(&part, b"abc").unwrap();
+        for _ in 0..2 {
+            let result = powershell_file_command(&script)
+                .arg("https://invalid.invalid/no-network")
+                .arg(&dest)
+                .args([hash, "3"])
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{:?}", result);
+            assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), hash);
+            assert_eq!(fs::read(&dest).unwrap(), b"abc");
+            assert!(!part.exists());
+        }
+        fs::remove_file(dest).unwrap();
+    }
+
+    #[test]
     fn install_script_covers_replace_and_restart() {
         let script = build_install_script(
             Path::new(r"C:\Temp\aptools.zip"),
@@ -908,6 +1008,7 @@ mod tests {
         );
         assert!(patch_script.contains("$isPatch = $true"));
         assert!(patch_script.contains("_delete.txt"));
+        assert!(patch_script.contains(".apdelta.ready.zip"));
         assert!(patch_script.contains(r"$src = $tmp"));
     }
 

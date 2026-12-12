@@ -15,7 +15,7 @@ USER = ct.WinDLL("user32", use_last_error=True)
 KERNEL = ct.WinDLL("kernel32", use_last_error=True)
 ADVAPI = ct.WinDLL("advapi32", use_last_error=True)
 GAME_NAMES = {"azurpromilia.exe", "azurpromilia_win64.exe"}
-WINDOW_SIZES = ((1920, 1080), (2560, 1440))
+
 KEYS = {"ESC": 0x1B, "SPACE": 0x20, "ENTER": 0x0D, "TAB": 0x09}
 VK_F8 = 0x77
 WM_HOTKEY = 0x0312
@@ -120,7 +120,7 @@ def integrity_level(pid):
 
 
 def check_pause(cancelled):
-    if (cancelled is not None and cancelled.is_set()) or USER.GetAsyncKeyState(0x7B) & 0x8000:
+    if (cancelled is not None and cancelled.is_set()) or (not os.getenv("APTOOLS_MANAGED_HOTKEY") and USER.GetAsyncKeyState(0x7B) & 0x8000):
         raise PauseRequested("已手动暂停")
 
 
@@ -189,8 +189,8 @@ class Desktop:
         if not (USER.GetClientRect(self.window, ct.byref(rect)) and
                 USER.ClientToScreen(self.window, ct.byref(origin))):
             raise RunStopped("无法定位游戏窗口")
-        if (rect.right, rect.bottom) not in (*WINDOW_SIZES, self.size):
-            raise RunStopped(f"当前游戏窗口为 {rect.right}×{rect.bottom}，请选择 1920×1080 或 2560×1440")
+        if rect.bottom <= 0 or abs(rect.right - rect.bottom * self.size[0] / self.size[1]) > max(2, rect.right*.003):
+            raise RunStopped(f"当前游戏窗口为 {rect.right}×{rect.bottom}，请使用与录制画面比例一致的窗口")
         return origin.x, origin.y, origin.x + rect.right, origin.y + rect.bottom
 
     def wait_until_foreground(self):

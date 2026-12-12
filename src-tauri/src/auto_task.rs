@@ -47,6 +47,18 @@ impl AutoTaskManager {
         dry_run: bool,
         diag_dir: PathBuf,
     ) -> Result<AutoTaskStatus, String> {
+        let dispatch = matches!(task_id.as_str(), "homestead_dispatch" | "homestead_preview" | "homestead_dispatch_full" | "homestead_preview_full");
+        let catalog = if dispatch {
+            if hwnd.unwrap_or_default() == 0 {
+                return Err("请先绑定游戏窗口".into());
+            }
+            if self.status().running || app.state::<AppState>().home_task.is_running() {
+                return Err("请先停止正在执行的任务".into());
+            }
+            Some(crate::runtime_paths::resolve_public_asset_or_write(
+                Some(&app), "homestead-kibos.json", include_str!("../../public/homestead-kibos.json"),
+            )?)
+        } else { None };
         self.emergency_stop(&app);
 
         let script = Self::resolve_script_path(&app)?;
@@ -55,7 +67,6 @@ impl AutoTaskManager {
         // For 奇波循环 (silver_farm), minimize APtools on single-monitor setups and bring game to foreground
         // so Codex's proven KiboLoop engine can immediately capture and send inputs.
         let mut codex_targets_path: Option<PathBuf> = None;
-        let mut ranch_config_path: Option<PathBuf> = None;
         if task_id.starts_with("silver_farm") && !dry_run {
             let use_codex_filter = !task_id.contains(":nocodex");
             if use_codex_filter {
@@ -108,27 +119,8 @@ impl AutoTaskManager {
             if let Some(h) = hwnd.filter(|&v| v != 0) {
                 let _ = crate::window_mgr::focus_window(h);
             }
-        } else if task_id.starts_with("map_boss") && !dry_run {
+        } else if (dispatch || task_id.starts_with("map_boss")) && !dry_run {
             if let Some(app_state) = app.try_state::<AppState>() {
-                let did_min = app_state.task_hud.minimize_main_if_needed(&app, hwnd);
-                self.restore_window_flag.store(did_min, Ordering::SeqCst);
-            }
-            if let Some(h) = hwnd.filter(|&v| v != 0) {
-                let _ = crate::window_mgr::focus_window(h);
-            }
-        } else if task_id.starts_with("kibo_ranch:") && !dry_run {
-            if let Some(app_state) = app.try_state::<AppState>() {
-                let uid = app_state.db.get_active_uid();
-                if let Ok(Some(cfg_json)) = app_state
-                    .db
-                    .load_kv_json_for_uid("kibo_ranch_config_v1", &uid)
-                {
-                    let _ = std::fs::create_dir_all(&diag_dir);
-                    let out = diag_dir.join("kibo_ranch_config.json");
-                    if std::fs::write(&out, cfg_json.as_bytes()).is_ok() {
-                        ranch_config_path = Some(out);
-                    }
-                }
                 let did_min = app_state.task_hud.minimize_main_if_needed(&app, hwnd);
                 self.restore_window_flag.store(did_min, Ordering::SeqCst);
             }
@@ -140,6 +132,7 @@ impl AutoTaskManager {
         }
 
         let mut cmd = Command::new(&python);
+        cmd.env("APTOOLS_MANAGED_HOTKEY", "1");
         cmd.arg(&script)
             .arg("--task-id")
             .arg(&task_id)
@@ -149,11 +142,11 @@ impl AutoTaskManager {
             .arg(start_step.to_string())
             .arg("--diag-dir")
             .arg(&diag_dir);
+        if let Some(path) = catalog {
+            cmd.arg("--homestead-catalog").arg(path);
+        }
         if let Some(ref targets_file) = codex_targets_path {
             cmd.arg("--codex-targets").arg(targets_file);
-        }
-        if let Some(ref ranch_file) = ranch_config_path {
-            cmd.arg("--ranch-config").arg(ranch_file);
         }
         if dry_run {
             cmd.arg("--dry-run");
@@ -224,7 +217,7 @@ impl AutoTaskManager {
             total_steps: 0,
             retry_count: 0,
             recovery_count: 0,
-            background_mode: !dry_run,
+            background_mode: !dry_run && !dispatch,
             message: "正在初始化后台任务状态机...".to_string(),
             last_screenshot_path: None,
             logs: vec![format!(
@@ -238,29 +231,20 @@ impl AutoTaskManager {
         }
         let _ = app.emit("auto-task-update", &init);
 
-        let fallback_hud_title = if task_id.starts_with("silver_farm") {
-            "奇波循环自动任务正在执行中".to_string()
+        let fallback_hud_title = if dispatch {
+            "家园奇波 · 劳作管理".to_string()
+        } else if task_id.starts_with("silver_farm") {
+            "正在刷奇波技能次数".to_string()
         } else if task_id.starts_with("map_boss") || task_id.starts_with("boss_farm") {
-            "大世界 Boss 自动讨伐正在执行中".to_string()
-        } else if task_id == "kibo_ranch:sort" {
-            "奇波小屋自动整理正在执行中".to_string()
+            "自动刷地图Boss 正在执行中".to_string()
         } else {
             "后台自动任务正在执行中".to_string()
         };
         if let Some(app_state) = app.try_state::<AppState>() {
-            if app_state.task_hud.is_main_backgrounded(&app, hwnd) {
-                app_state.task_hud.show(
-                    &app,
-                    hwnd,
-                    "auto_task",
-                    &fallback_hud_title,
-                    &init.message,
-                );
-            }
+            app_state.task_hud.show(&app, hwnd, "auto_task", &fallback_hud_title, &init.message);
         }
 
         let status_ref = Arc::clone(&self.status);
-        let hud_fallback_title = fallback_hud_title;
         let restore_flag_reader = Arc::clone(&self.restore_window_flag);
         thread::spawn(move || {
             let reader = BufReader::new(child_stdout);
@@ -347,7 +331,6 @@ impl AutoTaskManager {
                 }
                 if let Some(app_state) = app.try_state::<AppState>() {
                     if still_running {
-                        let _ = &hud_fallback_title;
                         app_state
                             .task_hud
                             .update_detail_if_active(&app, "auto_task", &message);

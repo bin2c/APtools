@@ -1,3 +1,4 @@
+import { DispatchPanel } from "./DispatchPanel";
 import { useCallback, useEffect, useState } from "react";
 import {
   autoTaskBridge,
@@ -10,10 +11,11 @@ import { HomeQuickSection } from "./HomeQuickSection";
 import { MapBossPanel } from "./MapBossPanel";
 import { SilverFarmPanel } from "./SilverFarmPanel";
 
-const TASK_NAV: Array<{ id: "home" | "map_boss" | "silver"; label: string; hint: string }> = [
-  { id: "home", label: "一键家园", hint: "收菜 / 孵蛋 / 磨坊 / 出售" },
-  { id: "map_boss", label: "地图 Boss", hint: "挑选首领" },
-  { id: "silver", label: "刷银币", hint: "奇波循环" },
+const TASK_NAV: Array<{ id: "home" | "map_boss" | "silver" | "dispatch"; label: string; hint: string }> = [
+  { id: "home", label: "一键家园", hint: "收菜 / 孵蛋 / 买材料" },
+  { id: "dispatch", label: "家园奇波派驻", hint: "按建筑分配 · 最多 15 只" },
+  { id: "map_boss", label: "自动刷地图Boss", hint: "幻域兽及其他首领" },
+  { id: "silver", label: "刷奇波技能次数", hint: "日渡尘影 · 三人队伍" },
 ];
 
 /**
@@ -21,7 +23,7 @@ const TASK_NAV: Array<{ id: "home" | "map_boss" | "silver"; label: string; hint:
  * 每个任务是一个独立页面（各自的参数、启动按钮、日志），互不共用面板。
  */
 export function AutoTaskView() {
-  const [navSection, setNavSection] = useState<"home" | "map_boss" | "silver">("map_boss");
+  const [navSection, setNavSection] = useState<"home" | "map_boss" | "silver" | "dispatch">("map_boss");
   const notify = useAppStore((s) => s.notify);
   const emergencyHotkey = useAppStore((s) => s.settings.hotkeyEmergencyStop);
 
@@ -101,6 +103,8 @@ export function AutoTaskView() {
         <div className="flex-1 min-w-0 overflow-auto">
           <HomeQuickSection />
         </div>
+      ) : navSection === "dispatch" ? (
+        <DispatchPanel status={status} onStatus={setStatus} />
       ) : navSection === "map_boss" ? (
         <MapBossPanel
           status={status}

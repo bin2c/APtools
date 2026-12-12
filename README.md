@@ -36,13 +36,14 @@
 APtools\
 ├─ APtools.exe          主程序
 ├─ 启动APtools.bat      启动入口（会先检查必需文件）
-├─ 检查运行环境.bat     三项自检：exe / engine / python
+├─ 检查运行环境.bat     检查主程序、视觉引擎、WebView2 和 OCR
 ├─ 使用说明.txt
 ├─ engine\              截图定位、识别与自动化脚本
-└─ python\              内置 Python 3.13 运行时
+├─ python\              内置 Python 3.12、RapidOCR 和模型
+└─ WebView2\            内置 Microsoft WebView2 x64 运行时
 ```
 
-必须是**扁平结构**：`APtools.exe`、`engine\`、`python\` 直接在同一层。不要把 exe 单独拖出来运行，也不要让 `engine` / `python` 落到上一级目录，否则地图、图鉴和自动任务会找不到依赖。
+必须是**扁平结构**：`APtools.exe`、`engine\`、`python\`、`WebView2\` 直接在同一层。不要把 exe 单独拖出来运行，也不要让 `engine` / `python` 落到上一级目录，否则地图、图鉴和自动任务会找不到依赖。
 
 <a name="quickstart"></a>
 
@@ -297,9 +298,11 @@ powershell -ExecutionPolicy Bypass -File tools\verify_package.ps1 -ZipPath D:\AP
 ```
 
 - 发布脚本用 `release_portable\_baseline\APtools` 保存上一版基线，逐文件 SHA256 比较，只打包变化/新增文件；删除项写进补丁里的 `_delete.txt`。**不要手动删除 `_baseline`，否则下一次发布会退化成全量。**
-- 应用只在 `patch.fromVersion` 等于当前版本时才提供增量；否则走完整包。
+- 旧版只识别上一版的 `patch`。安装支持差分的客户端后，更新器优先选取 `deltas[]` 里与当前版本匹配且更小的补丁。无匹配时仍可用普通补丁或完整包。
 - 补丁安装：先按 `_delete.txt` 删旧文件，再覆盖；失败会自动重新打开旧版，用户也可以改下完整包。
-- 参考体积：v0.2.5→v0.2.6 补丁 28.8 MB（只换了 `APtools.exe`），全量 110.5 MB。Python 运行时占 77 MB，不变就不会进补丁。
+- 发布时保留 `release_portable` 中的历史便携 ZIP。脚本按版本号选最近 3 个较旧的正式版本，分别生成直达目标版本的 `.apdelta.zip`。没有旧 ZIP、生成失败或体积没有优势时跳过相应差分。
+- 对有 SHA-256 和大小的更新包，下载器先校验缓存，网络中断后可续传。小补丁在退出前先核对本机程序并重建、校验新程序。若基线不一致或合并失败，可选择「完整包」。
+- 本地历史包回放中，v0.2.6 → v0.2.9 的直达补丁为 680,870 字节。实际大小取决于两版间的改动。
 
 </details>
 

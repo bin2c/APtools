@@ -1,9 +1,14 @@
-import { StrictMode } from "react";
+import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import "@/styles/index.css";
-import App from "./App";
-import { TaskHudOverlay } from "@/modules/hud/TaskHudOverlay";
-import { MapOverlayView } from "@/modules/map/MapOverlayView";
+
+const App = lazy(() => import("./App"));
+const TaskHudOverlay = lazy(() =>
+  import("@/modules/hud/TaskHudOverlay").then(m => ({ default: m.TaskHudOverlay })),
+);
+const MapOverlayView = lazy(() =>
+  import("@/modules/map/MapOverlayView").then(m => ({ default: m.MapOverlayView })),
+);
 
 const hash = typeof window !== "undefined" ? window.location.hash : "";
 const isTaskHudWindow = hash.startsWith("#/task-hud");
@@ -11,12 +16,8 @@ const isMapOverlayWindow = hash.startsWith("#/map-overlay");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {isTaskHudWindow ? (
-      <TaskHudOverlay />
-    ) : isMapOverlayWindow ? (
-      <MapOverlayView />
-    ) : (
-      <App />
-    )}
+    <Suspense fallback={null}>
+      {isTaskHudWindow ? <TaskHudOverlay /> : isMapOverlayWindow ? <MapOverlayView /> : <App />}
+    </Suspense>
   </StrictMode>,
 );

@@ -43,7 +43,7 @@ New-Item -ItemType Directory -Force -Path $EngineDst | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "engine\*.py") $EngineDst
 Copy-Item -Force (Join-Path $RepoRoot "engine\requirements.txt") $EngineDst
 Copy-Item -Force (Join-Path $RepoRoot "engine\README.md") $EngineDst
-foreach ($sub in @("maps_cache", "markers")) {
+foreach ($sub in @("maps_cache", "markers", "home_loop")) {
   $srcSub = Join-Path $RepoRoot "engine\$sub"
   if (Test-Path $srcSub) {
     Copy-Item -Recurse -Force $srcSub (Join-Path $EngineDst $sub)

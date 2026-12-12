@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   applyBossBatchSelection,
   extractBossCatalog,
+  mapBossCatalog,
+  mapBossQueue,
   moveBossQueueItem,
   reconcileBossQueue,
   resolveActiveBossQueue,
@@ -109,4 +111,19 @@ describe("bossQueue utilities", () => {
     const cleared = applyBossBatchSelection(queue, catalog, "none");
     expect(resolveActiveBossQueue(catalog, cleared)).toEqual([]);
   });
+});
+
+it("自动刷地图Boss只保留五个目标，兼容旧队列和无坐标幻域兽", () => {
+  const names = ["柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"];
+  const catalog = mapBossCatalog([
+    { id: "old", name: "雷雷云", isBoss: true },
+    ...names.map((name,i) => ({ id: String(i), name, isBoss: i >= 2 })),
+  ]);
+  expect(catalog.map(c => c.name)).toEqual(names);
+  const config = { regionFilter: "all" as const, autoLoot: true, continuousLoop: false,
+    defaultRounds: 5, queue: [{ id: "old", enabled: true, rounds: 2 }] };
+  const queue = mapBossQueue(catalog,config);
+  expect(resolveActiveBossQueue(catalog,queue).map(s => s.boss.name)).toEqual(names);
+  expect(mapBossQueue(catalog,{...config, queue: queue.map(q => ({...q,enabled:false}))})
+    .some(q => q.enabled)).toBe(false);
 });

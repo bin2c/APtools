@@ -182,17 +182,27 @@ if (-not $SkipPortable) {
   if (Test-Path $StagingRoot) { Remove-Item $StagingRoot -Recurse -Force }
   New-Item -ItemType Directory -Path $PortableDir -Force | Out-Null
 
-  # 复制现有便携目录（含内嵌 Python 与依赖），跳过被占用的 exe 与缓存
-  $null = robocopy $PortableSourceDir $PortableDir /E /XD __pycache__ /XF "APtools.exe" "APtools.exe.new" "APtools.exe.bak-old" /NFL /NDL /NJH /NJS /R:2 /W:1
-  if ($LASTEXITCODE -ge 8) { throw "robocopy portable copy failed: $LASTEXITCODE" }
+  # Never copy the working portable folder wholesale: it may contain backups and private state.
+  foreach ($runtime in @("python", "WebView2")) {
+    $null = robocopy (Join-Path $PortableSourceDir $runtime) (Join-Path $PortableDir $runtime) /E /XD __pycache__ /XF "*.log" "*.pyc" "*.bak" /NFL /NDL /NJH /NJS /R:2 /W:1
+    if ($LASTEXITCODE -ge 8) { throw "Missing or unreadable runtime: $runtime" }
+  }
 
   $builtExe = Join-Path $RepoRoot "src-tauri\target\release\aptools.exe"
   if (-not (Test-Path $builtExe)) { throw "Release binary not found: $builtExe (run without -SkipBuild first)" }
   Copy-Item -Force $builtExe (Join-Path $PortableDir "APtools.exe")
 
-  # 用仓库里的 engine 覆盖，确保脚本与模板是最新的
-  $null = robocopy (Join-Path $RepoRoot "engine") (Join-Path $PortableDir "engine") /E /XD __pycache__ /XF "*.log" /NFL /NDL /NJH /NJS /R:2 /W:1
-  if ($LASTEXITCODE -ge 8) { throw "robocopy engine failed: $LASTEXITCODE" }
+  # Ship only engine files in the index, excluding local checkpoints and logs.
+  $files = git -C $RepoRoot -c core.quotePath=false ls-files -- engine public/character-guides.json public/gacha-assets/avatars
+  if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate release files" }
+  foreach ($rel in $files) {
+    if ($rel -notmatch '\.(py|png|jpg|webp|npz|npy)$|/(requirements\.txt|日渡尘影\.json|character-guides\.json)$') { continue }
+    $target = Join-Path $PortableDir $rel
+    New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot $rel) -Destination $target -Force
+  }
+  & (Join-Path $PortableDir "python\python.exe") -I -B -c "import cv2,numpy,PIL,windows_capture;from rapidocr_onnxruntime import RapidOCR;RapidOCR(intra_op_num_threads=2,inter_op_num_threads=1)"
+  if ($LASTEXITCODE -ne 0) { throw "Portable OCR dependencies failed verification" }
 
   # 启动器 / 环境自检 / 使用说明固定从 tools\packaging 取，保证每次打包一致
   $packagingDir = Join-Path $RepoRoot "tools\packaging"
@@ -236,7 +246,7 @@ if (-not $SkipZip) {
 $zipCheck = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
 try {
   $zipNames = @($zipCheck.Entries | ForEach-Object { ($_.FullName -replace '\\', '/') })
-  foreach ($requiredEntry in @("APtools.exe", "engine/live_tracker.py", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
+  foreach ($requiredEntry in @("APtools.exe", "engine/live_tracker.py", "engine/game_view.py", "WebView2/msedgewebview2.exe", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
     if (-not ($zipNames -contains $requiredEntry)) {
       throw "Zip root is missing '$requiredEntry'. The package would not run after extraction."
     }
@@ -327,6 +337,38 @@ if ($PreviousVersion -and -not $SkipZip) {
 }
 
 # ---------------------------------------------------------------------------
+# Direct deltas use the exact released ZIPs, including non-executable changes
+# and deletions since each base. Old clients only read the legacy patch.
+$deltas = @()
+$deltaPython = Join-Path $PortableDir 'python\python.exe'
+if (!$SkipManifest -and !$SkipZip -and (Test-Path -LiteralPath $deltaPython) -and $Version -match '^\d+\.\d+\.\d+$') {
+  $history = Get-ChildItem -LiteralPath (Split-Path $ZipPath) -Filter 'APtools-v*-win64-portable.zip' -File |
+    ForEach-Object {
+      if ($_.Name -match '^APtools-v(\d+\.\d+\.\d+)-win64-portable\.zip$' -and [version]$Matches[1] -lt [version]$Version) {
+        [pscustomobject]@{ Version = $Matches[1]; Path = $_.FullName }
+      }
+    } | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 3
+  foreach ($base in $history) {
+    $name = "APtools-v$Version-from-v$($base.Version).apdelta.zip"
+    $path = Join-Path (Split-Path $ZipPath) $name
+    Write-Step "Build direct delta from v$($base.Version)"
+    & $deltaPython -I -B (Join-Path $PSScriptRoot 'update_delta.py') build $base.Path $ZipPath $path
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning "Cannot build $name, keeping standard update"
+      continue
+    }
+    $length = (Get-Item -LiteralPath $path).Length
+    if ($length -ge $zipSize -or ($patchBuilt -and $length -ge $patchSize -and $base.Version -eq $PreviousVersion)) { continue }
+    $deltas += [ordered]@{
+      fromVersion = $base.Version
+      url = "https://github.com/$GitHubRepo/releases/download/$Tag/$name"
+      size = $length
+      sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    Write-Host "    $name ($length bytes)"
+  }
+}
+
 # 4. version.json
 # ---------------------------------------------------------------------------
 if (-not $SkipManifest) {
@@ -350,6 +392,7 @@ if (-not $SkipManifest) {
       sha256      = $patchSha
     }
   }
+  if ($deltas.Count) { $manifest.deltas = $deltas }
   $manifestJson = $manifest | ConvertTo-Json -Depth 5
   Write-Utf8NoBom $ManifestPath $manifestJson
   Get-Content $ManifestPath
@@ -455,6 +498,15 @@ if (-not $SkipGithubRelease) {
   $uploadAssets = @(@{ Name = $ZipName; Path = $ZipPath })
   if ($patchBuilt -and $PatchPath -and (Test-Path $PatchPath)) {
     $uploadAssets += @{ Name = $PatchName; Path = $PatchPath }
+  }
+  # Also handle -SkipManifest retries. Only upload files matching the manifest.
+  $published = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  foreach ($delta in $published.deltas) {
+    $name = "APtools-v$Version-from-v$($delta.fromVersion).apdelta.zip"
+    if ($name -notmatch '^APtools-v[\d.]+-from-v[\d.]+\.apdelta\.zip$') { throw 'Invalid delta name' }
+    $path = Join-Path (Split-Path $ZipPath) $name
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $delta.sha256) { throw "Delta hash mismatch: $name" }
+    $uploadAssets += @{ Name = $name; Path = $path }
   }
 
   $assets = Invoke-JsonRequest -Uri "https://api.github.com/repos/$GitHubRepo/releases/$($release.id)/assets" -Headers $ghHeaders

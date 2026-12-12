@@ -475,12 +475,6 @@ impl Database {
         if let Some(row) = rows.next()? {
             let json_str: String = row.get(0)?;
             let mut parsed: AppSettings = serde_json::from_str(&json_str)?;
-            if parsed.hotkey_overlay.eq_ignore_ascii_case("F12") {
-                parsed.hotkey_overlay = "F10".to_string();
-            }
-            if parsed.hotkey_emergency_stop.eq_ignore_ascii_case("Ctrl+Shift+F12") {
-                parsed.hotkey_emergency_stop = "F12".to_string();
-            }
             parsed.active_uid = normalize_uid(&parsed.active_uid);
             return Ok(parsed);
         }

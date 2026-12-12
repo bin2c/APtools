@@ -248,8 +248,6 @@ export const nativeBridge = {
       const raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
       if (!raw) return DEFAULT_SETTINGS;
       const merged = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } as AppSettings;
-      if (merged.hotkeyOverlay.toUpperCase() === "F12") merged.hotkeyOverlay = "F10";
-      if (merged.hotkeyEmergencyStop.toUpperCase() === "CTRL+SHIFT+F12") merged.hotkeyEmergencyStop = "F12";
       return merged;
     } catch {
       return DEFAULT_SETTINGS;
@@ -505,29 +503,6 @@ export const nativeBridge = {
       // ignore storage errors in preview mode
     }
     return filtered;
-  },
-
-  async loadKiboRanchConfig(): Promise<string | null> {
-    if (isTauriRuntime()) {
-      return invoke<string | null>("load_kibo_ranch_config");
-    }
-    try {
-      return readBrowserUidItem("aptools.kibo_ranch.v1");
-    } catch {
-      return null;
-    }
-  },
-
-  async saveKiboRanchConfig(configJson: string): Promise<void> {
-    if (isTauriRuntime()) {
-      await invoke("save_kibo_ranch_config", { configJson });
-      return;
-    }
-    try {
-      writeBrowserUidItem("aptools.kibo_ranch.v1", configJson);
-    } catch {
-      // ignore storage errors in preview mode
-    }
   },
 
   async checkForUpdates(): Promise<UpdateCheckResult> {

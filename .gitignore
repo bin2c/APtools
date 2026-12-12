@@ -17,3 +17,9 @@ Thumbs.db
 
 # BWIKI 抓取缓存
 tools/.cache/
+
+# Local automation state
+/engine/kibo_loop/*.lock
+/engine/kibo_loop/*.json
+!/engine/kibo_loop/日渡尘影.json
+/engine/kibo_loop/运行日志.txt

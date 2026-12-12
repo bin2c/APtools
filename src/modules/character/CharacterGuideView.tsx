@@ -26,7 +26,6 @@ import { EQUIPMENT_WEAPONS } from "@/data/equipmentCodex";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import { ELEMENT_COLORS, type KiboCatalogFile, type KiboCatalogItem } from "@/types/kibo";
-import { EquipmentCodexView } from "@/modules/character/EquipmentCodexView";
 
 function openExternalWiki(url: string) {
   if (isTauriRuntime()) {
@@ -35,13 +34,6 @@ function openExternalWiki(url: string) {
     window.open(url, "_blank", "noopener,noreferrer");
   }
 }
-
-/**
- * 本作武器和灵子是两类装备：武器占 1 格，灵子另占 1 格，防具 4 格。
- * 毕业用 4 件套；开荒可用两套各 2 件（2+2）过渡。
- */
-const GEARING_FORMULA =
-  "1 武器 + 4 件套（毕业）+ 1 灵子；开荒可用 2+2 两套两件过渡，毕业仍以 4 件套为主。";
 
 /** 材料图标：azurpromiliawiki 的道具雪碧图坐标（26×26 盒子，背景图 936×572）。 */
 const MATERIAL_ICON: Record<string, { x: number; y: number }> = {
@@ -77,7 +69,6 @@ export function CharacterGuideView() {
   const [searchText, setSearchText] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | CharacterRole>("all");
   const [rarityFilter, setRarityFilter] = useState<"all" | 5 | 4>("all");
-  const [codexTab, setCodexTab] = useState<"characters" | "equipment">("characters");
 
   const [kiboCatalog, setKiboCatalog] = useState<KiboCatalogItem[]>([]);
 
@@ -126,25 +117,7 @@ export function CharacterGuideView() {
   const weaponInfo = current.weapon ? WEAPON_BY_NAME.get(current.weapon.name) : undefined;
 
   const wikiRec = CHARACTER_RECOMMENDATIONS[current.id];
-  // 夏儿保留社区黄鸭的「黄羽阿尔比」毕业主推；其余角色一律用 azurpromiliawiki 的推荐奇波
-  const COMMUNITY_KIBO: Record<string, string> = { "109002": "黄羽阿尔比" };
-  const communityKibo = COMMUNITY_KIBO[current.id];
-  const displayKibos = wikiRec?.kibos.length
-    ? [
-        ...(communityKibo
-          ? [{ name: communityKibo, tier: "毕业主推" as const, reason: "社区实战（黄鸭）" }]
-          : []),
-        ...wikiRec.kibos
-          .filter((k) => k !== communityKibo)
-          .map((k, i) => ({
-            name: k,
-            tier: (i === 0 && !communityKibo ? "毕业主推" : "优质替代") as
-              | "毕业主推"
-              | "优质替代",
-            reason: "azurpromiliawiki 推荐",
-          })),
-      ]
-    : current.kibos;
+  const displayKibos = current.kibos;
   const displayTeam = wikiRec
     ? [wikiRec.main, ...wikiRec.supports].filter(Boolean).join(" + ") || current.teamExample
     : current.teamExample;
@@ -179,7 +152,7 @@ export function CharacterGuideView() {
           </span>
         </div>
         <span className="text-[12px] text-[var(--accent)] font-medium">
-          推荐词条：{setInfo.recommendedStats}
+          推荐阶段：{setInfo.recommendedStats}
         </span>
       </div>
 
@@ -223,7 +196,7 @@ export function CharacterGuideView() {
               角色养成助手
             </h1>
             <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              综合 B站配队配装视频、BWIKI 装备/灵子图鉴与 NGA 讨论：逐个角色给出套装、武器、灵子三类推荐，按出场/提及频率排序，附掉落副本与过渡方案
+              配装、灵子和奇波编队来自星原档案室，部分资料沿用三测。词条、因子和队伍搭配保留社区参考。
             </p>
           </div>
         </div>
@@ -247,53 +220,16 @@ export function CharacterGuideView() {
           </button>
           <button
             type="button"
-            onClick={() => openExternalWiki("https://wiki.biligame.com/ap")}
+            onClick={() => openExternalWiki("https://promilia.wiki/hero/" + current.id)}
             className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ExternalLink size={14} />
-            <span>BWIKI</span>
+            <span>星原档案室</span>
           </button>
         </div>
       </div>
 
-      {/* Module tabs */}
-      <div className="shrink-0 flex items-center gap-1.5">
-        {(
-          [
-            { id: "characters", label: "角色图鉴", icon: Users },
-            { id: "equipment", label: "装备图鉴", icon: Sword },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = codexTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setCodexTab(tab.id)}
-              className={`h-8 px-3.5 rounded-lg border text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                active
-                  ? "bg-[var(--accent)] text-[var(--accent-fg)] border-[var(--accent)]"
-                  : "bg-[var(--bg-panel)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon size={14} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {codexTab === "equipment" && <EquipmentCodexView />}
-
-      {/* Main Split: Left Character Roster | Right Development Detail */}
-      <div
-        className={
-          codexTab === "equipment"
-            ? "hidden"
-            : "flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden"
-        }
-      >
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
         {/* LEFT RAIL: Character Selector */}
         <aside className="lg:col-span-4 xl:col-span-3 h-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] flex flex-col overflow-hidden">
           <div className="p-3.5 border-b border-[var(--border-subtle)] space-y-2.5 shrink-0">
@@ -538,6 +474,7 @@ export function CharacterGuideView() {
                 </div>
 
                 <div className="space-y-2.5">
+                  {!displayKibos.length && <p>星原档案室暂未列出该角色的奇波编队。</p>}
                   {displayKibos.map((kb) => {
                     const matchedCatalog = kiboByName.get(kb.name);
                     return (
@@ -549,7 +486,7 @@ export function CharacterGuideView() {
                           <div className="flex items-center gap-2">
                             <span
                               className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-                                kb.tier === "毕业主推"
+                                kb.tier === "编队 1"
                                   ? "bg-[var(--star-soft)] text-[var(--star)] border border-[var(--star-border)]"
                                   : "bg-[var(--bg-panel)] text-[var(--text-secondary)] border border-[var(--border-subtle)]"
                               }`}
@@ -697,7 +634,7 @@ export function CharacterGuideView() {
 
                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]">
                   <span className="font-semibold text-[var(--accent)]">配装公式：</span>
-                  {GEARING_FORMULA}
+                  {"Lv.15 新手装备 · " + current.starter}
                 </div>
                 {current.gearSource && (
                   <p className="text-[11.5px] text-[var(--text-muted)]">
@@ -779,6 +716,7 @@ export function CharacterGuideView() {
                       <span>队友携带奇波</span>
                     </div>
                     <div className="space-y-1.5">
+                      {!tm.kiboLoadout.length && <p>暂无推荐编队</p>}
                       {tm.kiboLoadout.map((kl, idx) => {
                         const matched = kiboByName.get(kl.kiboName);
                         return (

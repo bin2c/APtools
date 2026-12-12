@@ -1,3 +1,4 @@
+import { singleFlight } from "@/utils/singleFlight";
 import { create } from "zustand";
 import { playBuiltinSound, stopAlarmSound } from "@/services/audioAlert";
 import { DEFAULT_SETTINGS, nativeBridge } from "@/services/nativeBridge";
@@ -108,7 +109,9 @@ const EMPTY_WINDOW: WindowStatusSnapshot = {
 };
 
 let toastTimer: number | null = null;
-let autoBindAttempted = false;
+let bindingRevision = 0;
+let binding = false;
+let manualUnbind = false;
 let logSeq = 1;
 
 function formatLogTime(): string {
@@ -131,13 +134,14 @@ const VALID_MODULES: ReadonlySet<NavModuleId> = new Set([
   "gacha",
   "kibo",
   "star_calendar",
-  "kibo_ranch",
   "character",
+  "equipment",
   "stamina",
   "autotask",
   "gamedata",
   "logs",
   "settings",
+  "about",
 ]);
 
 const DEFAULT_ACCOUNT_SYNC: AccountSyncState = {
@@ -208,7 +212,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   appLogs: [],
   unreadErrorCount: 0,
 
-  async initialize() {
+  initialize: singleFlight(async () => {
     if (get().initialized) return;
     try {
       const [
@@ -249,22 +253,20 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         }, 2500);
       }
 
-      // Defer launcher scanning & window binding until after first paint so startup stays responsive
+      // Scan launchers only when the launcher menu opens.
       get().appendLog("system", `应用已初始化，检测到 ${windows.length} 个游戏窗口`, "info");
       const gameWin = windows.find((w) => w.isRecommended);
-      if (gameWin && !autoBindAttempted) {
-        autoBindAttempted = true;
-        void get().bindWindow(gameWin.hwnd);
+      if (gameWin && bindingRevision === 0) {
+        void get().bindWindow(gameWin.hwnd).catch((err) => {
+          get().appendLog("window", `自动绑定失败：${String(err)}`, "warn");
+        });
       }
-      window.setTimeout(() => {
-        void get().refreshLaunchers();
-      }, 800);
     } catch (err) {
       set({ initialized: true });
       get().appendLog("system", `应用初始化部分失败：${String(err)}`, "error");
       get().notify(`应用初始化异常：${String(err)}`);
     }
-  },
+  }),
 
   setActiveModule(module) {
     persistSessionModule(module);
@@ -348,13 +350,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   async updateSettings(patch) {
-    const next: AppSettings = { ...get().settings, ...patch };
+    const previous = get().settings;
+    const next: AppSettings = { ...previous, ...patch };
     applyThemeToDom(next);
     set({ settings: next });
     try {
       const saved = await nativeBridge.saveSettings(next);
       set({ settings: saved });
     } catch (err) {
+      if (get().settings === next) set({ settings: previous });
       get().notify(`保存设置失败：${String(err)}`);
     }
   },
@@ -370,32 +374,51 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   async bindWindow(hwnd) {
-    const snapshot = await nativeBridge.bindGameWindow(hwnd);
-    set({ boundWindow: snapshot });
-    if (snapshot.bound && snapshot.title) {
-      const sync = await staminaBridge.getSyncStatus();
-      set({ staminaSync: sync });
-      get().notify(`已绑定游戏窗口：${snapshot.title}（已开启自动体力校准）`);
-    } else if (hwnd === null) {
-      get().notify("已解除游戏窗口绑定");
+    const revision = ++bindingRevision;
+    binding = true;
+    try {
+      const snapshot = await nativeBridge.bindGameWindow(hwnd);
+      if (revision !== bindingRevision) return;
+      manualUnbind = hwnd === null && !snapshot.bound;
+      set({ boundWindow: snapshot });
+      if (snapshot.bound && snapshot.title) {
+        const sync = await staminaBridge.getSyncStatus();
+        if (revision !== bindingRevision) return;
+        set({ staminaSync: sync });
+        get().notify(`已绑定游戏窗口：${snapshot.title}`);
+      } else if (hwnd === null) {
+        get().notify("已解除游戏窗口绑定");
+      }
+    } finally {
+      if (revision === bindingRevision) binding = false;
     }
   },
 
-  async pollBoundWindow() {
+  pollBoundWindow: singleFlight(async () => {
+    if (!get().initialized || binding || manualUnbind) return;
     const current = get().boundWindow;
-    if (!current.bound) {
-      // Periodically discover newly opened AzurPromilia.exe and auto-bind once
-      const windows = await nativeBridge.listGameWindows();
-      const gameWin = windows.find((w) => w.isRecommended);
-      if (gameWin) {
-        set({ availableWindows: windows });
-        await get().bindWindow(gameWin.hwnd);
+    const revision = bindingRevision;
+    try {
+      if (!current.bound) {
+        const windows = await nativeBridge.listGameWindows();
+        if (revision !== bindingRevision) return;
+        const gameWin = windows.find((w) => w.isRecommended);
+        if (gameWin) {
+          set({ availableWindows: windows });
+          await get().bindWindow(gameWin.hwnd);
+        }
+        return;
       }
-      return;
+      const snapshot = await nativeBridge.getBoundWindowStatus();
+      if (revision !== bindingRevision) return;
+      const keys = Object.keys(snapshot) as (keyof WindowStatusSnapshot)[];
+      if (keys.some((key) => snapshot[key] !== current[key])) {
+        set({ boundWindow: snapshot });
+      }
+    } catch (err) {
+      get().appendLog("window", `窗口状态检测失败：${String(err)}`, "warn");
     }
-    const snapshot = await nativeBridge.getBoundWindowStatus();
-    set({ boundWindow: snapshot });
-  },
+  }),
 
   async refreshLaunchers() {
     set({ loadingLaunchers: true });
@@ -505,7 +528,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
           ...s.accountSync,
           running: false,
           phase: "error",
-          message: "已按 F12 暂停账号数据录入",
+          message: "已暂停账号数据录入",
           detail: "已保存停止前已获取的记录。",
           finishedAtMs: Date.now(),
         },
@@ -522,7 +545,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       labels.push("体力与周常更新");
     }
     if (labels.length > 0) {
-      const msg = `已按 F12 暂停：${labels.join("、")}`;
+      const msg = `已暂停：${labels.join("、")}`;
       get().appendLog("system", msg, "warn");
       get().notify(msg);
     }
@@ -685,7 +708,11 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   async toggleStarMonitor(enabled) {
     const nextEnabled = enabled ?? !get().starMonitor.enabled;
-    const state = await nativeBridge.setStarMonitorEnabled(nextEnabled);
+    const state = await nativeBridge.setStarMonitorEnabled(nextEnabled).catch(err => {
+      get().notify(`切换特殊奇波监控失败：${String(err)}`);
+      return null;
+    });
+    if (!state) return;
     if (!nextEnabled) {
       stopAlarmSound();
     }

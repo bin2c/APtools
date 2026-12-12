@@ -145,13 +145,8 @@ function Await-WinRT($WinRtTask, $ResultType) {
     return $netTask.Result
 }
 
-$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-if ($null -eq $engine) {
-    $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
-    if ($langs.Count -gt 0) {
-        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0])
-    }
-}
+$lang = [Windows.Globalization.Language,Windows.Globalization,ContentType=WindowsRuntime]::new("zh-Hans")
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
 if ($null -eq $engine) {
     [Console]::Out.WriteLine('{"ready":false}')
     [Console]::Out.Flush()
@@ -300,6 +295,17 @@ class BoxOcrWorker:
     def __init__(self) -> None:
         self._tmp_dir = Path(tempfile.mkdtemp(prefix="azpr_res_ocr_"))
         self._seq = 0
+        self._rapid = None
+        self._proc = None
+        try:
+            self._start_winrt()
+        except (OSError, RuntimeError, ValueError):
+            if self._proc is not None:
+                self._proc.kill()
+            from rapidocr_onnxruntime import RapidOCR
+            self._rapid = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+
+    def _start_winrt(self):
         ps_file = self._tmp_dir / "box_ocr.ps1"
         ps_file.write_text(WINRT_BOX_OCR_PS, encoding="utf-8")
         self._proc = subprocess.Popen(
@@ -329,6 +335,14 @@ class BoxOcrWorker:
             work = cv2.resize(image_bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
         else:
             work = image_bgr
+        if self._rapid is not None:
+            results, _ = self._rapid(work)
+            lines = []
+            for box, text, _ in results or []:
+                xs, ys = zip(*box)
+                lines.append(dict(text=text, x=min(xs)/scale, y=min(ys)/scale,
+                                  w=(max(xs)-min(xs))/scale, h=(max(ys)-min(ys))/scale))
+            return {"text": "\n".join(line["text"] for line in lines), "lines": lines}
         ok, buf = cv2.imencode(".png", work)
         if not ok:
             return {"text": "", "lines": []}
@@ -865,7 +879,7 @@ def main() -> None:
             emit({"type": "error", "message": "无法获取游戏窗口区域"})
             sys.exit(1)
 
-        capture = ContinuousWindowCapture(hwnd)
+        capture = ContinuousWindowCapture(hwnd, content_only=True)
 
         def require_foreground() -> None:
             if USER32.GetForegroundWindow() != hwnd:
@@ -873,7 +887,7 @@ def main() -> None:
 
         def click_point(x: float, y: float) -> None:
             require_foreground()
-            rect = visible_client(hwnd)
+            rect = capture.input_rect(visible_client(hwnd))
             if rect is None:
                 raise RuntimeError("游戏窗口不可见，委托更新已停止。")
             left, top, width, height = rect

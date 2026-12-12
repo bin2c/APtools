@@ -98,7 +98,7 @@ export const kiboBridge = {
   },
 
   async startCodexScan(
-    mode: "enter_and_scan" | "current_view" | "update_scan" = "enter_and_scan",
+    mode: "resume" | "enter_and_scan" | "current_view" | "update_scan" = "enter_and_scan",
     hwnd?: number | null,
     maxCards = 260,
   ): Promise<KiboCodexScanStatus> {

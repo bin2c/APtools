@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { playBuiltinSound } from "@/services/audioAlert";
 import { nativeBridge } from "@/services/nativeBridge";
+import { modifiers, functionKeys, extraKeys, shortcutError } from "@/utils/hotkeys";
 import { useAppStore } from "@/stores/useAppStore";
 import type {
   AlarmRule,
@@ -549,26 +550,7 @@ export function SettingsView() {
               </div>
 
               <div className="p-4 space-y-3">
-                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                  全局快捷键映射
-                </div>
-                <div className="grid grid-cols-3 gap-3">
-                  <HotkeyField
-                    label="外置地图模式小窗"
-                    value={settings.hotkeyOverlay}
-                    onChange={(v) => void updateSettings({ hotkeyOverlay: v })}
-                  />
-                  <HotkeyField
-                    label="地图跟随角色"
-                    value={settings.hotkeyFollow}
-                    onChange={(v) => void updateSettings({ hotkeyFollow: v })}
-                  />
-                  <HotkeyField
-                    label="全任务共同暂停热键"
-                    value={settings.hotkeyEmergencyStop}
-                    onChange={(v) => void updateSettings({ hotkeyEmergencyStop: v })}
-                  />
-                </div>
+                <HotkeySettings />
               </div>
             </section>
           </div>
@@ -925,24 +907,54 @@ function ToggleSwitch({
   );
 }
 
-function HotkeyField({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-}) {
+function HotkeySettings() {
+  const settings = useAppStore(s => s.settings);
+  const update = useAppStore(s => s.updateSettings);
+  const [draft, setDraft] = useState([settings.hotkeyOverlay, settings.hotkeyFollow, settings.hotkeyEmergencyStop]);
+  const [busy, setBusy] = useState(false);
+  const error = shortcutError(draft);
+  const changed = draft.join("|") !== [settings.hotkeyOverlay, settings.hotkeyFollow, settings.hotkeyEmergencyStop].join("|");
+  const field = "min-w-0 flex-1 h-9 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]";
   return (
-    <div className="space-y-1">
-      <span className="text-[11px] text-[var(--text-secondary)] block">{label}</span>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-medium tabular text-[var(--text-primary)]"
-      />
-    </div>
+    <>
+      <div className="flex items-center justify-between">
+        <strong className="text-[15px]">自定义快捷键</strong>
+        <button type="button" disabled={busy} className="text-xs text-[var(--accent)] cursor-pointer" onClick={() => setDraft(["F10", "F9", "F12"])}>恢复默认</button>
+      </div>
+      <p className="text-xs text-[var(--text-muted)]">小窗和跟随在地图页使用。游戏前台也可按 <kbd className="font-bold text-[var(--accent)]">{settings.hotkeyEmergencyStop}</kbd> 全局暂停。字母和数字需搭配组合键。</p>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        {["外置地图小窗", "地图跟随角色", "全任务暂停（全局）"].map((label, i) => {
+          const parts = draft[i].split("+");
+          const main = parts.pop() || "";
+          const mod = parts.join("+");
+          const edit = (m: string, key: string) => setDraft(draft.map((old, j) =>
+            j !== i ? old : [m, key].filter(Boolean).join("+")));
+          return <div key={label} className="space-y-1.5">
+            <div className="text-xs text-[var(--text-secondary)]">{label}</div>
+            <div className="flex gap-1">
+              <select disabled={busy} aria-label={label + "组合键"} value={mod} className={field}
+                onChange={e => edit(e.target.value, !e.target.value && !functionKeys.includes(main) ? "F12" : main)}>
+                {modifiers.map(m => <option key={m} value={m}>{m || "无修饰键"}</option>)}
+              </select>
+              <select disabled={busy} aria-label={label + "主键"} value={main} className={field}
+                onChange={e => edit(mod, e.target.value)}>
+                {[...functionKeys, ...(mod ? extraKeys : [])].map(k => <option key={k}>{k}</option>)}
+              </select>
+            </div>
+            <div className="text-xs font-medium text-[var(--accent)]">{draft[i]}</div>
+          </div>;
+        })}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span role="status" className={error ? "text-xs text-[var(--danger)]" : "text-xs text-[var(--text-muted)]"}>{error || (changed ? "保存后立即生效" : "当前快捷键已生效")}</span>
+        <button type="button" disabled={busy || !!error || !changed}
+          className="px-4 h-9 text-xs font-semibold rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] cursor-pointer disabled:opacity-50"
+          onClick={async () => {
+            setBusy(true);
+            try { await update({ hotkeyOverlay: draft[0], hotkeyFollow: draft[1], hotkeyEmergencyStop: draft[2] }); }
+            finally { setBusy(false); }
+          }}>保存快捷键</button>
+      </div>
+    </>
   );
 }

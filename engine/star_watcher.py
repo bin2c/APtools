@@ -161,6 +161,11 @@ class StarcolorMarker:
 
 
 def main() -> None:
+    # Keep background capture from competing with foreground input and rendering.
+    cv2.setNumThreads(2)
+    if sys.platform == "win32":
+        kernel = ct.windll.kernel32
+        kernel.SetPriorityClass(wt.HANDLE(-1), 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     parser = argparse.ArgumentParser()
     parser.add_argument("--marker", required=True)
     parser.add_argument("--hwnd", type=int, default=0)
@@ -207,8 +212,12 @@ def main() -> None:
     control = None
     latest_frame = [None]
 
+    last_processed = None
+
     def attach(hwnd: int | None):
-        nonlocal active_hwnd, control
+        nonlocal active_hwnd, control, previous_hit, last_processed
+        previous_hit = None
+        last_processed = None
         if control is not None:
             try:
                 control.stop()
@@ -229,10 +238,10 @@ def main() -> None:
             @cap.event
             def on_frame_arrived(frame, _ctrl):
                 now_mono = time.monotonic()
-                if now_mono - last_copy_mono[0] < 0.05:
+                if active_hwnd != hwnd or now_mono - last_copy_mono[0] < 0.05 or USER32.IsIconic(hwnd):
                     return
                 last_copy_mono[0] = now_mono
-                latest_frame[0] = (now_mono, frame.frame_buffer[:, :, :3].copy())
+                latest_frame[0] = (now_mono, cv2.cvtColor(frame.frame_buffer, cv2.COLOR_BGRA2BGR))
 
             @cap.event
             def on_closed():
@@ -262,9 +271,15 @@ def main() -> None:
 
             item = latest_frame[0]
             if item is None or time.monotonic() - item[0] > 2.0:
+                previous_hit = None
                 time.sleep(0.25)
                 continue
 
+            # A stalled capture must not confirm a weak match with the same frame.
+            if item[0] == last_processed:
+                stop_flag.wait(0.03)
+                continue
+            last_processed = item[0]
             frame = item[1]
             fh, fw = frame.shape[:2]
             if fh > SCAN_HEIGHT:

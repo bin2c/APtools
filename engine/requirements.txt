@@ -5,5 +5,5 @@ numpy>=1.26.0
 Pillow>=10.2.0
 windows-capture>=1.4.0
 
-# Optional: offline cross-language OCR backend (recommended for non-zh-CN Windows)
-# rapidocr-onnxruntime>=1.3.0
+# Required for reading individual homestead scores and talents
+rapidocr-onnxruntime>=1.3.0,<2

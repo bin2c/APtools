@@ -192,7 +192,7 @@ impl StarWatcherManager {
                             conf * 100.0,
                             count
                         );
-                        state.task_hud.show(
+                        state.star_hud.show(
                             &app,
                             game_hwnd,
                             "star_alert",

@@ -99,6 +99,7 @@ function formatRemainDays(ms: number): string {
 }
 
 export function HomeDashboardView() {
+  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const boundWindow = useAppStore((s) => s.boundWindow);
   const starMonitor = useAppStore((s) => s.starMonitor);
   const staminaProfile = useAppStore((s) => s.staminaProfile);
@@ -243,7 +244,7 @@ export function HomeDashboardView() {
     { id: "map", title: "外置地图助手", desc: "坐标同步与路线导出", icon: MapIcon },
     { id: "kibo", title: "奇波图鉴助手", desc: "星结 5 次与技能 50 次", icon: BookOpen },
     { id: "character", title: "角色养成", desc: "套装副本与毕业奇波", icon: Users },
-    { id: "autotask", title: "自动任务", desc: "Boss 队列与刷银币", icon: Bot },
+    { id: "autotask", title: "自动任务", desc: "自动刷地图Boss 与刷奇波技能次数", icon: Bot },
   ];
 
   const recentLogs = appLogs.slice(-3).reverse();
@@ -319,7 +320,7 @@ export function HomeDashboardView() {
               style={{ backgroundColor: "var(--danger)", color: "#FFFFFF" }}
             >
               <Square className="w-3.5 h-3.5" />
-              <span>暂停录入 (F12)</span>
+              <span>暂停录入 ({pauseKey})</span>
             </button>
           ) : (
             <button
@@ -335,7 +336,7 @@ export function HomeDashboardView() {
               <DatabaseZap className="w-4 h-4" />
               <span>一键录入账号数据</span>
               <span className="px-1.5 py-0.5 rounded bg-black/15 text-[11px] font-semibold">
-                F12 暂停
+                {pauseKey} 暂停
               </span>
             </button>
           )}

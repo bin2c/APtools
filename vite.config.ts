@@ -14,7 +14,7 @@ export default defineConfig({
   },
   clearScreen: false,
   optimizeDeps: {
-    include: ["lucide-react", "zustand", "recharts"],
+    include: ["lucide-react", "zustand"],
   },
   server: {
     port: 1420,

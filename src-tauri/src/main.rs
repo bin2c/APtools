@@ -139,5 +139,19 @@ fn main() {
             return;
         }
     }
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        let runtime = exe.with_file_name("WebView2");
+        if runtime.join("msedgewebview2.exe").is_file() {
+            // WebView2 cannot share a profile with an already running Evergreen browser.
+            if let Some(root) = std::env::var_os("LOCALAPPDATA") {
+                let profile = std::path::PathBuf::from(root)
+                    .join("com.aptools.desktop")
+                    .join("portable-webview");
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile);
+            }
+            std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", runtime);
+        }
+    }
     aptools_lib::run()
 }

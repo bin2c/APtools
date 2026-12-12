@@ -44,6 +44,7 @@ type ProgressFilter =
 type RegionFilter = "all" | RegionId | "special";
 
 export function KiboCodexView() {
+  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const notify = useAppStore((s) => s.notify);
   const appendLog = useAppStore((s) => s.appendLog);
   const focusKiboOnMap = useAppStore((s) => s.focusKiboOnMap);
@@ -279,7 +280,7 @@ export function KiboCodexView() {
     setProgressList(updated);
   };
 
-  const handleStartScan = async (overrideMode?: "enter_and_scan" | "current_view" | "update_scan") => {
+  const handleStartScan = async (overrideMode?: "resume" | "enter_and_scan" | "current_view" | "update_scan") => {
     if (scanStarting) return;
     if (scanStatus.running) {
       setScanStarting(true);
@@ -394,6 +395,18 @@ export function KiboCodexView() {
             <button
               type="button"
               disabled={scanStarting}
+              onClick={() => void handleStartScan("resume")}
+              title="继续当前账号上次中断的扫描，优先补扫未确认的卡位"
+              className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] text-[13px] font-semibold text-[var(--accent)] hover:bg-[var(--bg-active)] disabled:opacity-60"
+            >
+              断点继续
+            </button>
+          )}
+
+          {!scanStatus.running && (
+            <button
+              type="button"
+              disabled={scanStarting}
               onClick={() => void handleStartScan("update_scan")}
               title="增量更新：自动跳过星结、技能、等级与6S潜能已全部完成的奇波，不再重复点击"
               className="h-9 px-3.5 rounded-lg border border-[var(--accent)] bg-[var(--bg-active)] hover:brightness-95 text-[13px] font-semibold text-[var(--accent)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors"
@@ -416,14 +429,14 @@ export function KiboCodexView() {
             {scanStatus.running ? (
               <>
                 <Square size={14} />
-                <span>暂停扫描 (F12 · 已读 {scanStatus.scanned})</span>
+                <span>暂停扫描 ({pauseKey} · 已读 {scanStatus.scanned})</span>
               </>
             ) : (
               <>
                 <Play size={14} />
                 <span>自动扫描图志进度</span>
                 <span className="px-1.5 py-0.5 rounded bg-black/15 text-[11px] font-semibold">
-                  F12 暂停
+                  {pauseKey} 暂停
                 </span>
               </>
             )}

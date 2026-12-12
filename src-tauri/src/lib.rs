@@ -2,6 +2,7 @@ mod auto_task;
 mod db;
 mod gacha_ocr;
 mod home_task;
+mod hotkeys;
 mod kibo_codex_ocr;
 mod map_overlay;
 mod models;
@@ -44,7 +45,6 @@ pub struct AppState {
     pub db: Database,
     pub bound_hwnd: Mutex<Option<isize>>,
     pub star_monitor: Mutex<StarMonitorState>,
-    star_monitor_user_disabled: AtomicBool,
     pub tracker: TrackerManager,
     star_watcher: StarWatcherManager,
     stamina_watcher: StaminaWatcherManager,
@@ -53,6 +53,7 @@ pub struct AppState {
     auto_task: AutoTaskManager,
     home_task: home_task::HomeTaskManager,
     pub task_hud: TaskHudManager,
+    pub star_hud: TaskHudManager,
     pub map_overlay: MapOverlayManager,
     resource_updater_pid: Mutex<Option<u32>>,
     resource_updater_aborted: Arc<AtomicBool>,
@@ -82,32 +83,9 @@ async fn bind_game_window(
             *guard = hwnd;
         }
         state.tracker.rebind_hwnd(hwnd);
-        if hwnd.is_some() {
-            let _ = state.stamina_watcher.ensure_started(app.clone(), hwnd);
-            if !state.star_monitor_user_disabled.load(Ordering::SeqCst) {
-                let settings = state.db.load_settings().unwrap_or_default();
-                if state
-                    .star_watcher
-                    .ensure_started(
-                        app.clone(),
-                        hwnd,
-                        settings.star_monitor_threshold,
-                        settings.star_monitor_cooldown_sec,
-                    )
-                    .is_ok()
-                {
-                    if let Ok(mut mon) = state.star_monitor.lock() {
-                        if !mon.enabled {
-                            mon.enabled = true;
-                            let _ = app.emit("star-alert-triggered", &*mon);
-                        }
-                    }
-                }
-            }
-        } else {
-            state.star_watcher.rebind_hwnd(None);
-            state.stamina_watcher.rebind_hwnd(None);
-        }
+        // Binding is cheap. Only an explicit monitoring action starts a capture process.
+        state.star_watcher.rebind_hwnd(hwnd);
+        state.stamina_watcher.rebind_hwnd(hwnd);
         match hwnd {
             Some(h) => Ok(window_mgr::inspect_window(h)),
             None => Ok(WindowStatusSnapshot {
@@ -194,10 +172,10 @@ async fn launch_game(
             .filter(|s| !s.is_empty())
             .or_else(|| {
                 let candidates = window_mgr::detect_game_launchers(&custom_path);
-                candidates.into_iter().find(|c| c.exists).map(|c| c.target)
+                candidates.into_iter().find(|c| c.exists && c.kind != "platform").map(|c| c.target)
             })
             .ok_or_else(|| {
-                "未检测到《蓝色星原》或常用启动器，请点击下拉箭头浏览添加启动器路径".to_string()
+                "未找到游戏客户端，请在下拉菜单选择平台或浏览 AzurPromilia.exe".to_string()
             })?;
         window_mgr::launch_target(&chosen)?;
         Ok(chosen)
@@ -267,6 +245,8 @@ fn save_app_settings(
 ) -> Result<AppSettings, String> {
     let prev_uid = state.db.get_active_uid();
     state.db.save_settings(&settings).map_err(|e| e.to_string())?;
+    hotkeys::configure(&settings.hotkey_emergency_stop);
+    let _ = app.emit("pause-key-changed", &settings.hotkey_emergency_stop);
     state
         .close_to_tray
         .store(settings.close_to_tray, Ordering::Relaxed);
@@ -400,20 +380,18 @@ async fn set_star_monitor_enabled(
         let state = app
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态未初始化".to_string())?;
-        state
-            .star_monitor_user_disabled
-            .store(!enabled, Ordering::SeqCst);
         if enabled {
             let hwnd = state.bound_hwnd.lock().ok().and_then(|g| *g);
             let settings = state.db.load_settings().unwrap_or_default();
-            let _ = state.star_watcher.start(
+            state.star_watcher.ensure_started(
                 app.clone(),
                 hwnd,
                 settings.star_monitor_threshold,
                 settings.star_monitor_cooldown_sec,
-            );
+            )?;
         } else {
             state.star_watcher.stop();
+            state.star_hud.hide_all(&app);
         }
         let mut guard = state
             .star_monitor
@@ -431,6 +409,7 @@ async fn set_star_monitor_enabled(
 
 #[tauri::command]
 fn trigger_test_star_alert(
+    app: AppHandle,
     region: Option<String>,
     confidence: Option<f64>,
     state: State<'_, AppState>,
@@ -444,7 +423,11 @@ fn trigger_test_star_alert(
     guard.last_confidence = Some(conf);
     guard.last_region = region.or_else(|| Some("xysg".to_string()));
     guard.last_detected_at = Some(chrono::Utc::now().to_rfc3339());
-    Ok(guard.clone())
+    let snap = guard.clone();
+    drop(guard);
+    let hwnd = state.bound_hwnd.lock().ok().and_then(|g| *g);
+    state.star_hud.show(&app, hwnd, "star_alert", "星彩提醒测试", "点击确定关闭测试提醒");
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -452,7 +435,7 @@ fn acknowledge_star_alert(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<StarMonitorState, String> {
-    state.task_hud.hide_for_key(&app, "star_alert");
+    state.star_hud.hide_for_key(&app, "star_alert");
     let mut guard = state
         .star_monitor
         .lock()
@@ -503,24 +486,6 @@ fn set_star_day_count(
         }
     }
     state.db.list_star_calendar_days().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn load_kibo_ranch_config(state: State<'_, AppState>) -> Result<Option<String>, String> {
-    let uid = state.db.get_active_uid();
-    state
-        .db
-        .load_kv_json_for_uid("kibo_ranch_config_v1", &uid)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn save_kibo_ranch_config(config_json: String, state: State<'_, AppState>) -> Result<(), String> {
-    let uid = state.db.get_active_uid();
-    state
-        .db
-        .save_kv_json_for_uid("kibo_ranch_config_v1", &uid, &config_json)
-        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1196,7 +1161,7 @@ async fn run_resource_auto_update(
             })
             .unwrap_or(false);
         if was_aborted {
-            return Err("已按 F12 暂停资源与周常自动更新".to_string());
+            return Err("已暂停资源与周常自动更新".to_string());
         }
         let stderr = stderr.and_then(|reader| reader.join().ok()).unwrap_or_default();
         if !exit.success() && final_val.get("type").is_none() {
@@ -1383,6 +1348,10 @@ fn pause_all_tasks_internal(app: &AppHandle) -> Vec<String> {
     let Some(state) = app.try_state::<AppState>() else {
         return paused;
     };
+    if state.home_task.is_running() {
+        state.home_task.stop();
+        paused.push("一键家园".to_string());
+    }
     if state.auto_task.status().running {
         state.auto_task.emergency_stop(app);
         paused.push("自动任务".to_string());
@@ -1421,8 +1390,12 @@ async fn pause_all_running_tasks(app: AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-fn get_task_hud_state(state: State<'_, AppState>) -> TaskHudPayload {
-    state.task_hud.snapshot()
+fn get_task_hud_state(window: tauri::WebviewWindow, state: State<'_, AppState>) -> TaskHudPayload {
+    if window.label() == "star-hud" {
+        state.star_hud.snapshot()
+    } else {
+        state.task_hud.snapshot()
+    }
 }
 
 #[tauri::command]
@@ -1442,6 +1415,9 @@ async fn start_auto_task(
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态未初始化".to_string())?;
         let hwnd = state.bound_hwnd.lock().ok().and_then(|g| *g);
+        if state.home_task.is_running() {
+            return Err("请先停止一键家园".into());
+        }
         let diag_dir = state.data_dir.join("diagnostics");
         state
             .auto_task
@@ -1641,6 +1617,7 @@ pub fn run() {
             }
             let db = Database::open(&db_path).expect("failed to initialize SQLite database");
             let initial_settings = db.load_settings().unwrap_or_default();
+            hotkeys::configure(&initial_settings.hotkey_emergency_stop);
             let today = current_game_day_bjt();
             let today_count = db.count_star_detections_for_day(&today).unwrap_or(0);
 
@@ -1663,7 +1640,6 @@ pub fn run() {
                     today_count,
                     ..StarMonitorState::default()
                 }),
-                star_monitor_user_disabled: AtomicBool::new(false),
                 tracker: TrackerManager::new(),
                 star_watcher: StarWatcherManager::new(),
                 stamina_watcher: StaminaWatcherManager::new(),
@@ -1672,6 +1648,7 @@ pub fn run() {
                 auto_task: AutoTaskManager::new(),
                 home_task: home_task::HomeTaskManager::new(),
                 task_hud: TaskHudManager::new(),
+                star_hud: TaskHudManager::for_window("star-hud"),
                 map_overlay: MapOverlayManager::new(),
                 resource_updater_pid: Mutex::new(None),
                 resource_updater_aborted: Arc::new(AtomicBool::new(false)),
@@ -1691,12 +1668,11 @@ pub fn run() {
                     extern "system" {
                         fn GetAsyncKeyState(vKey: i32) -> i16;
                     }
-                    const VK_F12: i32 = 0x7B;
                     let mut was_down = false;
                     let mut last_fire = std::time::Instant::now()
                         - std::time::Duration::from_secs(2);
                     loop {
-                        let is_down = (unsafe { GetAsyncKeyState(VK_F12) } as u16 & 0x8000) != 0;
+                        let is_down = hotkeys::pressed(|vk| unsafe { GetAsyncKeyState(vk) } < 0);
                         if is_down
                             && !was_down
                             && last_fire.elapsed() >= std::time::Duration::from_millis(450)
@@ -1709,7 +1685,7 @@ pub fn run() {
                             );
                         }
                         was_down = is_down;
-                        std::thread::sleep(std::time::Duration::from_millis(70));
+                        std::thread::sleep(std::time::Duration::from_millis(20));
                     }
                 });
             }
@@ -1760,8 +1736,6 @@ pub fn run() {
             set_star_today_count,
             list_star_calendar_days,
             set_star_day_count,
-            load_kibo_ranch_config,
-            save_kibo_ranch_config,
             start_live_tracker,
             stop_live_tracker,
             get_live_position,
@@ -1835,6 +1809,7 @@ pub fn run() {
                 state.auto_task.stop_silent();
                 let _ = stop_resource_updater_if_running(&state);
                 state.task_hud.hide_all(app_handle);
+                state.star_hud.hide_all(app_handle);
                 state.map_overlay.set_enabled(app_handle, false);
             }
         }

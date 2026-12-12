@@ -479,13 +479,14 @@ class BigMapAligner:
             if inliers >= 32:
                 break
         if best is not None:
-            self.prev_gray_roi = roi_slice.copy()
+            # Only the consumer may commit motion history for an accepted frame.
+            best["_pan_roi"] = roi_slice.copy()
         return best
 
 
 class TerrainLocation:
-    def __init__(self, maps: dict[str, np.ndarray]):
-        self.tracker = TerrainTracker(maps)
+    def __init__(self, maps: dict[str, np.ndarray], maps_dir: Path | None = None):
+        self.tracker = TerrainTracker(maps, maps_dir)
         self.context = None
         self.future = None
         self.next_search = 0.0
@@ -509,7 +510,7 @@ class TerrainLocation:
                 task.cancel()
                 self.future = task, None
             self.next_search = 0.0
-        elif tick >= self.next_cal and tracker.last is None:
+        elif tick >= self.next_cal and tick - tracker.last_at > tracker.HOLD_SECONDS and tracker.visible is False:
             h, w = frame.shape[:2]
             if self._cal_use_prior:
                 self.circle = tracker.minimap_circle_prior(w, h)
@@ -522,6 +523,9 @@ class TerrainLocation:
         if crop is None:
             return None, crop
         fix = tracker.track(crop, tick)
+        if not tracker.visible:
+            tracker.candidate = None
+            return None, crop
         if fix is None and tracker.candidate is not None:
             proposal, sampled = tracker.candidate
             if tick - sampled > tracker.HOLD_SECONDS:
@@ -535,6 +539,7 @@ class TerrainLocation:
                 try:
                     fix = tracker.confirm(task.result(), crop, sampled, tick)
                 except Exception:
+                    traceback.print_exc(file=sys.stderr)
                     fix = None
         if fix is None and tracker.candidate is None and self.future is None and tick >= self.next_search:
             self.future = searches.submit(tracker.find, crop.copy()), tick
@@ -609,7 +614,7 @@ class WindowFrameGrabber:
                 seen = time.monotonic()
                 last = self.latest
                 if self.hwnd == hwnd and (last is None or seen - last[0] >= TRACK_PERIOD):
-                    self.latest = seen, frame.frame_buffer[:, :, :3].copy()
+                    self.latest = seen, cv2.cvtColor(frame.frame_buffer, cv2.COLOR_BGRA2BGR)
 
             @target.event
             def on_closed():
@@ -761,6 +766,8 @@ def load_tracking_maps(maps_dir: Path) -> dict[str, np.ndarray]:
 
 
 def main() -> None:
+    cv2.setNumThreads(2)
+    KERNEL32.SetPriorityClass(wt.HANDLE(-1), 0x00004000)
     parser = argparse.ArgumentParser()
     parser.add_argument("--maps-dir", required=True)
     parser.add_argument("--hwnd", type=int, default=0)
@@ -775,7 +782,7 @@ def main() -> None:
             emit({"type": "error", "message": f"未找到离线定位缓存: {args.maps_dir}"})
             sys.exit(1)
 
-        native = TerrainLocation(maps) if maps else None
+        native = TerrainLocation(maps, Path(args.maps_dir)) if maps else None
         big_map_aligner = BigMapAligner(maps) if maps else None
         grabber = WindowFrameGrabber(args.hwnd if args.hwnd > 0 else None)
         stop_flag = threading.Event()
@@ -871,6 +878,10 @@ def main() -> None:
                     if elapsed < TRACK_PERIOD:
                         time.sleep(TRACK_PERIOD - elapsed)
                     continue
+                if last_sample is not None and last_sample[0] != grabber.hwnd:
+                    last_valid_fix = None
+                    smooth_region = None
+                    motion_hist.clear()
                 last_sample = sample
 
                 position: tuple[str, float, float] | None = None
@@ -901,7 +912,7 @@ def main() -> None:
 
                     mini = calibrate.crop_roi(frame, calibrate.roi_bounds(*bsm_circle))
                     fix, bsm_state, _ = bsm_tracker.step(mini, tick)
-                    if not bsm_tracker.visible and tick >= bsm_next_cal:
+                    if big_map_state is None and not bsm_tracker.visible and tick >= bsm_next_cal:
                         bsm_next_cal = tick + 5.0
                         new_circle, _ = calibrate.calibrate_minimap(frame, bsm_size, bsm_circle)
                         if new_circle is not None:
@@ -948,18 +959,15 @@ def main() -> None:
                     # ── Engine 2: Native TerrainTracker standalone ──
                     if (grabber.hwnd, frame.shape[:2]) != native.context:
                         heading_at = float("-inf")
+                    if big_map_state is not None:
+                        # Never recalibrate the minimap against decorations on the world map.
+                        native.next_cal = tick + 1.0
                     native_fix, crop = native.position(frame, grabber.hwnd, tick, pool)
                     if native_fix is not None:
                         position, confidence = native_fix
                         if crop is not None:
                             angle = minimap_heading(crop)
-                            if angle is not None:
-                                last_heading, heading_at = angle, tick
-                            heading_val = (
-                                last_heading
-                                if tick - heading_at <= TerrainTracker.HOLD_SECONDS
-                                else None
-                            )
+                            heading_val = angle
                     else:
                         last_fix_at = last_fix_tick if last_fix_tick > 0 else tracking_started_tick
                         if (os.environ.get("APTOOLS_TRACKER_DEBUG") and crop is not None
@@ -983,6 +991,11 @@ def main() -> None:
                         else:
                             status_text = f"搜索地形中 ({frame.shape[1]}×{frame.shape[0]})"
 
+                # Once the minimap returns, discard any in-flight result from M.
+                if position is not None and big_map_future is not None:
+                    big_map_future.cancel()
+                    big_map_future = None
+
                 # Check whether the in-game M big map ('冒险地图') is open without blocking minimap tracking
                 if big_map_aligner is not None:
                     # Instant 1.5ms pan update on every frame while M big map is open (eliminates drag lag!)
@@ -992,7 +1005,10 @@ def main() -> None:
                             big_map_state = shifted_now
                             big_map_miss_streak = 0
                         elif is_cut:
-                            # Scene changed dramatically (M map closed) -> clear immediately!
+                            if big_map_future is not None:
+                                big_map_future.cancel()
+                                big_map_future = None
+                            big_map_next_check = tick + 0.25
                             big_map_state = None
                             big_map_miss_streak = 0
                             big_map_aligner.reset_motion()
@@ -1008,6 +1024,8 @@ def main() -> None:
                             aligned = big_map_aligner.track_zoom_local(frame, big_map_state)
 
                         if aligned is not None:
+                            if "_pan_roi" in aligned:
+                                big_map_aligner.prev_gray_roi = aligned.pop("_pan_roi")
                             if (
                                 big_map_state is not None
                                 and big_map_state.get("region") == aligned["region"]
@@ -1032,12 +1050,12 @@ def main() -> None:
                                     big_map_aligner.reset_motion()
                             big_map_next_check = tick + (0.10 if big_map_state is not None else 0.25)
 
-                    if big_map_future is None and (
+                    if position is None and big_map_future is None and (
                         (big_map_state is not None and tick >= big_map_next_check)
                         or (position is None and tick >= big_map_next_check)
                     ):
                         big_map_future = big_pool.submit(
-                            big_map_aligner.align, frame.copy(), last_known_region
+                            big_map_aligner.align, frame, last_known_region
                         )
                         big_map_next_check = tick + (0.10 if big_map_state is not None else 0.25)
 
@@ -1048,6 +1066,17 @@ def main() -> None:
                         big_map_aligner.reset_motion()
 
                 if big_map_state is not None:
+                    if last_state != "bigmap":
+                        # Do not bridge two gameplay segments across M or a teleport.
+                        motion_hist.clear()
+                        motion_heading = motion_region = None
+                        motion_heading_at = heading_at = float("-inf")
+                        smooth_heading = last_heading = None
+                        smooth_region = smooth_x = smooth_y = smooth_world_radius = None
+                        pending_jump = last_valid_fix = locked_circle = None
+                        if native is not None:
+                            native.context = None
+                        bsm_window = None
                     emit({
                         "type": "fix",
                         "state": "tracking",
@@ -1108,12 +1137,12 @@ def main() -> None:
                                     motion_heading = (motion_heading + 0.6 * diff) % 360.0
                                 motion_heading_at = tick
 
-                    if motion_heading is not None:
-                        heading_val = (
-                            motion_heading if tick - motion_heading_at <= 0.45 else None
-                        )
-                    # 还没有任何位移（刚锁定、原地站着）时沿用箭头估计；一旦有位移历史，
-                    # 站着不动就冻结最后一次朝向，不再被抖动的箭头带偏。
+                    # Prefer recent displacement only while moving. A stale vector
+                    # must not erase the current minimap arrow after closing M.
+                    if motion_heading is not None and tick - motion_heading_at <= 0.45:
+                        heading_val = motion_heading
+                    else:
+                        motion_heading = None
 
                     if heading_val is not None:
                         last_heading = float(heading_val)

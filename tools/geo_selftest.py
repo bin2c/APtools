@@ -27,9 +27,12 @@ from geo_locator import (CENTER, FRAME_SIZE, RADIUS, TEMPLATE_RADIUS, TerrainMat
                          TerrainTracker, base_mask, fog_mask)
 
 MAPS = PROJECT / "engine" / "maps_cache"
+SAMPLES = Path(r"G:\codex\ShinyHelper-public\dist")
 REAL_SAMPLES = [
-    Path(r"G:\codex\ShinyHelper-public\dist\current-locator\minimap.png"),
-    Path(r"G:\codex\ShinyHelper-public\dist\mount-run-search-final\search-final-minimap.png"),
+    ("current-locator/minimap.png", "xysg", 201, 507),
+    ("mount-run-search-final/search-final-minimap.png", "fls", 553, 312),
+    ("mount-run-calibration-final/flying-minimap.png", "fls", 541, 307),
+    ("mount-run-flying-final/search-minimap.png", "fls", 553, 312),
 ]
 
 
@@ -115,7 +118,8 @@ def main() -> None:
         print(f"      [{'PASS' if ok else 'FAIL'}] {label} -> {result}")
 
     print("[4/4] 真实截图")
-    for path in REAL_SAMPLES:
+    for sample, region, x, y in REAL_SAMPLES:
+        path = SAMPLES / sample
         if not path.is_file():
             print(f"      [SKIP] {path} 不存在")
             continue
@@ -123,8 +127,15 @@ def main() -> None:
         started = time.time()
         hit = tracker.find(disc_to_roi(disc))
         cost = (time.time() - started) * 1000
-        if hit is None:
-            print(f"      [SKIP] {path.name} 未定位（可能地形歧义）")
+        if hit is None or hit.region != region or math.hypot(hit.x - x, hit.y - y) > 3:
+            print(f"      [FAIL] {path.name} -> {hit}")
+            failures += 1
+            continue
+        tracker.reset()
+        tracker.accept(hit, 0.0)
+        if tracker.track(empty, 0.05) is not None or tracker.track(disc_to_roi(disc), 0.5) is None:
+            print(f"      [FAIL] {path.name} 遮挡后恢复失败")
+            failures += 1
             continue
         print(f"      [PASS] {path.name} -> {hit.region} "
               f"({hit.x:.1f},{hit.y:.1f}) score={hit.score:.3f} {cost:.0f}ms")

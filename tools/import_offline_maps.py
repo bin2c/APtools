@@ -94,6 +94,7 @@ def build_webp_pyramid(maps_dir: Path) -> None:
         region_tile_dir.mkdir(parents=True, exist_ok=True)
         present_tiles = []
         with Image.open(d2_path) as hd_img:
+            hd_img.convert("L").save(ENGINE_MAPS / f"{region}_z7_d2.jpg", quality=96)
             rgb = hd_img.convert("RGB")
             w, h = rgb.size
             tile_w = w // GRID_COUNT

@@ -23,6 +23,7 @@ import {
   Upload,
 } from "lucide-react";
 import { mapBridge } from "@/services/mapBridge";
+import { matchesKey } from "@/utils/hotkeys";
 import { useAppStore } from "@/stores/useAppStore";
 import {
   MAP_SCALE,
@@ -103,6 +104,7 @@ export function MapAssistantView({
   compactFloating,
   onToggleCompactFloating,
 }: MapAssistantViewProps) {
+  const { hotkeyOverlay, hotkeyFollow } = useAppStore(s => s.settings);
   const notify = useAppStore((s) => s.notify);
   const mapHighlightKibo = useAppStore((s) => s.mapHighlightKibo);
   const mapHighlightKibos = useAppStore((s) => s.mapHighlightKibos);
@@ -692,19 +694,19 @@ export function MapAssistantView({
     }
   };
 
-  // Keyboard shortcuts: F9 follow, F12 compact floating map, Ctrl+Z undo, Ctrl+Y redo, Ctrl+S save
+  // Keyboard shortcuts: configurable follow and compact map, Ctrl+Z undo, Ctrl+Y redo, Ctrl+S save
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       const editingInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
-      if (e.key === "F9") {
+      if (matchesKey(e, hotkeyFollow)) {
         e.preventDefault();
         setFollowPlayer((v) => {
-          notify(!v ? "已开启角色跟随 (F9)" : "已暂停角色跟随 (F9)");
+          notify(!v ? "已开启角色跟随" : "已暂停角色跟随");
           return !v;
         });
-      } else if (e.key === "F12") {
+      } else if (matchesKey(e, hotkeyOverlay)) {
         e.preventDefault();
         onToggleCompactFloating();
       } else if (!editingInput && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -720,7 +722,7 @@ export function MapAssistantView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, handleRedo, handleSaveCustomRouteMap, notify, onToggleCompactFloating]);
+  }, [handleUndo, handleRedo, handleSaveCustomRouteMap, notify, onToggleCompactFloating, hotkeyOverlay, hotkeyFollow]);
 
   // Canvas resize observer + 6-layer render effect
   useEffect(() => {
@@ -1008,7 +1010,7 @@ export function MapAssistantView({
                 }}
               >
                 <Navigation className="w-3.5 h-3.5 shrink-0" />
-                <span>跟随 (F9)</span>
+                <span>跟随 ({hotkeyFollow})</span>
               </button>
             </div>
 
@@ -1719,7 +1721,7 @@ export function MapAssistantView({
             <button
               type="button"
               onClick={onToggleCompactFloating}
-              title="切换外置地图独立小窗模式 (F12)"
+              title={"切换外置地图独立小窗模式 (" + hotkeyOverlay + ")"}
               className="h-8 px-2.5 rounded-lg border text-[12.5px] font-medium flex items-center gap-1.5 backdrop-blur-md shadow-sm cursor-pointer transition-colors hover:brightness-110 whitespace-nowrap"
               style={{
                 backgroundColor: compactFloating ? "rgba(37, 99, 235, 0.94)" : "rgba(15, 23, 42, 0.88)",

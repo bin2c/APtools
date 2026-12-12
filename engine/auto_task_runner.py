@@ -43,7 +43,7 @@ MOVEMENT_VKS = (0x57, 0x41, 0x53, 0x44, 0x20, 0x10)  # W, A, S, D, Space, Shift
 
 TASK_PRESETS: dict[str, dict] = {
     "map_boss": {
-        "name": "地图 Boss 自动讨伐",
+        "name": "自动刷地图Boss",
         "steps": [
             {"label": "绑定游戏窗口与 WGC 后台出帧自检", "kind": "preflight"},
             {"label": "打开大地图定位并传送至目标 Boss 点位", "kind": "verify_screen"},
@@ -53,7 +53,7 @@ TASK_PRESETS: dict[str, dict] = {
         ],
     },
     "silver_farm": {
-        "name": "自动刷银币（奇波循环）",
+        "name": "刷奇波技能次数",
         "steps": [
             {"label": "加载奇波循环配置与进度", "kind": "preflight"},
             {"label": "连接游戏窗口", "kind": "verify_screen"},
@@ -62,14 +62,8 @@ TASK_PRESETS: dict[str, dict] = {
             {"label": "保存进度与断点", "kind": "bg_key", "vk": VK_ESCAPE},
         ],
     },
-    "kibo_ranch:sort": {
-        "name": "奇波小屋一键整理",
-        "steps": [
-            {"label": "加载奇波小屋整理规则配置", "kind": "preflight"},
-            {"label": "校验游戏窗口并截取奇波小屋界面", "kind": "verify_screen"},
-            {"label": "按特殊品种规则归入目标小屋", "kind": "verify_change"},
-        ],
-    },
+    "homestead_dispatch": {"name": "一键派驻最优家园奇波", "steps": ["检查", "撤回", "扫描", "优化", "派驻"]},
+    "homestead_preview": {"name": "预览家园奇波派驻", "steps": ["检查", "保留", "扫描", "优化", "预览"]},
 }
 
 
@@ -160,7 +154,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--diag-dir", required=True)
     parser.add_argument("--codex-targets", default="")
-    parser.add_argument("--ranch-config", default="")
+    parser.add_argument("--homestead-catalog", default="")
     args = parser.parse_args()
 
     raw_task_id = args.task_id
@@ -189,6 +183,9 @@ def main() -> None:
         else:
             boss_queue_raw = rest
 
+    full_scan = raw_task_id in ("homestead_dispatch_full", "homestead_preview_full")
+    if full_scan:
+        base_task_id = raw_task_id.removesuffix("_full")
     preset = TASK_PRESETS.get(base_task_id)
     if not preset:
         emit({
@@ -235,6 +232,15 @@ def main() -> None:
             "screenshotPath": screenshot,
         })
 
+    if base_task_id in ("homestead_dispatch", "homestead_preview"):
+        try:
+            from homestead_dispatch import run
+            run(args.hwnd, Path(args.homestead_catalog), diag_dir, stop_event, report,
+                base_task_id == "homestead_preview" or args.dry_run, fast=not full_scan)
+        except Exception as exc:
+            report("ERROR", 0, f"已停止派驻：{exc}")
+        return
+
     if base_task_id == "map_boss" and not args.dry_run:
         engine_dir = Path(__file__).resolve().parent
         if str(engine_dir) not in sys.path:
@@ -245,28 +251,6 @@ def main() -> None:
             hwnd=args.hwnd,
             boss_queue_raw=boss_queue_raw,
             slot_classes_raw=boss_classes_raw,
-            stop_event=stop_event,
-            emit_state=lambda fsm, s_idx, _tot, msg, cp: report(fsm, s_idx, msg, checkpoint=cp),
-        )
-        return
-
-    if base_task_id == "kibo_ranch:sort" and not args.dry_run:
-        engine_dir = Path(__file__).resolve().parent
-        if str(engine_dir) not in sys.path:
-            sys.path.insert(0, str(engine_dir))
-        from kibo_ranch_runner import run_kibo_ranch_task  # type: ignore
-
-        ranch_cfg: dict = {}
-        if args.ranch_config and Path(args.ranch_config).is_file():
-            try:
-                ranch_cfg = json.loads(Path(args.ranch_config).read_text(encoding="utf-8"))
-            except Exception:
-                ranch_cfg = {}
-
-        run_kibo_ranch_task(
-            mode="sort",
-            hwnd=args.hwnd,
-            config=ranch_cfg,
             stop_event=stop_event,
             emit_state=lambda fsm, s_idx, _tot, msg, cp: report(fsm, s_idx, msg, checkpoint=cp),
         )

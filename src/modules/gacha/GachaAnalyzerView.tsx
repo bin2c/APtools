@@ -32,6 +32,7 @@ import { CharacterAvatar, GachaCharts, pityColor } from "./GachaCharts";
 const PAGE_SIZE = 30;
 
 export function GachaAnalyzerView() {
+  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const notify = useAppStore((s) => s.notify);
   const theme = useAppStore((s) => s.settings.theme);
   const boundWindow = useAppStore((s) => s.boundWindow);
@@ -410,7 +411,7 @@ export function GachaAnalyzerView() {
               >
                 {ocrStatus.running ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                 <span>
-                  {ocrStatus.running ? "暂停采集 (F12)" : "增量同步（推荐 · F12 暂停）"}
+                  {ocrStatus.running ? `暂停采集 (${pauseKey})` : `增量同步（推荐 · ${pauseKey} 暂停）`}
                 </span>
               </button>
               {!ocrStatus.running && (
@@ -419,7 +420,7 @@ export function GachaAnalyzerView() {
                   onClick={() => void handleToggleOcrScan(false)}
                   className="h-8 px-3 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
-                  全池完整重扫 (F12 暂停)
+                  全池完整重扫 ({pauseKey} 暂停)
                 </button>
               )}
               <span className="text-xs text-[var(--text-secondary)] tabular ml-2">

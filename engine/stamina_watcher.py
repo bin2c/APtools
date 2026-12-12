@@ -238,7 +238,7 @@ class StaminaOcrEngine:
         try:
             from rapidocr_onnxruntime import RapidOCR  # type: ignore
 
-            self._rapid = RapidOCR()
+            self._rapid = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
             self.backend = "rapidocr"
             return
         except Exception:
@@ -309,6 +309,8 @@ class StaminaOcrEngine:
         return ""
 
     def scan_frame(self, frame_bgr: np.ndarray) -> tuple[int, str, str] | None:
+        from game_view import content_view
+        frame_bgr = content_view(frame_bgr).crop(frame_bgr)
         h, w = frame_bgr.shape[:2]
         if h < 180 or w < 320:
             return None
@@ -316,11 +318,11 @@ class StaminaOcrEngine:
         for roi_name, (x1f, y1f, x2f, y2f) in STAMINA_ROIS:
             x1, y1 = max(0, int(w * x1f)), max(0, int(h * y1f))
             x2, y2 = min(w, int(w * x2f)), min(h, int(h * y2f))
-            if x2 - x1 < 40 or y2 - y1 < 20:
+            if x2 - x1 < 10 or y2 - y1 < 6:
                 continue
             crop = frame_bgr[y1:y2, x1:x2]
-            # 2x upscale improves small white UI digit clarity significantly
-            up = cv2.resize(crop, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+            scale = min(5.0, max(1.0, 2880 / h))
+            up = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
             text = self.recognize_text(up)
             hit = parse_stamina_from_text(text)
             if hit is not None:
@@ -391,8 +393,8 @@ class WgcFrameGrabber:
             def on_frame_arrived(frame, _control):
                 seen = time.monotonic()
                 last = self.latest
-                if self.hwnd == hwnd and (last is None or seen - last[0] >= 0.6):
-                    self.latest = seen, frame.frame_buffer[:, :, :3].copy()
+                if self.hwnd == hwnd and (last is None or seen - last[0] >= 0.6) and not ct.windll.user32.IsIconic(wt.HWND(hwnd)):
+                    self.latest = seen, cv2.cvtColor(frame.frame_buffer, cv2.COLOR_BGRA2BGR)
 
             @target.event
             def on_closed():
@@ -444,6 +446,11 @@ class WgcFrameGrabber:
 
 
 def main() -> None:
+    # Keep background capture from competing with foreground input and rendering.
+    cv2.setNumThreads(2)
+    if sys.platform == "win32":
+        kernel = ct.windll.kernel32
+        kernel.SetPriorityClass(wt.HANDLE(-1), 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     parser = argparse.ArgumentParser(description="APtools Automatic Stamina OCR Watcher")
     parser.add_argument("--hwnd", type=int, default=0)
     args = parser.parse_args()

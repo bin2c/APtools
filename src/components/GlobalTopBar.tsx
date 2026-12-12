@@ -521,18 +521,14 @@ export function GlobalTopBar() {
                 onClick={() => {
                   if (boundWindow.bound && boundWindow.isAlive) {
                     void focusGameWindow();
-                  } else if (settings.customLauncherPath?.trim()) {
-                    void launchGame(settings.customLauncherPath);
-                  } else if (availableLaunchers.length > 0) {
-                    void launchGame(availableLaunchers[0].target);
                   } else {
-                    openLauncherMenu();
+                    void launchGame();
                   }
                 }}
                 title={
                   boundWindow.bound && boundWindow.isAlive
                     ? "游戏已在运行，点击切回游戏窗口"
-                    : "启动游戏（支持所有启动器）"
+                    : "启动游戏（优先使用自定义路径或游戏客户端）"
                 }
                 className="h-full pl-3 pr-2.5 flex items-center gap-1.5 text-[13.5px] font-semibold hover:brightness-110 cursor-pointer"
                 style={{ color: "var(--accent-fg)" }}
@@ -574,7 +570,7 @@ export function GlobalTopBar() {
                 启动游戏 · 全部启动器
               </div>
               <div className="text-[11.5px] text-[var(--text-muted)]">
-                自动探测官方 / B站 / TapTap / WeGame / Steam / Epic / 快捷方式
+                优先查找游戏客户端，通用平台需手动选择
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -609,10 +605,9 @@ export function GlobalTopBar() {
               </div>
             ) : (
               availableLaunchers.map((item) => {
-                const isDefault =
-                  (settings.customLauncherPath || "").trim().toLowerCase() ===
-                    item.target.trim().toLowerCase() ||
-                  (!settings.customLauncherPath && availableLaunchers[0]?.id === item.id);
+                const isDefault = availableLaunchers.find(
+                  (candidate) => candidate.exists && candidate.kind !== "platform",
+                )?.target === item.target;
                 return (
                   <div
                     key={item.id}

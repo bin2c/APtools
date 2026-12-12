@@ -4,7 +4,6 @@ import {BookOpen,
   CalendarDays,
   Clock,
   Database,
-  Home,
   Info,
   LayoutDashboard,
   Map,
@@ -12,6 +11,7 @@ import {BookOpen,
   ScrollText,
   Settings,
   Sparkles,
+  Sword,
   Users,
   Zap } from "lucide-react";
 import type { NavModuleId } from "@/types/app";
@@ -41,7 +41,6 @@ const NAV_GROUPS: Array<{
     items: [
       { id: "map", label: "外置地图助手", icon: Map },
       { id: "kibo", label: "奇波图鉴助手", icon: BookOpen },
-      { id: "kibo_ranch", label: "奇波小屋助手", icon: Home },
     ],
   },
   {
@@ -49,6 +48,7 @@ const NAV_GROUPS: Array<{
     label: "养成",
     items: [
       { id: "character", label: "角色养成", icon: Users },
+      { id: "equipment", label: "装备图鉴", icon: Sword },
       { id: "stamina", label: "体力日程", icon: Clock },
     ],
   },
@@ -65,6 +65,7 @@ const NAV_GROUPS: Array<{
 ];
 
 export function Sidebar() {
+  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const activeModule = useAppStore((s) => s.activeModule);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const staminaProfile = useAppStore((s) => s.staminaProfile);
@@ -195,7 +196,7 @@ export function Sidebar() {
                     e.stopPropagation();
                     void runResourceAutoUpdate();
                   }}
-                  title="一键更新体力与委托数据（按 F12 可暂停）"
+                  title={`一键更新体力与委托数据（按 ${pauseKey} 可暂停）`}
                   className="h-5.5 px-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1 disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className={`w-3 h-3 ${updatingResources ? "animate-spin" : ""}`} />
@@ -266,6 +267,10 @@ export function Sidebar() {
             )}
           </button>
 
+          <div className="flex items-center justify-between gap-1 px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+            <span className="shrink-0">全局暂停</span>
+            <kbd className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 font-semibold text-[var(--accent)] text-right break-all">{pauseKey}</kbd>
+          </div>
           <button
             type="button"
             onClick={() => setActiveModule("settings")}

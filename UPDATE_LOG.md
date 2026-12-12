@@ -2,6 +2,81 @@
 
 ## 更新历史
 
+### APtools v0.2.10 便携版 · 2026-12-12
+
+解压到新的可写目录，双击 APtools.exe 即可启动。请保留同级 engine、python、WebView2 文件夹。不要直接在压缩包中运行，也不要覆盖正在使用的旧目录。
+
+本次更新
+- 家园派驻先核对撤回数量，再按建筑和奇波技能分配。区分牧场、投食点、孵化桩、林果园、采矿场和耕作小屋岗位，加入派驻结果复核。
+- 家园任务增加多排建筑定位、磨坊和小铺滚动查找。移除旧的奇波小屋助手。
+- 自动刷地图 Boss 只保留柯瑞夏、阿玛尔蒂亚、怯影之翼和森彩灵蝶。刷奇波技能次数请先进入日渡尘影，选好三人队伍再启动。
+- 调整星彩提醒与任务悬浮窗间距，优化全局快捷键处理、地图定位恢复、路线和当前位置标识。
+- 保留角色攻略界面，更新角色配装、毕业奇波和游戏资料。优化资源识别、图鉴和抽卡记录扫描。
+- 抽卡、图鉴、资源及体力识别支持检测居中黑边，家园点击按有效画面换算。加入本地中文 OCR 备用引擎。
+
+运行说明
+- Windows 10/11 x64，内置 Python、OCR 模型、视觉库及 WebView2。在线更新及在线资料仍需网络。请保持游戏窗口可见并使用默认界面缩放。
+- 优先使用 16:9 游戏窗口。原生超宽、非标准 UI 缩放和低清文字的识别准确率可能不同。家园无法确认画面边界时会停止点击。
+- 首次使用请核对识别结果，尤其是派驻、出售、孵化等会改变游戏状态的操作。
+
+### 2026-12-12 家园任务按实际布局查找
+
+- home_quick.py 和 homestead_buildings.py 先扫描生产建筑列表，再按列和滚动偏移去重、重新定位孵化桩及磨坊。派驻保持 15 只总上限，优先分配后按现有岗位补足。
+- mill_runner.py 和 home_loop/mill.npz 匹配磨坊图案、产物名和生产按钮，多座磨坊共用清单。home_task.rs 从 home_quick.py 启动磨坊。收菜扩大图标搜索范围，背包与小铺支持滚动查找。
+- tools/home_layout_replay.py 使用孵化和磨坊两段录像模拟多排、换位及滚动。家园、出售回放和派驻自测通过。仍按 16:9 四列生产建筑布局设计。真实滚动、生产结果和其他账号未实测。
+
+
+### 2026-12-12 自动任务悬浮提示与默认出售
+
+- auto_task.rs 统一显示任务悬浮框，home_task.rs 接入启动、日志和结束事件，lib.rs 阻止家园运行时另起自动任务。
+- sell_runner.py 保留菜名、同卡 ↑35% 和待售栏位检查，点击采用游戏默认数量，取消最大模式、数量、单价和收入识别。HomeQuickSection 已同步说明。
+- cargo check 通过。tools/home_sale_replay.py 遮挡数量、单价、收入和模式后离线回放通过。尚未实机验证悬浮窗及交易。
+
+
+### [2026-12-12 17:37] 一键家园收菜与涨价出售
+
+- 收菜处理收获物品弹窗。HomeQuickSection 与 home_task.rs 将出售排在收菜后，使用 home_quick.py 的前台和暂停检查。
+- sell_runner.py 使用 home_loop/price35.npy 校验同一卡片的上箭头与 35%，仅选择名称含腿扒千层或暖洋洋炖菜的全品质料理。最大模式下每次补位后重扫完整四行，核对栏位和预计收入，尝试开启涨幅排序再扫。
+- 两张用户截图、tools/home_sale_replay.py 的 17:28:39 录像、原家园回放、npm run build 和 cargo check --offline 通过。回放模拟输入，排序后沿用原帧，未验证实际排序和实机交易。无新增依赖。
+
+
+### [2026-12-12 17:14] 一键家园收菜、收蛋孵蛋和栗栗花采购
+
+- **类型**：功能完善。旧流程先点建筑管理、未处理已完成的蛋，缺少采购流程。
+- **改动**：HomeQuickSection 与 AutoTaskView 新增采购清单及暂停提示。home_task.rs 与 lib.rs 支持取消任务及接收种子数量。engine/home_quick.py 复用家园窗口、输入与 WinRT OCR，按 16:9 画面分别校验双篮子、孵化桩和小铺。engine/home_loop/quick.npz 保存识别特征，已同步 tauri.conf.json 和 bundle_portable_release.ps1。无新增依赖。
+- **边界**：采购默认关闭，需自行打开栗栗花小铺，按名称及价格核对后才点击。孵化可能消耗星结卡。未自动寻路，未实机点击或付款，未发布。
+- **测试**：npm run lint 通过，npm test 55 项通过。cargo test --manifest-path src-tauri/Cargo.toml --lib --locked --offline 18 项通过，2 项联网用例跳过。python -B tools/home_quick_replay.py <双篮子截图> <12月11日13-56-43录像> <12月12日04-01-07录像> 通过，模拟篮子消失、孵化队列变化、货架重排和总价不符。实际 Esc 入口、奖励弹窗、多个孵化桩循环及游戏前台暂停待实测。
+
+
+### [2026-12-12 16:54] 常驻显示全局暂停键
+
+- 侧栏、设置、任务 HUD 和地图覆盖层显示当前按键。保存后通过 pause-key-changed 同步。
+- npm run lint 通过，npm test 55 项通过，cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib hotkeys 1 项通过。未实机核对悬浮窗。
+
+### [2026-12-12 16:12] 自定义快捷键
+
+- 设置支持修改全局暂停、地图小窗和跟随，检查重复与部分保留键。Rust 启动及保存时加载暂停键，受管 Python 任务由主程序统一暂停。独立运行保留 F12。
+- npm run lint 通过，npm test 55 项通过，cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib 18 项通过、2 项在线测试跳过。Python 两文件 AST 检查通过。未实机验证前后台按键，未发布。
+
+### [2026-12-12 15:50] 装备图鉴独立导航
+
+- 侧栏养成组在角色养成下方增加装备图鉴。App 独立加载原页面，导航类型与恢复列表同步，角色养成移除重复标签，保留配装推荐。
+- npm run lint 通过，npm test 53 项通过。未发版，未实机点击验证。
+
+### [2026-12-12 15:33] 直达差分补丁、更新包续传和缓存复用
+
+- **类型**：性能优化，尚未发布。
+- **背景**：旧增量按整个文件比较，v0.2.8 → v0.2.9 即使只更新主程序仍要下载 30,224,614 字节。原下载器重试前会丢弃半包。
+- **改动范围**：`tools/publish_release.ps1`、`tools/update_delta.py`、`tools/test_update_delta.py`、`src-tauri/src/updater.rs`、`src-tauri/src/download_update.ps1`。已同步 README 和架构交接文档。
+- **实现与兼容**：保留原补丁和完整包。对最近 3 个较旧的正式版便携 ZIP 分别生成直达差分。客户端按版本与体积选择，合并校验后复用现有安装方式。下载器支持校验缓存、Range 续传与重试，服务端返回 200 时重新写入。失效缓存仅在新包验证成功后移除。
+- **依赖与风险**：复用便携 Python 3.12、Windows MSDelta 和 .NET，无新增第三方依赖。差分生成增加发布端耗时。旧客户端首次升级仍需原包。已改用 .NET SHA-256 避免子进程找不到 Get-FileHash。
+- **测试情况**：
+  - `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib` 17 项通过，另 2 项通过 `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib updater::tests::live_ -- --ignored --nocapture` 单独验证。已有 home_task.rs 未使用方法警告。
+  - `python -B tools/test_update_delta.py -v` 4 项通过。历史包 v0.2.6 → v0.2.9 直达包 680,870 字节，还原程序与目标一致。
+  - 隔离样本项目运行 `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File work/fixture/tools/publish_release.ps1 -Version 0.3.0 -SkipBuild -SkipPortable -SkipPush -SkipGithubRelease -SkipCnbRelease`，3 份差分和 1 份普通补丁应用后各 41 个文件与目标相同。
+  - `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File src-tauri/src/download_update.ps1 <URL> <临时文件> <SHA256> <大小>` 实测 GitHub 续传末尾 64 KiB，校验及离线缓存复用通过。
+- **后续验收**：正式发版前在独立便携副本验证两代新版客户端的下载、退出、覆盖与重启。未改动线上发布或用户安装。
+
 ### [2026-12-12] 地图奇波点位改图标 + 多选叠加；夏儿毕业奇波恢复「黄羽阿尔比」
 
 - **类型**：新功能 / 数据修正

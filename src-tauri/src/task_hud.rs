@@ -31,14 +31,24 @@ impl Default for HudInternalState {
 }
 
 pub struct TaskHudManager {
+    label: &'static str,
     state: Arc<Mutex<HudInternalState>>,
 }
 
 impl TaskHudManager {
     pub fn new() -> Self {
+        Self::for_window("task-hud")
+    }
+
+    pub fn for_window(label: &'static str) -> Self {
         Self {
+            label,
             state: Arc::new(Mutex::new(HudInternalState::default())),
         }
+    }
+
+    fn event_name(&self) -> &'static str {
+        if self.label == "star-hud" { "star-hud-update" } else { "task-hud-update" }
     }
 
     pub fn snapshot(&self) -> TaskHudPayload {
@@ -51,13 +61,18 @@ impl TaskHudManager {
     /// Pre-create the hidden HUD window during Tauri `setup()` to avoid the Windows WebView2
     /// COM STA deadlock caused by calling `WebviewWindowBuilder::build()` inside IPC / `run_on_main_thread`.
     pub fn precreate_hidden(app: &AppHandle) {
-        if app.get_webview_window("task-hud").is_some() {
+        Self::create_hidden(app, "task-hud", "index.html#/task-hud");
+        Self::create_hidden(app, "star-hud", "index.html#/task-hud/star");
+    }
+
+    fn create_hidden(app: &AppHandle, label: &'static str, url: &str) {
+        if app.get_webview_window(label).is_some() {
             return;
         }
         let _ = WebviewWindowBuilder::new(
             app,
-            "task-hud",
-            WebviewUrl::App("index.html#/task-hud".into()),
+            label,
+            WebviewUrl::App(url.into()),
         )
         .title("APtools 任务状态")
         .decorations(false)
@@ -74,8 +89,10 @@ impl TaskHudManager {
 
     /// Destroy the hidden HUD window when the main window is truly closing so the app exits cleanly.
     pub fn destroy(app: &AppHandle) {
-        if let Some(hud_win) = app.get_webview_window("task-hud") {
-            let _ = hud_win.destroy();
+        for label in ["task-hud", "star-hud"] {
+            if let Some(hud_win) = app.get_webview_window(label) {
+                let _ = hud_win.destroy();
+            }
         }
     }
 
@@ -145,7 +162,7 @@ impl TaskHudManager {
                 g.game_hwnd = game_hwnd;
             }
         }
-        let _ = app.emit("task-hud-update", &payload);
+        let _ = app.emit(self.event_name(), &payload);
 
         // If the HUD is already shown for this exact task, only update its text via event
         // instead of repeatedly dispatching Win32/WebView2 calls to the main thread.
@@ -153,11 +170,12 @@ impl TaskHudManager {
             return;
         }
 
+        let label = self.label;
         let app_handle = app.clone();
         let target_hwnd = game_hwnd.unwrap_or(0);
         let interactive = task_key == "star_alert";
         let _ = app.run_on_main_thread(move || {
-            let Some(hud_win) = app_handle.get_webview_window("task-hud") else {
+            let Some(hud_win) = app_handle.get_webview_window(label) else {
                 return;
             };
             let work = window_mgr::get_monitor_work_area(target_hwnd);
@@ -189,7 +207,9 @@ impl TaskHudManager {
             let phys_w = (logical_w * scale).round() as i32;
             let phys_h = (logical_h * scale).round() as i32;
             let x = work.left + (work.width - phys_w) / 2;
-            let y = work.top + (10.0 * scale).round() as i32;
+            // Reserve the first 56 logical pixels plus a gap for task progress.
+            let offset = if interactive { 80.0_f64 } else { 10.0_f64 };
+            let y = work.top + (offset * scale).round() as i32;
 
             let _ = hud_win.set_size(PhysicalSize::new(phys_w.max(320) as u32, phys_h.max(44) as u32));
             let _ = hud_win.set_position(PhysicalPosition::new(x, y));
@@ -220,7 +240,7 @@ impl TaskHudManager {
             g.payload.detail = detail.to_string();
             g.payload.clone()
         };
-        let _ = app.emit("task-hud-update", &maybe_payload);
+        let _ = app.emit(self.event_name(), &maybe_payload);
     }
 
     pub fn hide_for_key(&self, app: &AppHandle, task_key: &str) {
@@ -239,10 +259,11 @@ impl TaskHudManager {
             return;
         }
         let hidden = TaskHudPayload::default();
-        let _ = app.emit("task-hud-update", &hidden);
+        let _ = app.emit(self.event_name(), &hidden);
+        let label = self.label;
         let app_handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if let Some(hud_win) = app_handle.get_webview_window("task-hud") {
+            if let Some(hud_win) = app_handle.get_webview_window(label) {
                 let _ = hud_win.hide();
             }
         });
@@ -256,10 +277,11 @@ impl TaskHudManager {
             g.payload = TaskHudPayload::default();
         }
         let hidden = TaskHudPayload::default();
-        let _ = app.emit("task-hud-update", &hidden);
+        let _ = app.emit(self.event_name(), &hidden);
+        let label = self.label;
         let app_handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if let Some(hud_win) = app_handle.get_webview_window("task-hud") {
+            if let Some(hud_win) = app_handle.get_webview_window(label) {
                 let _ = hud_win.hide();
             }
         });

@@ -19,7 +19,7 @@ interface SilverFarmPanelProps {
   emergencyHotkey: string;
 }
 
-/** 刷银币（奇波循环）：独立页面（循环参数 + 图鉴进度 + 自己的日志） */
+/** 刷奇波技能次数：独立页面（循环参数 + 图鉴进度 + 自己的日志） */
 export function SilverFarmPanel({
   status,
   onStatus,
@@ -82,7 +82,7 @@ export function SilverFarmPanel({
           <div>
             <div className="flex items-center gap-1.5">
               <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-                刷银币（奇波循环）
+                刷奇波技能次数
               </h1>
               <span className="relative inline-flex items-center group/help shrink-0">
                 <HelpCircle className="w-4 h-4 text-[var(--text-muted)] group-hover/help:text-[var(--accent)] transition-colors" />
@@ -91,16 +91,17 @@ export function SilverFarmPanel({
                   className="pointer-events-none opacity-0 group-hover/help:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-56 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 shadow-lg text-left"
                 >
                   <span className="block text-[12.5px] font-bold text-[var(--text-primary)]">
-                    自动获取奇波银币
+                    奇波图鉴进度
                   </span>
                   <span className="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                    通过完成图鉴任务大量获取银币
+                    自动施放奇波技能，累计图鉴所需的技能使用次数。
                   </span>
                 </span>
               </span>
             </div>
             <p className="text-[12.5px] text-[var(--text-secondary)] tabular mt-0.5">
-              每只默认施放 {kiboTargetCasts} 次 · 自动换批衔接 · 不可与「地图 Boss」同时运行
+              请先打开深渊「日渡尘影」，选好三人队伍后再开启任务。<br />
+              每只默认施放 {kiboTargetCasts} 次 · 自动换批衔接 · 不可与「自动刷地图Boss」同时运行
             </p>
           </div>
         </div>
@@ -116,7 +117,7 @@ export function SilverFarmPanel({
             <Play className="w-3.5 h-3.5" />
             <span>开始 / 继续</span>
             <span className="px-1.5 py-0.2 rounded bg-black/15 text-[11px] font-semibold">
-              F12 暂停
+              {emergencyHotkey} 暂停
             </span>
           </button>
           <TaskStatusBar status={status} onStop={onStop} emergencyHotkey={emergencyHotkey} />
@@ -198,7 +199,7 @@ export function SilverFarmPanel({
               className="h-9 px-3 rounded-xl text-[13.5px] font-semibold disabled:opacity-40 cursor-pointer"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
             >
-              开始 / 继续 (F12 暂停)
+              开始 / 继续 ({emergencyHotkey} 暂停)
             </button>
             <button
               type="button"

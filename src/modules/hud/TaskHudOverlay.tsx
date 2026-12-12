@@ -1,3 +1,5 @@
+import { subscribePauseKey } from "@/utils/pauseKey";
+import { subscribeSnapshot } from "@/utils/subscribeSnapshot";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -11,11 +13,13 @@ interface TaskHudPayload {
 }
 
 export function TaskHudOverlay() {
+  const [pauseKey, setPauseKey] = useState("");
+  useEffect(() => subscribePauseKey(setPauseKey), []);
   const [hud, setHud] = useState<TaskHudPayload>({
     visible: true,
     taskKey: "",
     title: "任务正在执行中",
-    detail: "按 F12 可随时暂停",
+    detail: "",
   });
 
   useEffect(() => {
@@ -25,29 +29,15 @@ export function TaskHudOverlay() {
     const rootEl = document.getElementById("root");
     if (rootEl) rootEl.style.background = "transparent";
 
-    let active = true;
-    void invoke<TaskHudPayload>("get_task_hud_state")
-      .then((snap) => {
-        if (active && snap && snap.title) {
-          setHud(snap);
-        }
-      })
-      .catch(() => {});
-
-    let unlistenFn: (() => void) | null = null;
-    void listen<TaskHudPayload>("task-hud-update", (ev) => {
-      if (active && ev.payload) {
-        setHud(ev.payload);
-      }
-    }).then((fn) => {
-      if (!active) fn();
-      else unlistenFn = fn;
-    });
-
-    return () => {
-      active = false;
-      if (unlistenFn) unlistenFn();
-    };
+    const eventName = window.location.hash === "#/task-hud/star" ? "star-hud-update" : "task-hud-update";
+    return subscribeSnapshot<TaskHudPayload>(
+      receive => listen<TaskHudPayload>(eventName, ev => receive(ev.payload)),
+      async () => {
+        const snap = await invoke<TaskHudPayload>("get_task_hud_state");
+        return snap?.title ? snap : undefined;
+      },
+      setHud,
+    );
   }, []);
 
   const isStarAlert = hud.taskKey === "star_alert";
@@ -95,7 +85,7 @@ export function TaskHudOverlay() {
         ) : (
           <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin shrink-0" />
         )}
-        <span className="text-[13px] font-bold tracking-tight whitespace-nowrap text-white">
+        <span className="text-[13px] font-bold tracking-tight truncate min-w-0 text-white">
           {hud.title || "任务正在执行中"}
         </span>
         {hud.detail && (
@@ -125,7 +115,7 @@ export function TaskHudOverlay() {
               color: "#FDE68A",
             }}
           >
-            F12 暂停
+            全局暂停 <kbd className="ml-1 font-bold">{pauseKey || "…"}</kbd>
           </span>
         )}
       </div>

@@ -16,6 +16,9 @@ APtools 通用 + 分职业大世界 Boss 自动战斗引擎（纯视觉 + 模拟
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+import json
 import threading
 import time
 from typing import Callable
@@ -204,9 +207,12 @@ def detect_boss_hp_bar(frame: np.ndarray) -> dict:
     )
     red_ratio = float(red_mask.mean())
     # Also verify horizontal span (a real HP bar spans >= 12% of the crop width on a tight row band)
-    col_hits = red_mask.any(axis=0)
+    # Sample the center of the filled bar to exclude the red glow above it.
+    center = round(red_mask.shape[0] * 0.87)
+    band = red_mask[center-2:center+3]
+    col_hits = band.mean(axis=0) >= 0.6
     span_ratio = float(col_hits.mean())
-    present = red_ratio >= 0.025 and span_ratio >= 0.08
+    present = red_ratio >= 0.004 and span_ratio >= 0.025 and float(col_hits[:max(1, len(col_hits)//14)].mean()) > 0.15
 
     # Stagger/toughness bar right below HP bar (bright gold/amber/white thin bar)
     stagger_crop = _crop_norm(frame, BOX_BOSS_STAGGER_BAR)
@@ -217,7 +223,9 @@ def detect_boss_hp_bar(frame: np.ndarray) -> dict:
         & (shsv[:, :, 1] >= 75)
         & (shsv[:, :, 2] >= 150)
     )
-    stagger_ratio = float(amber_mask.any(axis=0).mean())
+    # White horizontal toughness strip below the coral HP bar.
+    white = (shsv[:, :, 1] < 55) & (shsv[:, :, 2] > 210)
+    stagger_ratio = float((amber_mask | white).mean(axis=1).max())
     return {
         "present": present,
         "hp_ratio": round(span_ratio if present else 0.0, 3),
@@ -315,6 +323,65 @@ def parse_slot_classes(raw: str | list[str] | None) -> list[str]:
     return out
 
 
+ROLE_MAP = {"增幅": "amplify", "赋予": "support", "辅助": "support",
+            "破坏": "break", "猛攻": "onslaught", "爆发": "burst"}
+
+
+def active_badge(frame):
+    # The current slot's digit is dimmed. Ignore ambiguous frames during switches.
+    levels = []
+    for i in range(3):
+        y = 311 + 113 * i
+        digit = _crop_norm(frame, (2472/2560, (y-10)/1440, 2488/2560, (y+10)/1440))
+        levels.append((np.percentile(cv2.cvtColor(digit, cv2.COLOR_BGR2GRAY), 95), i+1))
+    levels.sort()
+    return levels[0][1] if levels[1][0] > 175 and levels[1][0]-levels[0][0] > 35 else None
+
+
+@lru_cache(maxsize=1)
+def _roster():
+    base = Path(__file__).resolve().parent.parent / "public"
+    try:
+        heroes = json.loads((base / "character-guides.json").read_text(encoding="utf-8-sig"))["heroes"]
+    except (OSError, ValueError, KeyError):
+        return []
+    result = []
+    for h in heroes:
+        role = ROLE_MAP.get(h.get("profession"))
+        path = base / "gacha-assets" / "avatars" / (h["id"] + ".png")
+        if role and path.is_file():
+            img = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
+            if img is not None:
+                result.append((h["name"], role, cv2.resize(img, (128, 128))))
+    return result
+
+
+def recognize_team(frame):
+    result = {}
+    for slot in (1, 2, 3):
+        scores = {}
+        for enlarged in (False, True):
+            x, y, r, sizes = (2390, 317, 21, (31, 32, 33, 34)) if enlarged else (2400, 325, 24, (41, 42, 43))
+            y += (slot - 1) * 113
+            patch = _crop_norm(frame, ((x-r)/2560, (y-r)/1440, (x+r)/2560, (y+r)/1440))
+            if patch.std() < 10:
+                continue
+            for n in sizes:
+                face = cv2.resize(patch, (n, n))
+                for name, role, avatar in _roster():
+                    score = cv2.minMaxLoc(cv2.matchTemplate(avatar, face, cv2.TM_CCOEFF_NORMED))[1]
+                    scores[name, role] = max(scores.get((name, role), 0), score)
+        ranking = sorted(scores.items(), key=lambda pair: -pair[1])
+        if len(ranking) >= 2 and ranking[0][1] >= .67 and ranking[0][1] - ranking[1][1] >= .09:
+            result[slot] = ranking[0][0]
+    return result
+
+
+def rotation_order(classes, alive):
+    priority = ("support", "amplify", "break", "burst", "onslaught", "auto")
+    return sorted(alive, key=lambda s: priority.index(classes[s-1]))
+
+
 def _choose_next_slot(
     current_slot: int,
     alive_slots: list[int],
@@ -370,9 +437,14 @@ def run_boss_combat(
     current_slot = 1
     slot_entered_at = started
     last_dodge_at = started
-    last_e_at = 0.0
+    last_e_at = {i: -10.0 for i in (1, 2, 3)}
+    entered = False
+    requested = None
+    retries = 0
+    last_switch = -10.0
+    used = set()
     last_q_at = 0.0
-    last_r_at = 0.0
+    last_r_at = {i: -10.0 for i in (1, 2, 3)}
     last_lock_at = 0.0
     boss_seen_ever = False
     boss_missing_since: float | None = None
@@ -453,7 +525,51 @@ def run_boss_combat(
             party = detect_party_slots(frame)
             alive_slots = party["alive_slots"]
             qte_ready = party["qte_ready_slots"]
+            if not boss["present"]:
+                stop_event.wait(0.10)
+                continue
+            observed = active_badge(frame)
+            order = rotation_order(classes, alive_slots)
+            if not entered:
+                requested = order[0]
+                entered = True
+            if requested is not None:
+                if observed == requested:
+                    current_slot = requested
+                    requested = None
+                    retries = 0
+                    slot_entered_at = now
+                    used.clear()
+                elif now - last_switch >= 0.65:
+                    if retries >= 3:
+                        emit_msg("未能确认切人，暂停本轮")
+                        return {"victory": False, "reason": "switch_unconfirmed"}
+                    tap_key(str(requested), hold=0.05)
+                    retries += 1
+                    last_switch = now
+                    stop_event.wait(0.25)
+                    continue
+                else:
+                    stop_event.wait(0.08)
+                    continue
+            elif observed and observed != current_slot:
+                current_slot = observed
+                slot_entered_at = now
+                used.clear()
             profile = CLASS_PROFILES[classes[current_slot - 1]]
+            setup = profile.role in ("support", "amplify")
+            elapsed = now - slot_entered_at
+            # Set up buffs before handing the field to the breaker and damage dealers.
+            if setup and "E" not in used and elapsed >= 0.15 and now - last_e_at[current_slot] >= 1.2:
+                tap_key("E", hold=0.06)
+                last_e_at[current_slot] = now
+                used.add("E")
+                skill_casts += 1
+                stop_event.wait(0.38)
+                continue
+            if setup and elapsed < 0.15:
+                stop_event.wait(0.08)
+                continue
 
             # Re-lock camera every ~9s in case Boss dashed behind player
             if now - last_lock_at >= 9.0:
@@ -461,24 +577,25 @@ def run_boss_combat(
                 last_lock_at = now
 
             # Priority 1: Ultimate (R) whenever glowing ring is ready
-            if skills["r_ready"] and (now - last_r_at >= 1.8):
+            if skills["r_ready"] and (now - last_r_at[current_slot] >= 1.8 and "R" not in used):
                 tap_key("R", hold=0.06)
-                last_r_at = now
+                last_r_at[current_slot] = now
+                used.add("R")
                 ult_casts += 1
                 time.sleep(0.45)
                 continue
 
             # Priority 2: Kibo Active Skill (Q) whenever ready
-            if skills["q_ready"] and (now - last_q_at >= 1.5):
+            if not setup and skills["q_ready"] and (now - last_q_at >= 1.5):
                 tap_key("Q", hold=0.06)
                 last_q_at = now
                 kibo_casts += 1
                 time.sleep(0.22)
 
             # Priority 3: Character Skill (E) whenever ready
-            if skills["e_ready"] and (now - last_e_at >= 1.2):
+            if not setup and skills["e_ready"] and (now - last_e_at[current_slot] >= 1.2):
                 tap_key("E", hold=0.06)
-                last_e_at = now
+                last_e_at[current_slot] = now
                 skill_casts += 1
                 time.sleep(0.25)
 
@@ -491,25 +608,24 @@ def run_boss_combat(
                 last_dodge_at = now
                 time.sleep(0.16)
 
-            # Priority 5: Switch teammate on glowing QTE OR when class field-time expires
-            on_field_sec = now - slot_entered_at
-            effective_field_limit = profile.field_seconds + (2.0 if (profile.prefer_when_staggered and not boss["toughness_up"]) else 0.0)
-            wants_qte_switch = len(alive_slots) > 1 and any(s != current_slot for s in qte_ready) and on_field_sec >= 1.8
-            wants_rotate = len(alive_slots) > 1 and on_field_sec >= effective_field_limit
-
-            if wants_qte_switch or wants_rotate:
-                next_slot = _choose_next_slot(
-                    current_slot,
-                    alive_slots,
-                    qte_ready,
-                    classes,
-                    boss["toughness_up"],
-                )
-                if next_slot != current_slot:
-                    tap_key(str(next_slot), hold=0.05)
-                    current_slot = next_slot
+            if any(role != "auto" for role in classes):
+                limit = (1.55 if "R" in used else 0.9) if setup else profile.field_seconds
+                if profile.role == "break" and not boss["toughness_up"]:
+                    limit = 2.0
+                if elapsed >= limit:
+                    nxt = order[(order.index(current_slot)+1) % len(order)] if current_slot in order else order[0]
+                    if nxt != current_slot:
+                        requested = nxt
+                        continue
                     slot_entered_at = now
-                    time.sleep(0.22)
+                    used.clear()
+                if setup and len(order) > 1:
+                    stop_event.wait(0.08)
+                    continue
+            elif elapsed >= profile.field_seconds or (elapsed >= 1.8 and any(s != current_slot for s in qte_ready)):
+                nxt = _choose_next_slot(current_slot, alive_slots, qte_ready, classes, boss["toughness_up"])
+                if nxt != current_slot:
+                    requested = nxt
                     continue
 
             # Priority 6: Class-weighted Basic / Heavy attack string

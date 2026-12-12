@@ -128,11 +128,11 @@ mod imp {
         )
     }
 
-    fn read_process_name(pid: u32) -> String {
+    fn process_path(pid: u32) -> Option<PathBuf> {
         unsafe {
             let handle = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 Ok(h) => h,
-                Err(_) => return format!("pid-{pid}"),
+                Err(_) => return None,
             };
             let mut buf = [0u16; 512];
             let mut size = buf.len() as u32;
@@ -145,16 +145,16 @@ mod imp {
             .is_ok();
             let _ = CloseHandle(handle);
             if !ok || size == 0 {
-                return format!("pid-{pid}");
+                return None;
             }
-            let full = OsString::from_wide(&buf[..size as usize])
-                .to_string_lossy()
-                .to_string();
-            std::path::Path::new(&full)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or(full)
+            Some(PathBuf::from(OsString::from_wide(&buf[..size as usize])))
         }
+    }
+
+    fn read_process_name(pid: u32) -> String {
+        process_path(pid)
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| format!("pid-{pid}"))
     }
 
     fn read_window_title(hwnd: HWND) -> String {
@@ -522,7 +522,9 @@ mod imp {
         source: &str,
         exists: bool,
     ) {
-        let key = target.trim().trim_matches('"').to_lowercase();
+        let target = target.trim().trim_matches('"');
+        let target = if target.contains("://") { target.to_string() } else { target.replace('/', "\\") };
+        let key = target.to_lowercase();
         if key.is_empty() || !seen.insert(key) {
             return;
         }
@@ -534,6 +536,75 @@ mod imp {
             source: source.to_string(),
             exists,
         });
+    }
+
+    fn game_name(low: &str) -> bool {
+        (low.contains("蓝色星原") || low.contains("azurpromilia") || low.contains("azur promilia"))
+            && !excluded_name(low)
+    }
+
+    fn excluded_name(low: &str) -> bool {
+        ["卸载", "unins", "直播", "投稿", "助手", "helper", "工具", "地图", "atlas",
+         "攻略", "编辑器", "redist", "sdk", "crash", "updater", "repair"]
+            .iter().any(|k| low.contains(k))
+    }
+
+    fn probe_game_dir(dir: &Path, source: &str, out: &mut Vec<GameLauncherOption>, seen: &mut HashSet<String>) {
+        for folder in [dir.to_path_buf(), dir.join("AzurPromilia_Game")] {
+            let exe = folder.join("AzurPromilia.exe");
+            if !exe.is_file() || !folder.join("AzurPromilia_Data").is_dir()
+                || !folder.join("UnityPlayer.dll").is_file() {
+                continue;
+            }
+            let channel = if folder.join("rail_files").is_dir() || folder.join("WeGameLauncher").is_dir() {
+                "WeGame 版"
+            } else {
+                "独立安装"
+            };
+            let path = exe.to_string_lossy().into_owned();
+            push_unique(out, seen, format!("direct:{path}"),
+                format!("蓝色星原：旅谣（{channel}客户端）"), "direct", path, source, true);
+            for sibling in [folder.join("WeGameLauncher/launcher.exe"), folder.join("launcher.exe"), dir.join("launcher.exe")] {
+                if sibling.is_file() {
+                    let path = sibling.to_string_lossy().into_owned();
+                    push_unique(out, seen, format!("launcher:{path}"),
+                        format!("蓝色星原：旅谣（{channel}启动器）"), "official", path, source, true);
+                }
+            }
+        }
+    }
+
+    fn probe_local_installs(out: &mut Vec<GameLauncherOption>, seen: &mut HashSet<String>) {
+        for win in list_windows() {
+            if let Some(path) = process_path(win.pid) {
+                if let Some(dir) = path.parent() {
+                    probe_game_dir(dir, "运行中的游戏", out, seen);
+                }
+            }
+        }
+        // Check known layouts only. Avoid recursive searches and mapped network drives.
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDriveTypeW(root: *const u16) -> u32;
+        }
+        for letter in 'A'..='Z' {
+            let root = format!("{letter}:\\");
+            if unsafe { GetDriveTypeW(to_wide(&root).as_ptr()) } != 3 {
+                continue;
+            }
+            let drive = Path::new(&root);
+            for relative in ["AzurPromilia", "AzurPromilia_Game", "Games/AzurPromilia",
+                             "Game/AzurPromilia", "Program Files/AzurPromilia", "蓝色星原：旅谣"] {
+                probe_game_dir(&drive.join(relative), "本地游戏目录", out, seen);
+            }
+            if let Ok(entries) = std::fs::read_dir(drive.join("WeGameApps/rail_apps")) {
+                for entry in entries.flatten() {
+                    if game_name(&entry.file_name().to_string_lossy().to_lowercase()) {
+                        probe_game_dir(&entry.path(), "WeGame 游戏目录", out, seen);
+                    }
+                }
+            }
+        }
     }
 
     fn scan_shortcuts_dir(
@@ -564,14 +635,12 @@ mod imp {
             }
             let fname = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             let low = fname.to_lowercase();
-            if low.contains("卸载") || low.contains("uninstall") || low.contains("直播") || low.contains("投稿") {
+            if excluded_name(&low) {
                 continue;
             }
-            let kind = if low.contains("星原") || low.contains("azur") || low.contains("promilia") {
+            let kind = if game_name(&low) {
                 "official"
-            } else if ["bilibili", "哔哩", "taptap", "wegame", "steam", "epic"]
-                .iter()
-                .any(|k| low.contains(k))
+            } else if matches!(low.as_str(), "bilibili" | "哔哩哔哩" | "taptap" | "wegame" | "steam" | "epic games launcher")
             {
                 "platform"
             } else {
@@ -580,7 +649,7 @@ mod imp {
             push_unique(
                 out,
                 seen,
-                format!("shortcut:{fname}"),
+                format!("shortcut:{}", p.display()),
                 fname.clone(),
                 kind,
                 p.to_string_lossy().to_string(),
@@ -595,10 +664,10 @@ mod imp {
         let mut seen = HashSet::new();
 
         // 1. User-saved custom launcher path / URI
-        let trimmed_custom = custom_path.trim();
+        let trimmed_custom = custom_path.trim().trim_matches('"');
         if !trimmed_custom.is_empty() {
             let is_uri = trimmed_custom.contains("://");
-            let exists = is_uri || Path::new(trimmed_custom).exists();
+            let exists = is_uri || Path::new(trimmed_custom).is_file();
             push_unique(
                 &mut out,
                 &mut seen,
@@ -617,64 +686,27 @@ mod imp {
             let Some(install_dir) = read_reg_sz(HKEY_CURRENT_USER, &full_sub, "Path") else {
                 continue;
             };
-            let exe_name = read_reg_sz(HKEY_CURRENT_USER, &full_sub, "Exe")
-                .unwrap_or_else(|| "AzurPromilia.exe".to_string());
-            let dir_path = PathBuf::from(&install_dir);
-            let game_exe = dir_path.join(&exe_name);
-            if game_exe.is_file() {
-                push_unique(
-                    &mut out,
-                    &mut seen,
-                    format!("direct:{sub}"),
-                    "蓝色星原：旅谣（直连客户端）".to_string(),
-                    "direct",
-                    game_exe.to_string_lossy().to_string(),
-                    "游戏注册表路径",
-                    true,
-                );
+            let dir = Path::new(install_dir.trim_matches('"'));
+            probe_game_dir(dir, "游戏注册表路径", &mut out, &mut seen);
+            if let Some(name) = read_reg_sz(HKEY_CURRENT_USER, &full_sub, "Exe") {
+                let low = name.to_lowercase();
+                let exe = dir.join(&name);
+                if low.ends_with(".exe") && game_name(&low) && exe.is_file() {
+                    push_unique(&mut out, &mut seen, format!("registered:{sub}"),
+                        "蓝色星原：旅谣（注册客户端）".into(), "direct",
+                        exe.to_string_lossy().into_owned(), "游戏注册表路径", true);
+                }
             }
-            // Check parent/install dir for official Launcher.exe
-            let search_dirs = [
-                Some(dir_path.as_path()),
-                dir_path.parent(),
-            ];
-            for candidate_dir in search_dirs.into_iter().flatten() {
-                if let Ok(entries) = std::fs::read_dir(candidate_dir) {
-                    for ent in entries.flatten() {
-                        let p = ent.path();
-                        if !p.is_file() {
-                            continue;
-                        }
-                        let name_low = p
-                            .file_name()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("")
-                            .to_lowercase();
-                        if name_low.ends_with(".exe")
-                            && (name_low.contains("launcher")
-                                || name_low.contains("启动")
-                                || name_low.contains("manjuu"))
-                        {
-                            let stem = p
-                                .file_stem()
-                                .and_then(|s| s.to_str())
-                                .unwrap_or("官方启动器")
-                                .to_string();
-                            push_unique(
-                                &mut out,
-                                &mut seen,
-                                format!("official:{stem}"),
-                                format!("{stem}（官方启动器）"),
-                                "official",
-                                p.to_string_lossy().to_string(),
-                                "游戏目录探测",
-                                true,
-                            );
-                        }
-                    }
+            if let Some(parent) = dir.parent() {
+                let launcher = parent.join("Launcher.exe");
+                if launcher.is_file() && parent.file_name().is_some_and(|n| game_name(&n.to_string_lossy().to_lowercase())) {
+                    push_unique(&mut out, &mut seen, format!("official:{sub}"),
+                        "蓝色星原：旅谣（官方启动器）".into(), "official",
+                        launcher.to_string_lossy().into_owned(), "游戏注册表路径", true);
                 }
             }
         }
+        probe_local_installs(&mut out, &mut seen);
 
         // 3. Uninstall registry keys across all common launchers
         for (root, base_key) in [
@@ -688,23 +720,39 @@ mod imp {
                     continue;
                 };
                 let low = dname.to_lowercase();
-                if low.contains("直播") || low.contains("投稿") || low.contains("redist") {
+                if excluded_name(&low) {
                     continue;
                 }
-                let matched = ["星原", "azur", "promilia", "manjuu", "bilibili", "哔哩", "taptap", "wegame", "steam", "epic games launcher"]
-                    .iter()
-                    .any(|k| low.contains(k));
-                if !matched {
+                let game = game_name(&low);
+                if game {
+                    if let Some(location) = read_reg_sz(root, &full, "InstallLocation") {
+                        probe_game_dir(Path::new(location.trim_matches('"')), "安装位置", &mut out, &mut seen);
+                    }
+                    // Some channel installs only register an uninstaller. Use its directory, never the command.
+                    if let Some(raw) = read_reg_sz(root, &full, "UninstallString") {
+                        let path = raw.trim().trim_start_matches('"');
+                        if let Some(end) = path.to_ascii_lowercase().find(".exe") {
+                            if let Some(dir) = Path::new(&path[..end + 4]).parent() {
+                                probe_game_dir(dir, "安装项所在目录", &mut out, &mut seen);
+                            }
+                        }
+                    }
+                } else if !["bilibili", "哔哩", "taptap", "wegame", "steam", "epic games launcher"]
+                    .iter().any(|k| low.contains(k)) {
                     continue;
                 }
                 if let Some(icon_raw) = read_reg_sz(root, &full, "DisplayIcon") {
                     let exe_part = icon_raw.split(',').next().unwrap_or("").trim().trim_matches('"');
-                    if exe_part.to_lowercase().ends_with(".exe") && Path::new(exe_part).is_file() {
-                        let kind = if low.contains("星原") || low.contains("azur") || low.contains("manjuu") {
-                            "official"
-                        } else {
-                            "platform"
-                        };
+                    let path = Path::new(exe_part);
+                    let filename = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+                    if game {
+                        if let Some(dir) = path.parent() {
+                            probe_game_dir(dir, "游戏图标路径", &mut out, &mut seen);
+                        }
+                    }
+                    if filename.ends_with(".exe") && !excluded_name(&filename) && path.is_file()
+                        && (!game || filename.contains("launcher") || filename.contains("启动器")) {
+                        let kind = if game { "official" } else { "platform" };
                         push_unique(
                             &mut out,
                             &mut seen,
@@ -765,6 +813,13 @@ mod imp {
             }
         }
 
+        out.sort_by_key(|item| match item.kind.as_str() {
+            "custom" if item.exists => 0,
+            "direct" => 1,
+            "official" => 2,
+            "platform" => 3,
+            _ => 4,
+        });
         out
     }
 

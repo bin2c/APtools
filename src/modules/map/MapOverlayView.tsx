@@ -1,3 +1,6 @@
+import { sameNavigationRoute } from "./navigationRoute";
+import { subscribePauseKey } from "@/utils/pauseKey";
+import { subscribeSnapshot } from "@/utils/subscribeSnapshot";
 import { useEffect, useRef } from "react";
 import { mapBridge } from "@/services/mapBridge";
 import {
@@ -70,16 +73,16 @@ function drawArrowHead(
   ctx.restore();
 }
 
-function drawTopHintPill(
+function paintHintPill(
   ctx: CanvasRenderingContext2D,
   width: number,
   text: string,
-  highlightKey = "F12 退出",
+  highlightKey: string,
 ) {
   ctx.save();
   ctx.font = "600 12.5px 'Segoe UI', 'Microsoft YaHei', sans-serif";
-  const textW = ctx.measureText(text).width;
   const keyW = ctx.measureText(highlightKey).width + 14;
+  const textW = Math.max(0, Math.min(ctx.measureText(text).width, width - keyW - 40));
   const totalW = textW + keyW + 32;
   const bx = (width - totalW) / 2;
   const by = 12;
@@ -95,7 +98,7 @@ function drawTopHintPill(
   ctx.fillStyle = "#F1F5F9";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, bx + 14, by + 14);
+  if (textW > 0) ctx.fillText(text, bx + 14, by + 14, textW);
 
   const kx = bx + 14 + textW + 8;
   ctx.fillStyle = "rgba(253, 230, 138, 0.16)";
@@ -191,6 +194,14 @@ export function MapOverlayView() {
     bmSpanY: 1406,
   });
   const dirtyRef = useRef(true);
+  const pauseKey = useRef("");
+  useEffect(() => subscribePauseKey(key => {
+    pauseKey.current = key;
+    dirtyRef.current = true;
+  }), []);
+  function drawTopHintPill(ctx: CanvasRenderingContext2D, width: number, text: string) {
+    paintHintPill(ctx, width, text, "全局暂停 " + (pauseKey.current || "…") + " · 退出覆盖");
+  }
 
   useEffect(() => {
     document.documentElement.style.background = "transparent";
@@ -235,34 +246,25 @@ export function MapOverlayView() {
       dirtyRef.current = true;
     };
 
-    void mapBridge.getLivePosition().then(acceptSnap);
-    void mapBridge.getMapOverlayState().then((st) => {
-      if (active && st.data && "routes" in st.data) {
-        overlayDataRef.current = st.data as MapOverlayPayload;
-        dirtyRef.current = true;
-      }
-    });
-
-    let unlistenPos: (() => void) | null = null;
-    let unlistenData: (() => void) | null = null;
-
-    void mapBridge.subscribeLivePosition(acceptSnap).then((fn) => {
-      if (!active) fn();
-      else unlistenPos = fn;
-    });
-
-    void mapBridge
-      .subscribeMapOverlayData((payload) => {
-        if (active) {
+    const unlistenPos = subscribeSnapshot<LivePositionSnapshot>(
+      mapBridge.subscribeLivePosition,
+      mapBridge.getLivePosition,
+      acceptSnap,
+    );
+    const unlistenData = subscribeSnapshot<MapOverlayPayload>(
+      mapBridge.subscribeMapOverlayData,
+      async () => {
+        const { data } = await mapBridge.getMapOverlayState();
+        return data && "routes" in data ? data as MapOverlayPayload : undefined;
+      },
+      payload => {
+        if (!sameNavigationRoute(overlayDataRef.current, payload, navRef.current.routeId)) {
           navRef.current = { routeId: null, waypointIndex: 0 };
-          overlayDataRef.current = payload;
-          dirtyRef.current = true;
         }
-      })
-      .then((fn) => {
-        if (!active) fn();
-        else unlistenData = fn;
-      });
+        overlayDataRef.current = payload;
+        dirtyRef.current = true;
+      },
+    );
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -466,17 +468,32 @@ export function MapOverlayView() {
             cctx.clearRect(0, 0, buf.width, buf.height);
             const scaleM = MAP_SCALE[d.region] ?? 0.256;
             const pxPerWorldX = width / d.bmSpanX;
-            cctx.fillStyle = "#4FE6DF";
-            for (const s of bmCov) {
-              const [sx, sy] = toScreen(s.x, s.y);
-              const sr = (s.radiusM / scaleM) * pxPerWorldX;
-              if (sx + sr < -4 || sy + sr < -4 || sx - sr > width + 4 || sy - sr > height + 4) continue;
-              cctx.beginPath();
-              cctx.arc(sx, sy, Math.max(2, sr), 0, Math.PI * 2);
-              cctx.fill();
+            // Paint the union, then extend its silhouette behind it. Overlapping
+            // samples share one outline instead of drawing a mesh of inner rings.
+            const area = new Path2D();
+            for (const stroke of bmCov) {
+              const [sx, sy] = toScreen(stroke.x, stroke.y);
+              const sr = Math.max(2, (stroke.radiusM / scaleM) * pxPerWorldX);
+              if (sx + sr < -6 || sy + sr < -6 || sx - sr > width + 6 || sy - sr > height + 6) continue;
+              area.moveTo(sx + sr, sy);
+              area.arc(sx, sy, sr, 0, Math.PI * 2);
+              area.closePath();
             }
+            cctx.save();
+            cctx.fillStyle = "#26E2DA";
+            cctx.fill(area);
+            cctx.globalCompositeOperation = "destination-over";
+            cctx.strokeStyle = "#BFFFF6";
+            cctx.lineWidth = 5;
+            cctx.stroke(area);
+            cctx.strokeStyle = "#04202E";
+            cctx.lineWidth = 10;
+            cctx.stroke(area);
+            cctx.globalCompositeOperation = "destination-out";
+            cctx.fillStyle = "rgba(0,0,0,0.60)";
+            cctx.fill(area);
+            cctx.restore();
             ctx.save();
-            ctx.globalAlpha = 0.36;
             ctx.drawImage(buf, 0, 0, width, height);
             ctx.restore();
           }
@@ -751,8 +768,11 @@ export function MapOverlayView() {
         // 5. Crisp outer circular frame + "×2" FOV badge
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.lineWidth = 2.4;
-        ctx.strokeStyle = "rgba(56, 217, 245, 0.78)";
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = "rgba(5, 22, 35, 0.92)";
+        ctx.stroke();
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = "#6CFFF4";
         ctx.stroke();
 
         const badgeX = cx + r * 0.72;
@@ -813,8 +833,8 @@ export function MapOverlayView() {
     return () => {
       active = false;
       window.cancelAnimationFrame(rafId);
-      if (unlistenPos) unlistenPos();
-      if (unlistenData) unlistenData();
+      unlistenPos();
+      unlistenData();
     };
   }, []);
 

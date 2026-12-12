@@ -94,6 +94,9 @@ function openNewsSource(url: string) {
 }
 
 export function StaminaScheduleView() {
+  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
+  const autoSync = useAppStore((s) => s.staminaSync.running);
+  const toggleAutoSync = useAppStore((s) => s.toggleStaminaAutoSync);
   const notify = useAppStore((s) => s.notify);
   const alarmVolume = useAppStore((s) => s.settings.alarmVolume);
   const activeUid = useAppStore((s) => s.settings.activeUid) || "default";
@@ -363,7 +366,7 @@ export function StaminaScheduleView() {
             <span>{updating ? "正在更新数据..." : "更新数据"}</span>
             {!updating && (
               <span className="px-1.5 py-0.2 rounded bg-black/15 text-[11px] font-semibold">
-                F12 暂停
+                {pauseKey} 暂停
               </span>
             )}
           </button>
@@ -374,7 +377,7 @@ export function StaminaScheduleView() {
               className="h-9 px-3.5 rounded-lg text-[13.5px] font-semibold cursor-pointer"
               style={{ backgroundColor: "var(--danger)", color: "#FFFFFF" }}
             >
-              暂停 (F12)
+              暂停 ({pauseKey})
             </button>
           )}
 
@@ -509,6 +512,14 @@ export function StaminaScheduleView() {
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
                 >
                   校准
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={autoSync}
+                  onClick={() => void toggleAutoSync()}
+                  className="h-7 px-2 rounded-md border border-[var(--border-subtle)] text-[12px] cursor-pointer aria-pressed:text-[var(--accent)]"
+                >
+                  {autoSync ? "暂停自动识别" : "开启自动识别"}
                 </button>
                 <button
                   type="button"

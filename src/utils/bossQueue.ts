@@ -36,6 +36,28 @@ export function clampBossRounds(value: number, fallback = 5): number {
   return Math.max(1, Math.min(99, Math.round(value)));
 }
 
+// The two special targets are not flagged isBoss in the general codex.
+export const MAP_BOSS_NAMES = ["柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"] as const;
+
+export function mapBossCatalog(rawItems: unknown[]): BossCatalogEntry[] {
+  const entries = extractBossCatalog(rawItems.map(raw =>
+    raw && typeof raw === "object" ? { ...raw, isBoss: true } : raw,
+  ));
+  return MAP_BOSS_NAMES.flatMap(name => entries.find(item => item.name === name) ?? []);
+}
+
+export function mapBossQueue(catalog: BossCatalogEntry[], config: BossQueueConfig) {
+  const ids = new Set(catalog.map(item => item.id));
+  // Old region-based queues disabled every entry without spawn coordinates.
+  const legacy = config.queue.some(item => !ids.has(item.id));
+  const saved = config.queue.filter(item => ids.has(item.id));
+  const restoreDefaults = legacy && !saved.some(item => item.enabled);
+  return reconcileBossQueue(catalog, saved, config.defaultRounds).map(item => ({
+    ...item,
+    enabled: restoreDefaults || !saved.some(old => old.id === item.id) || item.enabled,
+  }));
+}
+
 /** 从 kibo-catalog.json 的 items 提取地图/图鉴首领列表 */
 export function extractBossCatalog(rawItems: unknown[]): BossCatalogEntry[] {
   const list: BossCatalogEntry[] = [];

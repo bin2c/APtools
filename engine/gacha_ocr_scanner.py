@@ -292,7 +292,10 @@ def visible_client(hwnd: int) -> tuple[int, int, int, int] | None:
 class ContinuousWindowCapture:
     """Single-session background window capture so every page grab is instant."""
 
-    def __init__(self, hwnd: int) -> None:
+    def __init__(self, hwnd: int, *, content_only=False) -> None:
+        self.content_only = content_only
+        self.view = None
+        self.frame_size = None
         self.hwnd = hwnd
         self.latest: tuple[float, np.ndarray] | None = None
         self.control = None
@@ -316,6 +319,14 @@ class ContinuousWindowCapture:
 
         self.control = cap.start_free_threaded()
 
+    def input_rect(self, rect):
+        if not rect or self.view is None:
+            return rect
+        if rect[2:] != self.frame_size:
+            raise RuntimeError("游戏窗口尺寸发生变化，请重新扫描")
+        v = self.view
+        return rect[0]+v.left, rect[1]+v.top, v.width, v.height
+
     def wait_frame(self, timeout: float = 2.5) -> np.ndarray | None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -336,6 +347,16 @@ class ContinuousWindowCapture:
                             and 0 <= dy <= frame.shape[0] - height
                         ):
                             frame = frame[dy : dy + height, dx : dx + width]
+                if self.content_only:
+                    from game_view import content_view
+                    if not rect or frame.shape[:2] != (height, width):
+                        time.sleep(.05)
+                        continue
+                    if self.frame_size != (width, height) or self.view is None or (
+                            self.view.width == width and self.view.height == height):
+                        self.view = content_view(frame)
+                        self.frame_size = width, height
+                    frame = self.view.crop(frame)
                 return frame
             time.sleep(0.08)
         return None
@@ -366,7 +387,7 @@ class GachaOcrWorker:
         try:
             from rapidocr_onnxruntime import RapidOCR  # type: ignore
 
-            self._rapid = RapidOCR()
+            self._rapid = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
             self.backend = "rapidocr"
             return
         except Exception:
@@ -840,6 +861,80 @@ def send_absolute_click(sx: int, sy: int, rest_sx: int | None = None, rest_sy: i
     return True
 
 
+def _history_entry_state(frame, ocr):
+    """Identify only supported entry points, including the two probability tabs."""
+    def crop(left, top, right, bottom):
+        return history_crop(frame, left / 2560, top / 1440, right / 2560, bottom / 1440)
+
+    def label(left, top, right, bottom):
+        area = crop(left, top, right, bottom)
+        area = cv2.resize(area, (right - left, bottom - top), interpolation=cv2.INTER_CUBIC)
+        return re.sub(r"\s+", "", "".join(line["text"] for line in ocr.recognize_lines(area)))
+
+    # Both tabs contain "历史记录". Only the dark tab is selected.
+    left = float(crop(845, 379, 865, 399).mean())
+    right = float(crop(1340, 379, 1360, 399).mean())
+    if abs(left - right) > 85:
+        tabs = label(1410, 350, 1640, 430)
+        if "历史记录" in tabs:
+            if right < left:
+                return "history" if selected_history_pool(frame) is not None else None
+            return "details"
+    if crop(256, 1340, 276, 1360).mean() > 180 and crop(384, 1340, 404, 1360).mean() > 180:
+        if "观测详情" in label(237, 1310, 420, 1388):
+            return "banner"
+    keys = label(1830, 92, 2140, 148).upper()
+    if "F3" in keys and ("F2" in keys or "F4" in keys):
+        return "world"
+    return None
+
+
+def _open_history(frame_now, ocr, stop_flag, report, press_observe, click_at):
+    order = ("world", "banner", "details", "history")
+    actions = {
+        "world": ("打开观测", None),
+        "banner": ("打开观测详情", (326 / 2560, 1350 / 1440)),
+        "details": ("切换到历史记录", (1525 / 2560, 389 / 1440)),
+    }
+    report("progress", "正在识别游戏界面，准备进入观测历史")
+    deadline = time.monotonic() + 25
+    previous = last_action = None
+    retry_after = 0
+    attempts = 0
+    while not stop_flag.is_set() and time.monotonic() < deadline:
+        frame = frame_now()
+        state = _history_entry_state(frame, ocr)
+        if stop_flag.is_set():
+            return None
+        if state is None or state != previous:
+            previous = state
+        elif state == "history":
+            return frame
+        elif last_action is None or order.index(state) >= order.index(last_action):
+            if state != last_action:
+                attempts = 0
+            # Never toggle F3 again while the game is loading.
+            if not attempts or (state != "world" and attempts < 2 and time.monotonic() >= retry_after):
+                message, point = actions[state]
+                report("progress", message + ("（重试）" if attempts else ""))
+                if point is None:
+                    press_observe()
+                else:
+                    ok, reason = click_at(*point)
+                    if not ok:
+                        raise RuntimeError(reason)
+                last_action = state
+                attempts += 1
+                previous = None
+                retry_after = time.monotonic() + 2.5
+                deadline = time.monotonic() + 25
+                stop_flag.wait(0.45)
+        stop_flag.wait(0.16)
+    if not stop_flag.is_set():
+        step = actions[last_action][0] if last_action else "识别大世界或观测界面"
+        raise RuntimeError(f"{step}超时，请检查游戏画面和 F3 快捷键后重试。")
+
+
 def scan_all_history_pools(
     hwnd,
     cap,
@@ -873,7 +968,7 @@ def scan_all_history_pools(
     def click_at(x, y):
         if not ensure_foreground(hwnd, timeout=1.5):
             return False, "未能将游戏窗口切到前台，请手动点击游戏窗口或取消工具置顶"
-        rect = visible_client(hwnd)
+        rect = cap.input_rect(visible_client(hwnd))
         if not rect:
             return False, "未检测到可见的游戏窗口尺寸"
         px, py = round(x * rect[2]), round(y * rect[3])
@@ -883,6 +978,8 @@ def scan_all_history_pools(
             return False, "游戏操作区域被其他置顶窗口遮挡，请取消置顶或移开窗口"
         rest_x = rect[0] + round(0.50 * rect[2])
         rest_y = rect[1] + round(0.24 * rect[3])
+        if stop_flag.is_set() or USER32.GetForegroundWindow() != hwnd:
+            return False, "采集已暂停或游戏窗口失去焦点"
         if not send_absolute_click(sx, sy, rest_sx=rest_x, rest_sy=rest_y):
             return False, "Windows 拦截了自动点击，请确认工具以管理员身份运行"
         return True, ""
@@ -914,12 +1011,19 @@ def scan_all_history_pools(
                 warned = True
         raise RuntimeError("采集已停止。" if stop_flag.is_set() else f"{pool_name}：等待页面切换超时。")
 
+    def press_observe():
+        from resource_updater import send_key
+        if stop_flag.is_set() or USER32.GetForegroundWindow() != hwnd:
+            raise RuntimeError("游戏窗口失去焦点，已取消打开观测")
+        send_key("F3")
+
     try:
-        frame = frame_now()
+        if not ensure_foreground(hwnd):
+            raise RuntimeError("未能切换到游戏窗口，请检查窗口绑定和置顶状态")
+        frame = _open_history(frame_now, ocr, stop_flag, report, press_observe, click_at)
+        if frame is None or stop_flag.is_set():
+            return
         active = selected_history_pool(frame)
-        heading = ocr.recognize_lines(history_crop(frame, 0.49, 0.24, 0.70, 0.30))
-        if active is None or "历史记录" not in "".join("".join(l["text"].split()) for l in heading):
-            raise RuntimeError("请打开游戏内「观测 → 历史记录」，再启动采集。")
         pools = sorted(HISTORY_POOLS, key=lambda pool: pool[0] != active)
         pool_summaries: list[str] = []
         pool_errors: list[str] = []
@@ -1088,7 +1192,7 @@ def main() -> None:
 
     cap = None
     try:
-        cap = ContinuousWindowCapture(args.hwnd)
+        cap = ContinuousWindowCapture(args.hwnd, content_only=True)
         if args.gacha_type == 0:
             scan_all_history_pools(
                 args.hwnd,

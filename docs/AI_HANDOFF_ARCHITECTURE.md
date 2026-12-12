@@ -93,7 +93,13 @@ flowchart TB
   - `kibo/KiboCodexView.tsx`：160 种奇波技能次数追踪、属性/完成度筛选、批量刷满、导出/导入与地图点位跳转。
   - `stamina/StaminaScheduleView.tsx`：顶栏一键「更新数据」+ 当前体力主卡 + 下方两栏布局（左栏：往厄残影 `3/3` / 蓝晶钥石 / 金晶钥石；右栏：当前/下个版本时间进度与可增删的活动倒计时日历，预置《蓝色星原》1.0 公测版本及官方活动时间）。
   - `autotask/AutoTaskView.tsx`：仅保留「地图 Boss」与「刷银币（奇波循环）」双任务控制台 + 全高实时日志窗口。
+  - `character/EquipmentCodexView.tsx` 从侧栏「养成 → 装备图鉴」独立加载，导航 ID 为 `equipment`。
+  - 自定义快捷键由 SettingsView 批量保存。hotkeys.rs 监听全局暂停，地图页使用 utils/hotkeys.ts 匹配小窗和跟随。默认分别为 F12、F10、F9。侧栏常驻显示暂停键，任务 HUD 和地图覆盖层通过 src/utils/pauseKey.ts 初读设置并订阅 pause-key-changed。
+  - 一键家园由 HomeQuickSection 依次调用 start_home_task，home_task.rs 运行 engine/home_quick.py 和旧磨坊、出售脚本。全局暂停通过 stdin 通知执行器并停止队列。收菜识别建筑管理和奇波牧场旁的篮子，孵化先领取再补空位。小铺需用户自行进入，按本次选定的包数核价后购买。模板在 engine/home_loop，离线回放工具为 tools/home_quick_replay.py。
   - `SettingsView.tsx`：常规、闹钟规则、画面捕获/快捷键、本体与数据包双通道更新、SQLite 备份与诊断包导出。
+  - 内置更新由 `src-tauri/src/updater.rs` 选择补丁。新清单保留 `patch`，可选的 `deltas[]` 与它使用相同字段。每份差分只对应一个起始版本。旧客户端首次升级仍走原路径。
+  - `tools/publish_release.ps1` 从最近 3 个可用旧版便携 ZIP 逐一构建直达包。内嵌 Python 执行 `tools/update_delta.py`，使用 Windows MSDelta 处理主程序，附带其余变更文件和删除清单。发布时先反向还原核验，再登记清单并加入 GitHub 附件。禁用差分时只需从清单移除 `deltas`。
+  - `src-tauri/src/download_update.ps1` 和差分脚本均编入客户端。下载器按预期哈希隔离半包，校验缓存并按 HTTP Range 续传。升级前先验证差分 ZIP、旧 EXE 和还原后 EXE 的 SHA-256，生成临时 `.apdelta.ready.zip` 交原安装脚本处理，成功后清理该临时包。失败时可手选完整包。
 - **服务桥接与工具 (`src/services/`, `src/utils/`, `src/types/`)**
   - `*Bridge.ts`：封装 Tauri `invoke`/`listen` 并带浏览器预览模式降级。
   - `audioAlert.ts`：Web Audio API 内置合成提示音（免外部音频依赖）。
@@ -269,3 +275,21 @@ G:\python3.13\python.exe -m py_compile engine\live_tracker.py engine\star_watche
    - **实机核对一键更新**：用大世界起点验证 Esc 到危机讨伐全过程、加号弹窗的恢复计时以及体力和周本数据入库。
    - **实机核对奇波循环续跑**：从「汐变圜影 III」继续原进度，观察角色切换、技能反馈、计数与下一批换装。
    - **补全「地图 Boss (`map_boss`)」真实逻辑**与**奇波图鉴 ↔ 奇波循环进度双向联动**。
+
+### [2026-12-12 17:37] 一键家园收菜与涨价出售
+
+- 收菜处理收获物品弹窗。HomeQuickSection 与 home_task.rs 将出售排在收菜后，使用 home_quick.py 的前台和暂停检查。
+- sell_runner.py 使用 home_loop/price35.npy 校验同一卡片的上箭头与 35%，仅选择名称含腿扒千层或暖洋洋炖菜的全品质料理。最大模式下每次补位后重扫完整四行，核对栏位和预计收入，尝试开启涨幅排序再扫。
+- 两张用户截图、tools/home_sale_replay.py 的 17:28:39 录像、原家园回放、npm run build 和 cargo check --offline 通过。回放模拟输入，排序后沿用原帧，未验证实际排序和实机交易。无新增依赖。
+
+### 2026-12-12 自动任务悬浮提示与默认出售
+
+- auto_task.rs 统一显示任务悬浮框，home_task.rs 接入启动、日志和结束事件，lib.rs 阻止家园运行时另起自动任务。
+- sell_runner.py 保留菜名、同卡 ↑35% 和待售栏位检查，点击采用游戏默认数量，取消最大模式、数量、单价和收入识别。HomeQuickSection 已同步说明。
+- cargo check 通过。tools/home_sale_replay.py 遮挡数量、单价、收入和模式后离线回放通过。尚未实机验证悬浮窗及交易。
+
+### 2026-12-12 家园任务按实际布局查找
+
+- home_quick.py 和 homestead_buildings.py 先扫描生产建筑列表，再按列和滚动偏移去重、重新定位孵化桩及磨坊。派驻保持 15 只总上限，优先分配后按现有岗位补足。
+- mill_runner.py 和 home_loop/mill.npz 匹配磨坊图案、产物名和生产按钮，多座磨坊共用清单。home_task.rs 从 home_quick.py 启动磨坊。收菜扩大图标搜索范围，背包与小铺支持滚动查找。
+- tools/home_layout_replay.py 使用孵化和磨坊两段录像模拟多排、换位及滚动。家园、出售回放和派驻自测通过。仍按 16:9 四列生产建筑布局设计。真实滚动、生产结果和其他账号未实测。

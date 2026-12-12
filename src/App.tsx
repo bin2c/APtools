@@ -3,18 +3,7 @@ import { Loader2, Square } from "lucide-react";
 import { GlobalTopBar } from "@/components/GlobalTopBar";
 import { Sidebar } from "@/components/Sidebar";
 import { StarAlertBanner } from "@/components/StarAlertBanner";
-import { AutoTaskView } from "@/modules/autotask/AutoTaskView";
-import { AboutView } from "@/modules/AboutView";
-import { CharacterGuideView } from "@/modules/character/CharacterGuideView";
-import { GameDataView } from "@/modules/gamedata/GameDataView";
 import { HomeDashboardView } from "@/modules/HomeDashboardView";
-import { KiboCodexView } from "@/modules/kibo/KiboCodexView";
-import { KiboRanchView } from "@/modules/kibo/KiboRanchView";
-import { StarCalendarView } from "@/modules/kibo/StarCalendarView";
-import { LogsView } from "@/modules/LogsView";
-import { MapAssistantView } from "@/modules/map/MapAssistantView";
-import { SettingsView } from "@/modules/SettingsView";
-import { StaminaScheduleView } from "@/modules/stamina/StaminaScheduleView";
 import { playBuiltinSound, stopAlarmSound } from "@/services/audioAlert";
 import { autoTaskBridge } from "@/services/autoTaskBridge";
 import { gachaBridge } from "@/services/gachaBridge";
@@ -22,9 +11,43 @@ import { kiboBridge } from "@/services/kiboBridge";
 import { mapBridge } from "@/services/mapBridge";
 import { nativeBridge } from "@/services/nativeBridge";
 import { staminaBridge } from "@/services/staminaBridge";
+import { matchesKey } from "@/utils/hotkeys";
 import { useAppStore } from "@/stores/useAppStore";
 import { isWithinQuietHours, projectStamina } from "@/utils/gameTime";
 
+const AutoTaskView = lazy(() =>
+  import("@/modules/autotask/AutoTaskView").then((m) => ({ default: m.AutoTaskView })),
+);
+const AboutView = lazy(() =>
+  import("@/modules/AboutView").then((m) => ({ default: m.AboutView })),
+);
+const EquipmentCodexView = lazy(() =>
+  import("@/modules/character/EquipmentCodexView").then((m) => ({ default: m.EquipmentCodexView })),
+);
+const CharacterGuideView = lazy(() =>
+  import("@/modules/character/CharacterGuideView").then((m) => ({ default: m.CharacterGuideView })),
+);
+const GameDataView = lazy(() =>
+  import("@/modules/gamedata/GameDataView").then((m) => ({ default: m.GameDataView })),
+);
+const KiboCodexView = lazy(() =>
+  import("@/modules/kibo/KiboCodexView").then((m) => ({ default: m.KiboCodexView })),
+);
+const StarCalendarView = lazy(() =>
+  import("@/modules/kibo/StarCalendarView").then((m) => ({ default: m.StarCalendarView })),
+);
+const LogsView = lazy(() =>
+  import("@/modules/LogsView").then((m) => ({ default: m.LogsView })),
+);
+const MapAssistantView = lazy(() =>
+  import("@/modules/map/MapAssistantView").then((m) => ({ default: m.MapAssistantView })),
+);
+const SettingsView = lazy(() =>
+  import("@/modules/SettingsView").then((m) => ({ default: m.SettingsView })),
+);
+const StaminaScheduleView = lazy(() =>
+  import("@/modules/stamina/StaminaScheduleView").then((m) => ({ default: m.StaminaScheduleView })),
+);
 const GachaAnalyzerView = lazy(() =>
   import("@/modules/gacha/GachaAnalyzerView").then((m) => ({ default: m.GachaAnalyzerView })),
 );
@@ -35,6 +58,7 @@ export function App() {
   const activeModule = useAppStore((s) => s.activeModule);
   const toastMessage = useAppStore((s) => s.toastMessage);
   const accountSync = useAppStore((s) => s.accountSync);
+  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const pauseAllTasks = useAppStore((s) => s.pauseAllTasks);
   const [compactFloatingMap, setCompactFloatingMap] = useState(false);
   const staminaAlertFiredAnchorRef = useRef<number | null>(null);
@@ -194,7 +218,8 @@ export function App() {
       .then(registerUnlisten);
 
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "F12") {
+      if (matchesKey(ev, useAppStore.getState().settings.hotkeyEmergencyStop)) {
+        ev.preventDefault();
         // Fallback when running in preview mode without Rust global key listener
         if (!("__TAURI_INTERNALS__" in window)) {
           void useAppStore.getState().pauseAllTasks([]);
@@ -289,7 +314,7 @@ export function App() {
             style={{ backgroundColor: "var(--danger)", color: "#FFFFFF" }}
           >
             <Square className="w-3 h-3" />
-            <span>暂停 (F12)</span>
+            <span>暂停 ({pauseKey})</span>
           </button>
         </div>
       )}
@@ -297,44 +322,48 @@ export function App() {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {!hideShellChrome && <Sidebar />}
         <main key={activeModule} className="az-view-enter flex-1 min-w-0 h-full overflow-hidden">
-          {activeModule === "home" ? (
-            <HomeDashboardView />
-          ) : activeModule === "map" ? (
-            <MapAssistantView
-              compactFloating={compactFloatingMap}
-              onToggleCompactFloating={() => setCompactFloatingMap((v) => !v)}
-            />
-          ) : activeModule === "gacha" ? (
-            <Suspense
-              fallback={
-                <div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
-                  正在加载抽卡分析与可视化图表...
-                </div>
-              }
-            >
-              <GachaAnalyzerView />
-            </Suspense>
-          ) : activeModule === "kibo" ? (
-            <KiboCodexView />
-          ) : activeModule === "star_calendar" ? (
-            <StarCalendarView />
-          ) : activeModule === "kibo_ranch" ? (
-            <KiboRanchView />
-          ) : activeModule === "character" ? (
-            <CharacterGuideView />
-          ) : activeModule === "stamina" ? (
-            <StaminaScheduleView />
-          ) : activeModule === "autotask" ? (
-            <AutoTaskView />
-          ) : activeModule === "gamedata" ? (
-            <GameDataView />
-          ) : activeModule === "logs" ? (
-            <LogsView />
-          ) : activeModule === "about" ? (
-            <AboutView />
-          ) : (
-            <SettingsView />
-          )}
+          <Suspense fallback={<div role="status" className="p-4 text-sm">正在加载页面…</div>}>
+            {activeModule === "home" ? (
+              <HomeDashboardView />
+            ) : activeModule === "map" ? (
+              <MapAssistantView
+                compactFloating={compactFloatingMap}
+                onToggleCompactFloating={() => setCompactFloatingMap((v) => !v)}
+              />
+            ) : activeModule === "gacha" ? (
+              <Suspense
+                fallback={
+                  <div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
+                    正在加载抽卡分析与可视化图表...
+                  </div>
+                }
+              >
+                <GachaAnalyzerView />
+              </Suspense>
+            ) : activeModule === "kibo" ? (
+              <KiboCodexView />
+            ) : activeModule === "star_calendar" ? (
+              <StarCalendarView />
+            ) : activeModule === "character" ? (
+              <CharacterGuideView />
+            ) : activeModule === "equipment" ? (
+              <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5">
+                <EquipmentCodexView />
+              </div>
+            ) : activeModule === "stamina" ? (
+              <StaminaScheduleView />
+            ) : activeModule === "autotask" ? (
+              <AutoTaskView />
+            ) : activeModule === "gamedata" ? (
+              <GameDataView />
+            ) : activeModule === "logs" ? (
+              <LogsView />
+            ) : activeModule === "about" ? (
+              <AboutView />
+            ) : (
+              <SettingsView />
+            )}
+          </Suspense>
         </main>
       </div>
 

@@ -147,13 +147,14 @@ impl TrackerManager {
                         snap.y = val.get("y").and_then(|v| v.as_f64());
                         snap.heading = val.get("heading").and_then(|v| v.as_f64());
                         snap.confidence = val.get("confidence").and_then(|v| v.as_f64());
-                        if let Some(mm) = val.get("minimap") {
-                            snap.minimap = serde_json::from_value(mm.clone()).ok();
-                        }
+                        snap.minimap = val.get("minimap")
+                            .and_then(|mm| serde_json::from_value(mm.clone()).ok());
+                    } else {
+                        snap.heading = None;
+                        snap.minimap = None;
                     }
-                    if let Some(bm) = val.get("bigMap") {
-                        snap.big_map = serde_json::from_value(bm.clone()).ok();
-                    }
+                    snap.big_map = val.get("bigMap")
+                        .and_then(|bm| serde_json::from_value(bm.clone()).ok());
                     snap.sampled_at = val.get("sampledAt").and_then(|v| v.as_f64());
 
                     if let Ok(mut guard) = latest_ref.lock() {

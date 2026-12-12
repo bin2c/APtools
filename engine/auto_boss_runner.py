@@ -39,6 +39,8 @@ from auto_boss_combat import (
     parse_slot_classes,
     release_combat_keys,
     run_boss_combat,
+    recognize_team,
+    CLASS_PROFILES,
     tap_key,
 )
 from gacha_ocr_scanner import ContinuousWindowCapture
@@ -73,8 +75,11 @@ def _write_log(msg: str) -> None:
         pass
 
 
+MAP_BOSSES = {"柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"}
+
+
 def parse_boss_queue(raw: str) -> list[tuple[str, int]]:
-    """Parse queue string like '1.怯影之翼×2 → 2.雷雷云×1' or '怯影之翼x2,雷雷云x1' into [(name, rounds), ...]."""
+    """Parse queue string like '1.怯影之翼×2 → 2.柯瑞夏×1' or '怯影之翼x2,柯瑞夏x1' into [(name, rounds), ...]."""
     out: list[tuple[str, int]] = []
     for chunk in re.split(r"(?:→|->|[,，;；])+", raw or ""):
         part = re.sub(r"^\s*\d+\.\s*", "", chunk).strip()
@@ -192,17 +197,6 @@ def track_and_teleport_boss(
     Open big map (M), locate `boss_name` via OCR, click it, click「追踪」,
     confirm「是否传送至目标附近？」, and wait for teleport loading to finish.
     """
-    frame = cap.wait_frame(timeout=1.5)
-    if frame is not None and detect_boss_hp_bar(frame)["present"]:
-        report("当前已在 Boss 战斗范围内，直接进入战斗")
-        return True
-
-    # If user requested current tracked target (or marker already on screen and no specific boss name)
-    if not boss_name or boss_name in ("当前追踪目标", "默认全图队列"):
-        if frame is not None and find_onscreen_distance_marker(frame, ocr) is not None:
-            report("检测到屏幕上已有追踪目标，直接开始寻路")
-            return True
-
     report(f"正在打开大地图定位目标 Boss「{boss_name}」...")
     tap_key("M", hold=0.06)
     time.sleep(1.1)
@@ -230,15 +224,11 @@ def track_and_teleport_boss(
 
     boss_pos = _find_text_pos_in_box(map_frame, ocr, BOX_MAP_SCAN_AREA, keywords, scale=1.35)
     if boss_pos is None:
-        # Close map and check if a tracked marker is already active on screen
+        # Do not follow an unrelated pre-existing marker.
         _write_log(f"Map OCR did not see '{boss_name}' on current map view")
         tap_key("ESC", hold=0.06)
         time.sleep(0.8)
-        f_world = cap.wait_frame(timeout=1.2)
-        if f_world is not None and find_onscreen_distance_marker(f_world, ocr) is not None:
-            report(f"当前地图视野未见「{boss_name}」，检测到已有追踪标，直接按追踪标寻路")
-            return True
-        report(f"大地图当前视野未找到「{boss_name}」，请先在大地图缩放至包含该 Boss 的区域或手动点追踪后重试")
+        report(f"大地图未找到「{boss_name}」，请调整地图视野再试")
         return False
 
     # Click Boss icon slightly above its text label (icon sits ~0.024 above 'Lv.xx BossName')
@@ -250,6 +240,17 @@ def track_and_teleport_boss(
     panel_frame = cap.wait_frame(timeout=1.5)
     track_pos = DEFAULT_MAP_TRACK_POS
     if panel_frame is not None:
+        direct = _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("传送",), scale=1.5)
+        if direct is not None:
+            if not _find_text_pos_in_box(panel_frame, ocr, (0.74, 0, 1, 0.13), (clean_boss,), scale=1.5):
+                report("传送面板目标与队列不符，停止传送")
+                return False
+            if stop_event.is_set():
+                return False
+            click_client(rect, direct[0] * rect[2], direct[1] * rect[3])
+            report(f"正在传送至{boss_name}")
+            settled = _wait_loading_finish(cap, stop_event, max_wait_sec=18)
+            return settled is not None and not is_loading_or_transition(settled)
         found_track = _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("追踪", "取消追踪"), scale=1.5)
         if found_track is not None:
             track_pos = found_track
@@ -420,8 +421,9 @@ def run_boss_queue(
     """Top-level entry point called by auto_task_runner.py for `map_boss`."""
     total_steps = 5
     queue = parse_boss_queue(boss_queue_raw)
-    if not queue:
-        queue = [("当前追踪目标", 1)]
+    if not queue or any(name not in MAP_BOSSES for name, _ in queue):
+        emit_state("ERROR", 0, total_steps, "请从自动刷地图Boss的五个目标中重新选择", False)
+        return
     slot_classes = parse_slot_classes(slot_classes_raw)
 
     _write_log(f"=== Start Auto Boss Queue: {queue} | classes={slot_classes} | hwnd={hwnd} ===")
@@ -447,6 +449,26 @@ def run_boss_queue(
 
     try:
         with ContinuousWindowCapture(hwnd) as cap:
+            if "auto" in slot_classes:
+                names = {}
+                for _ in range(3):
+                    if stop_event.is_set():
+                        return
+                    frame = cap.wait_frame(timeout=1.0)
+                    if frame is not None and not is_loading_or_transition(frame):
+                        names.update(recognize_team(frame))
+                    if len(names) == 3:
+                        break
+                    stop_event.wait(0.2)
+                team = []
+                for idx, role in enumerate(slot_classes, 1):
+                    name, detected = names.get(idx, ("未识别", "auto"))
+                    if role == "auto":
+                        slot_classes[idx-1] = detected
+                    team.append(f"{idx}号 {name} · {CLASS_PROFILES[slot_classes[idx-1]].label}")
+                summary = " / ".join(team)
+                emit_state("RUNNING", 1, total_steps, summary, False)
+                _write_log(summary)
             for boss_idx, (boss_name, rounds) in enumerate(queue, start=1):
                 for r_idx in range(1, rounds + 1):
                     if stop_event.is_set():
@@ -519,6 +541,9 @@ def run_boss_queue(
                             False,
                         )
                         time.sleep(1.2)
+                    elif res.get("reason") == "switch_unconfirmed":
+                        emit_state("SUSPENDED_CHECKPOINT", 3, total_steps, f"{prefix} 无法确认切人，已暂停", True)
+                        return
                     elif stop_event.is_set():
                         break
                     else:
@@ -543,7 +568,7 @@ def run_boss_queue(
                     "DONE",
                     total_steps,
                     total_steps,
-                    f"地图 Boss 自动讨伐队列全部完成（共击杀 {completed_rounds}/{total_rounds} 轮）",
+                    f"自动刷地图Boss 队列全部完成（共击杀 {completed_rounds}/{total_rounds} 轮）",
                     False,
                 )
     except Exception as exc:

@@ -101,8 +101,29 @@ impl KiboCodexOcrManager {
     ) -> Result<KiboCodexScanStatus, String> {
         self.stop(Some(&app));
 
+        let mut initial_uid = app
+            .try_state::<AppState>()
+            .map(|st| st.db.get_active_uid())
+            .unwrap_or_else(|| "default".to_string());
+
+        const CHECKPOINT: &str = "kibo_codex_scan_v1";
+        let resuming = mode == "resume";
+        let mut checkpoint = if resuming {
+            let raw = app.state::<AppState>().db
+                .load_kv_json_for_uid(CHECKPOINT, &initial_uid)
+                .map_err(|e| format!("读取图鉴断点失败：{e}"))?
+                .ok_or("当前账号没有扫描断点，请先开始扫描")?;
+            let saved: serde_json::Value = serde_json::from_str(&raw)
+                .map_err(|_| "扫描断点损坏，请重新全扫")?;
+            if !saved["slots"].as_object().is_some_and(|slots| !slots.is_empty()) {
+                return Err("当前账号没有未完成的扫描断点".into());
+            }
+            saved
+        } else {
+            serde_json::json!({"mode": mode, "slots": {}})
+        };
         let (script, catalog_path) = Self::resolve_paths(&app)?;
-        let (codex_map, name_map) = Self::load_catalog_lookup(catalog_path);
+        let (codex_map, name_map) = Self::load_catalog_lookup(catalog_path.clone());
         let python = crate::runtime_paths::resolve_python_exe(Some(&app));
 
         if let Some(st) = app.try_state::<AppState>() {
@@ -121,7 +142,9 @@ impl KiboCodexOcrManager {
             self.restore_window_flag.store(false, Ordering::SeqCst);
         }
 
-        let scan_mode = if mode == "current_view" {
+        let scan_mode = if resuming {
+            "resume"
+        } else if mode == "current_view" {
             "current_view"
         } else if mode == "update_scan" {
             "update_scan"
@@ -132,7 +155,7 @@ impl KiboCodexOcrManager {
         // In update_scan mode, collect all codexNo whose tasks are already fully completed
         // (星结满 + 主动技能满 + 等级满 + 六维潜能6S满) so the scanner skips clicking them.
         let mut skip_codes: Vec<String> = Vec::new();
-        if scan_mode == "update_scan" {
+        if checkpoint["mode"] == "update_scan" {
             if let Some(st) = app.try_state::<AppState>() {
                 if let Ok(entries) = st.db.list_kibo_progress() {
                     for e in entries {
@@ -165,6 +188,13 @@ impl KiboCodexOcrManager {
             .arg(scan_mode)
             .arg("--max-cards")
             .arg(max_cards.clamp(1, 300).to_string());
+        cmd.env("APTOOLS_SCAN_UID", &initial_uid);
+        if resuming {
+            cmd.env("APTOOLS_SCAN_CHECKPOINT", checkpoint.to_string());
+        }
+        if let Some(path) = catalog_path {
+            cmd.env("APTOOLS_CODEX_CATALOG", path);
+        }
         if !skip_codes.is_empty() {
             cmd.arg("--skip-codes").arg(skip_codes.join(","));
         }
@@ -240,10 +270,11 @@ impl KiboCodexOcrManager {
             });
         }
 
+        let restored = checkpoint["slots"].as_object().map_or(0, |slots| slots.len());
         let init = KiboCodexScanStatus {
             running: true,
             state: "scanning".to_string(),
-            scanned: 0,
+            scanned: restored,
             message: "正在初始化星临图志自动扫描...".to_string(),
         };
         if let Ok(mut g) = self.status.lock() {
@@ -251,16 +282,11 @@ impl KiboCodexOcrManager {
         }
         let _ = app.emit("kibo-codex-scan-progress", &init);
 
-        let mut initial_uid = app
-            .try_state::<AppState>()
-            .map(|st| st.db.get_active_uid())
-            .unwrap_or_else(|| "default".to_string());
-
         let status_ref = Arc::clone(&self.status);
         let restore_flag_reader = Arc::clone(&self.restore_window_flag);
         thread::spawn(move || {
             let reader = BufReader::new(child_stdout);
-            let mut count = 0usize;
+            let mut count = restored;
             for line in reader.lines().map_while(Result::ok) {
                 let Ok(val) = serde_json::from_str::<serde_json::Value>(&line) else {
                     continue;
@@ -279,6 +305,7 @@ impl KiboCodexOcrManager {
                     }
                     continue;
                 }
+                let mut save_error = None;
                 if msg_type == "item" {
                     let item = &val["item"];
                     let codex_no = item.get("codexNo").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
@@ -336,18 +363,36 @@ impl KiboCodexOcrManager {
                                 potential_rank,
                                 updated_at: String::new(),
                             };
-                            let _ = state.db.upsert_kibo_progress_for_uid(&initial_uid, &entry);
+                            if let Err(e) = state.db.upsert_kibo_progress_for_uid(&initial_uid, &entry) {
+                                save_error = Some(format!("写入图鉴进度失败：{e}"));
+                            }
                         }
                     }
-                    count = val.get("index").and_then(|v| v.as_u64()).unwrap_or((count + 1) as u64) as usize;
+                    if save_error.is_none() {
+                        if let Some(slot) = val["slot"].as_u64() {
+                            checkpoint["slots"][slot.to_string()] = item["codexNo"].clone();
+                            checkpoint["startPage"] = val["startPage"].clone();
+                        }
+                        count += 1;
+                    }
                 }
-
+                let finished = msg_type == "complete" && val["verified"] == true;
+                if save_error.is_none() && (msg_type == "item" || finished) {
+                    let data = if finished { "null".to_owned() } else { checkpoint.to_string() };
+                    if let Err(e) = app.state::<AppState>().db
+                        .save_kv_json_for_uid(CHECKPOINT, &initial_uid, &data)
+                    {
+                        save_error = Some(format!("保存图鉴断点失败：{e}"));
+                    }
+                }
+                let msg_type = if save_error.is_some() { "error" } else { msg_type };
                 let message = val
                     .get("message")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
 
+                let message = save_error.unwrap_or(message);
                 let next = KiboCodexScanStatus {
                     running: msg_type == "status" || msg_type == "item",
                     state: match msg_type {
@@ -380,8 +425,8 @@ impl KiboCodexOcrManager {
             if let Ok(mut g) = status_ref.lock() {
                 if g.running {
                     g.running = false;
-                    g.state = "done".to_string();
-                    g.message = format!("星临图志扫描结束，共读取 {} 条奇波进度", g.scanned);
+                    g.state = "error".to_string();
+                    g.message = format!("扫描中断，已读取 {} 条，可从断点继续", g.scanned);
                     let _ = app.emit("kibo-codex-scan-progress", &*g);
                 }
             }

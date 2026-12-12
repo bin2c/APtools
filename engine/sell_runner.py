@@ -1,153 +1,226 @@
-"""自动出售涨价料理（只卖指定菜名，且必须带 35% 涨幅标记）。
-
-规则（按用户要求）：
-  - 只认菜名后缀：包含「金麦腿扒千层」或「暖洋洋炖菜」，前面的品质前缀不管；
-  - 必须带 35% 涨幅角标；
-  - 点卡片选中 → 点「出售」。
-
-用法：
-    python engine\\sell_runner.py            # 真卖（前台点击）
-    python engine\\sell_runner.py --dry-run  # 只列出会卖哪些，不点击
-    python engine\\sell_runner.py --image x.png --dry-run  # 用截图离线验证
-"""
-
-from __future__ import annotations
-
-import argparse
-import json
-import sys
-import time
+"""Match a dish title and its own upward 35% tag. No colour-only fallback."""
+from functools import lru_cache
 from pathlib import Path
+import argparse
+import time
+import home_quick as q
+import re
+import unicodedata
 
 import cv2
 import numpy as np
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-
-import home_runner as hr  # noqa: E402  复用抓屏/点击/前台切换
-
-TEMPLATE_DIR = HERE / "home_loop"
-TARGETS = ("金麦腿扒千层", "暖洋洋炖菜")
-BADGE = "badge35.png"
-BADGE_SOURCE_WIDTH = 1629        # badge 模板来自这张截图，按比例缩放后再匹配
-BADGE_MIN_SCORE = 0.55
-TEAL_MIN_RATIO = 0.02   # 35% 角标的青绿占比，和模板分数取或
+TARGETS = ("腿扒千层", "暖洋洋炖菜")
 
 
-def find_target_cards(image: np.ndarray, ocr) -> list[dict]:
-    """OCR 出所有菜名，挑出目标菜品，并标出各自是否带 35% 角标。"""
-    height, width = image.shape[:2]
-    # 只识别左侧背包区，省时间也避免右侧“货品出售”字样干扰
-    left = image[:, : int(width * 0.62)]
-    data = ocr.recognize(left, scale=1.0)
-    badge_template = cv2.imread(str(TEMPLATE_DIR / BADGE), cv2.IMREAD_COLOR)
-    cards: list[dict] = []
-    for line in data.get("lines", []):
-        text = str(line.get("text", "")).replace(" ", "")
-        if not any(name in text for name in TARGETS):
+def clean(text):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+
+
+def eligible_name(text):
+    return any(word in clean(text) for word in TARGETS)
+
+
+@lru_cache(maxsize=1)
+def reference():
+    return np.load(Path(__file__).parent / "home_loop" / "price35.npy", allow_pickle=False)
+
+
+def straighten(bgr):
+    return cv2.warpAffine(bgr, cv2.getRotationMatrix2D((37, 22), 30, 1), (75, 45))
+
+
+def price_up(patch, ocr):
+    """Check arrow and both digits separately, then read the deskewed percentage."""
+    ref = reference()
+    if patch.shape != ref.shape:
+        return False
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    if cv2.inRange(hsv, (65, 40, 60), (105, 255, 255)).mean() < 65:
+        return False
+    img, sample = straighten(patch), straighten(ref)
+    for left, right, threshold in [(8, 21, .76), (22, 36, .81), (36, 50, .81), (50, 65, .55)]:
+        area = np.s_[12:34, left:right]
+        score = cv2.matchTemplate(img[area], sample[area], cv2.TM_CCOEFF_NORMED)[0, 0]
+        if not score >= threshold:
+            return False
+    for scale in (5, 4, 6, 3):
+        text = clean(ocr.recognize(img, scale=scale).get("text", ""))
+        if re.fullmatch(r"[^0-9%+\-]*35%[^0-9%]*", text):
+            return True
+    return False
+
+
+def inspect_card(card, ocr):
+    """Accept only one tightly bounded card. Keep neighbouring prices out."""
+    if not card.size:
+        return "", False
+    normalized = cv2.resize(card, (427, 157))
+    title = clean(ocr.recognize(normalized[6:60, 9:337], scale=2).get("text", ""))
+    if not eligible_name(title):
+        return title, False
+    corner = normalized[65:, 310:]
+    candidates = []
+    for s in (1., .98, 1.02, .96, 1.04, .92, 1.08):
+        ref = cv2.resize(reference(), None, fx=s, fy=s)
+        _, score, _, (x, y) = cv2.minMaxLoc(cv2.matchTemplate(corner, ref, cv2.TM_CCOEFF_NORMED))
+        if score > .8:
+            h, w = ref.shape[:2]
+            candidates.append((score, cv2.resize(corner[y:y+h, x:x+w], (75, 45))))
+    return title, any(price_up(img, ocr) for _, img in sorted(candidates, key=lambda item: -item[0]))
+
+
+
+
+def cards(frame, ocr):
+    for y in range(349, 857, 169):
+        for x in (875, 1315):
+            card = frame[y:y+157, x:x+427]
+            name, ok = inspect_card(card, ocr)
+            if eligible_name(name):
+                yield dict(text=name, x=x+213, y=y+78, sell=ok), card
+
+
+def find_target_cards(image, ocr):
+    if 2.5 < image.shape[1]/image.shape[0] < 2.95:
+        name, ok = inspect_card(image, ocr)
+        return [dict(text=name, sell=ok)] if eligible_name(name) else []
+    return [item for item, _ in cards(cv2.resize(image, (2560, 1440)), ocr)]
+
+
+@lru_cache(maxsize=1)
+def button_label():
+    return np.load(Path(__file__).parent / "home_loop" / "sell_button.npy", allow_pickle=False)
+
+
+def sell_button(f):
+    # The two headers can be obscured while inventory cards move.
+    region = cv2.cvtColor(f[1110:1225,2010:2250], cv2.COLOR_BGR2GRAY)
+    match = cv2.matchTemplate(region, button_label(), cv2.TM_CCOEFF_NORMED)
+    _, score, _, (dx, dy) = cv2.minMaxLoc(match)
+    if score < .80:
+        return None
+    x, y = 2045 + dx, 1131 + dy
+    for offset in (-160, 160):
+        patch = f[y-12:y+12, x+offset-24:x+offset+24]
+        yellow = cv2.inRange(cv2.cvtColor(patch, cv2.COLOR_BGR2HSV),
+                             (15, 65, 175), (35, 255, 255))
+        if yellow.mean() < 180:
+            return None
+    return x, y
+
+
+def sale_frame(home):
+    for _ in range(8):
+        f = home.frame()
+        button = sell_button(f)
+        if button:
+            return f, button
+        time.sleep(.2)
+    raise RuntimeError("未找到右下角黄色出售按钮，已停止")
+
+
+def check_selection(home, f, count):
+    # The dark quantity bands follow the slight tilt of the sales sheet.
+    for i in range(16):
+        row, col = divmod(i, 4)
+        x = 1885 + 145*col - 6*row
+        y = 570 + 157*row + 5*col
+        dark = (f[y:y+14, x:x+80].mean(2) < 125).mean()
+        q.require(dark > .45 if i < count else dark < .15, "出售栏与本轮选择不符，停止出售")
+
+
+def marked_card(f, ocr):
+    # A scrolled row can start between grid lines. Anchor to the card's badge.
+    scores = cv2.matchTemplate(f[340:1160,860:1755], reference(), cv2.TM_CCOEFF_NORMED)
+    peaks = cv2.dilate(scores, np.ones((55,85),np.uint8))
+    for dy,dx in zip(*np.where((scores == peaks) & (scores > .8))):
+        x,y = 860+int(dx)-346, 340+int(dy)-94
+        if not (858 <= x <= 1330 and 338 <= y <= 1010):
             continue
-        x, y, w, h = line["x"], line["y"], line["w"], line["h"]
-        # 角标在卡片右上：以菜名框为基准向右上找
-        area = image[max(0, int(y) - 40): int(y) + int(h) + 80,
-                     int(x) + int(w) - 20: min(width, int(x) + int(w) + 420)]
-        score = 0.0
-        teal = 0.0
-        if area.size:
-            hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
-            teal = float(cv2.inRange(hsv, (70, 60, 60), (105, 255, 255)).mean()) / 255.0
-        if badge_template is not None and area.size:
-            ratio = width / BADGE_SOURCE_WIDTH
-            size = (max(8, int(badge_template.shape[1] * ratio)),
-                    max(8, int(badge_template.shape[0] * ratio)))
-            tpl = cv2.resize(badge_template, size, interpolation=cv2.INTER_CUBIC)
-            if tpl.shape[0] <= area.shape[0] and tpl.shape[1] <= area.shape[1]:
-                result = cv2.matchTemplate(area, tpl, cv2.TM_CCOEFF_NORMED)
-                _, score, _, _ = cv2.minMaxLoc(result)
-        cards.append({
-            "text": text,
-            "x": int(x + w // 2),
-            "y": int(y + h + 45),          # 菜名下方 = 卡片内部，点它即选中
-            "badge": round(float(score), 3),
-            "teal": round(teal, 3),
-            "sell": score >= BADGE_MIN_SCORE or teal >= TEAL_MIN_RATIO,
-        })
-    return cards
+        name, ok = inspect_card(f[y:y+157,x:x+427], ocr)
+        if ok:
+            return dict(text=name, x=x+213, y=y+78)
 
 
-def find_sell_button(image: np.ndarray, ocr) -> tuple[int, int] | None:
-    """在右侧面板找「出售」按钮。"""
-    height, width = image.shape[:2]
-    right = image[int(height * 0.55):, int(width * 0.62):]
-    data = ocr.recognize(right, scale=1.0)
-    for line in data.get("lines", []):
-        if "出售" not in str(line.get("text", "")):
-            continue
-        x = int(line["x"] + line["w"] / 2 + width * 0.62)
-        y = int(line["y"] + line["h"] / 2 + height * 0.55)
-        return x, y
-    return None
+def sell_home(home):
+    q.log("检查涨价料理，仅出售 ↑35%")
+    f = home.frame()
+    if not sell_button(f):
+        f = home.navigate()
+        q.require("货品出售" in home.text(f, (219,1010,550,1200)), "未找到货品出售入口")
+        home.click((410,1120), 1.6)
+    count = 0
+    sorted_once = False
+    while True:
+        f, _ = sale_frame(home)
+        check_selection(home, f, count)
+        # Each selection compacts the inventory. Never reuse a previous coordinate.
+        target = marked_card(f, home.ocr)
+        if target is None:
+            # Bring marked items below the fold into view once.
+            if (not sorted_once and "按涨幅进行排序" in home.text(f, (1280,1184,1510,1260))
+                    and f[1215:1225,1638:1650].mean() - f[1215:1225,1528:1545].mean() > 45):
+                sorted_once = True
+                home.click((1565,1221), 1)
+                continue
+            def validate(image):
+                q.require(sell_button(image), "背包滚动时出售面板发生变化")
+                check_selection(home,image,count)
+            q.log("扫描背包其他行")
+            target = home.search_list(f, (880,350,1730,1120),
+                                      lambda image: marked_card(image,home.ocr), validate)
+            if not target:
+                break
+        item = target
+        x, y = item["x"], item["y"]
+        fresh = home.frame()
+        current = fresh[y-78:y+79, x-213:x+214]
+        title, marked = inspect_card(current, home.ocr)
+        q.require(marked and re.sub(r"\W","",title) == re.sub(r"\W","",item["text"]),
+                  "卡片已变化，取消出售")
+        q.require(count < 16, "出售栏已满")
+        q.log(f"选择 {item['text']} ↑35% · 默认全卖")
+        home.click((x,y), 1)
+        count += 1
+    if count:
+        f, button = sale_frame(home)
+        check_selection(home, f, count)
+        q.log("点击右下角出售")
+        home.click(button, .8)
+        prompt = home.frame()
+        q.require("是否确认出售选中的货品" in home.text(prompt, (900,635,1670,747))
+                  and "确认" in home.text(prompt, (1480,820,1810,915)), "未确认出售弹窗，停止")
+        home.click((1670,880), 1)
+        q.require("获得" in home.text(home.frame(), (1070,419,1470,511)), "出售结果未知，请手动核对")
+        q.log(f"已出售 {count} 组")
+        home.click((1280,1070), 1)
+    else:
+        q.log("扫描背包未找到符合 ↑35% 的指定料理")
+    sale_frame(home)
+    home.esc()
+    q.require(q.hub(home.frame()), "未返回家园中枢")
 
 
-def run(dry_run: bool, image_path: str, hwnd: int | None) -> int:
-    from resource_updater import BoxOcrWorker
-
-    ocr = BoxOcrWorker()
-    previous = 0
-    try:
-        if image_path:
-            image = cv2.imread(image_path, cv2.IMREAD_COLOR)
-            if image is None:
-                hr.report("init", f"读不到图片：{image_path}")
-                return 1
-        else:
-            hwnd = hwnd or hr.find_game_window()
-            if not hwnd:
-                hr.report("init", "没有找到游戏窗口")
-                return 1
-            if not dry_run:
-                previous = hr.bring_to_front(hwnd)
-            image = hr.grab(hwnd)
-            if image is None:
-                hr.report("init", "抓不到画面")
-                return 1
-
-        cards = find_target_cards(image, ocr)
-        hr.report("scan", f"识别到 {len(cards)} 张目标菜品",
-                  cards=[{k: c[k] for k in ("text", "badge", "teal", "sell")} for c in cards])
-        targets = [c for c in cards if c["sell"]]
-        if not targets:
-            hr.report("done", "没有需要出售的涨价料理")
-            return 0
-
-        if not dry_run:
-            for card in targets:
-                hr.focus_click(hwnd, card["x"], card["y"])
-                time.sleep(0.45)
-            time.sleep(0.4)
-            refreshed = hr.grab(hwnd)
-            button = find_sell_button(refreshed, ocr) if refreshed is not None else None
-            if button is None:
-                hr.report("sell", "没找到「出售」按钮，已选中的商品请手动确认")
-                return 2
-            hr.focus_click(hwnd, button[0], button[1])
-            time.sleep(1.2)
-
-        hr.report("done", f"已出售 {len(targets)} 种：{[c['text'] for c in targets]}")
-        return 0
-    finally:
-        ocr.close()
-        if previous:
-            hr.restore_foreground(previous)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="自动出售涨价料理")
+def main():
+    parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--image", default="")
     parser.add_argument("--hwnd", type=int, default=0)
     args = parser.parse_args()
-    sys.exit(run(args.dry_run, args.image, args.hwnd or None))
+    ocr = q.BoxOcrWorker()
+    try:
+        if args.image:
+            image = cv2.imdecode(np.fromfile(args.image, dtype=np.uint8), cv2.IMREAD_COLOR)
+            print(find_target_cards(image, ocr))
+            return
+        home = q.Home(args.hwnd or q.hr.find_game_window(), ocr)
+        if args.dry_run:
+            print(find_target_cards(home.frame(), ocr))
+        else:
+            sell_home(home)
+    finally:
+        ocr.close()
 
 
 if __name__ == "__main__":

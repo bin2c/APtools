@@ -19,18 +19,16 @@ import { useAppStore } from "@/stores/useAppStore";
 import {
   applyBossBatchSelection,
   clampBossRounds,
-  extractBossCatalog,
+  mapBossCatalog,
+  mapBossQueue,
   loadSavedBossQueueConfig,
-  matchesBossRegionFilter,
   moveBossQueueItem,
-  reconcileBossQueue,
   resolveActiveBossQueue,
   saveBossQueueConfig,
   setBossQueueEntryRounds,
   toggleBossQueueEntry,
   type BossCatalogEntry,
   type BossQueueConfig,
-  type BossRegionFilter,
 } from "@/utils/bossQueue";
 import { LogActionButton, SwitchRow, TaskLogPanel, TaskStatusBar } from "./autoTaskShared";
 
@@ -52,12 +50,12 @@ const REGION_LABEL: Record<string, string> = {
 
 const BOSS_CLASSES_STORAGE_KEY = "aptools_boss_slot_classes_v1";
 const BOSS_CLASS_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "auto", label: "通用自动（免配队）" },
+  { value: "auto", label: "自动识别角色" },
   { value: "onslaught", label: "猛攻（主C长站场）" },
   { value: "break", label: "破坏（重击破防）" },
   { value: "burst", label: "爆发（速切爆发）" },
   { value: "amplify", label: "增幅（挂印增伤）" },
-  { value: "support", label: "辅助（治疗护盾）" },
+  { value: "support", label: "赋予 / 辅助" },
 ];
 
 function loadSavedSlotClasses(): [string, string, string] {
@@ -124,12 +122,13 @@ export function MapBossPanel({
       .then((res) => res.json())
       .then((data: { items?: unknown[] }) => {
         if (cancelled) return;
-        const catalog = extractBossCatalog(Array.isArray(data.items) ? data.items : []);
+        const catalog = mapBossCatalog(Array.isArray(data.items) ? data.items : []);
         setBossCatalog(catalog);
         setBossConfig((prev) => {
           const next = {
             ...prev,
-            queue: reconcileBossQueue(catalog, prev.queue, prev.defaultRounds),
+            regionFilter: "all" as const,
+            queue: mapBossQueue(catalog, prev),
           };
           saveBossQueueConfig(next);
           return next;
@@ -167,14 +166,7 @@ export function MapBossPanel({
     return map;
   }, [activeQueue]);
 
-  const visibleEntries = useMemo(
-    () =>
-      bossConfig.queue.filter((entry) => {
-        const meta = bossMap.get(entry.id);
-        return meta ? matchesBossRegionFilter(meta, bossConfig.regionFilter) : false;
-      }),
-    [bossConfig.queue, bossConfig.regionFilter, bossMap],
-  );
+  const visibleEntries = bossConfig.queue.filter(entry => bossMap.has(entry.id));
 
   const totalPlannedKills = useMemo(
     () => activeQueue.reduce((sum, s) => sum + s.rounds, 0),
@@ -182,10 +174,11 @@ export function MapBossPanel({
   );
 
   const startBoss = async (startStep = 0) => {
-    const queueSummary =
-      activeQueue.length > 0
-        ? activeQueue.map((s) => `${s.order}.${s.boss.name}×${s.rounds}`).join(" → ")
-        : "当前追踪目标×1";
+    if (!activeQueue.length) {
+      notify("请先选择要刷的地图Boss");
+      return;
+    }
+    const queueSummary = activeQueue.map(s => `${s.order}.${s.boss.name}×${s.rounds}`).join(" → ");
     const payload = `map_boss:${queueSummary}|classes=${slotClasses.join(",")}`;
     try {
       const next = await autoTaskBridge.startTask(payload, startStep, false);
@@ -206,7 +199,7 @@ export function MapBossPanel({
           <div>
             <div className="flex items-center gap-1.5">
               <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-                地图 Boss 队列
+                自动刷地图Boss
               </h1>
               <span className="relative inline-flex items-center group/help shrink-0">
                 <HelpCircle className="w-4 h-4 text-[var(--text-muted)] group-hover/help:text-[var(--accent)] transition-colors" />
@@ -215,7 +208,7 @@ export function MapBossPanel({
                   className="pointer-events-none opacity-0 group-hover/help:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-56 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 shadow-lg text-left"
                 >
                   <span className="block text-[12.5px] font-bold text-[var(--text-primary)]">
-                    自动 Boss
+                    自动刷地图Boss
                   </span>
                   <span className="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
                     获取奇波经验、材料和元素微粒
@@ -233,7 +226,7 @@ export function MapBossPanel({
           {bossCheckpoint && (
             <button
               type="button"
-              disabled={status.running}
+              disabled={status.running || !activeQueue.length}
               onClick={() => void startBoss(bossCheckpoint.stepIndex)}
               className="h-9 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
             >
@@ -243,7 +236,7 @@ export function MapBossPanel({
           )}
           <button
             type="button"
-            disabled={status.running}
+            disabled={status.running || !activeQueue.length}
             onClick={() => void startBoss(0)}
             className="h-9 px-4 rounded-xl text-[13.5px] font-semibold flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
@@ -251,7 +244,7 @@ export function MapBossPanel({
             <Play className="w-3.5 h-3.5" />
             <span>启动队列</span>
             <span className="px-1.5 py-0.2 rounded bg-black/15 text-[11px] font-semibold">
-              F12 暂停
+              {emergencyHotkey} 暂停
             </span>
           </button>
           <TaskStatusBar status={status} onStop={onStop} emergencyHotkey={emergencyHotkey} />
@@ -267,18 +260,6 @@ export function MapBossPanel({
             </h3>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  updateBossConfig((prev) => ({
-                    ...prev,
-                    queue: applyBossBatchSelection(prev.queue, bossCatalog, "open_world"),
-                  }))
-                }
-                className="h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                仅有地图点位
-              </button>
               <button
                 type="button"
                 onClick={() =>
@@ -308,34 +289,6 @@ export function MapBossPanel({
 
           {/* Filter + Global Options */}
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 text-[13px]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "all", label: "全部" },
-                  { id: "xysg", label: "新芽山谷" },
-                  { id: "fls", label: "弗利斯城邦" },
-                  { id: "unmapped", label: "待标定点位" },
-                ] as Array<{ id: BossRegionFilter; label: string }>
-              ).map((tab) => {
-                const active = bossConfig.regionFilter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => updateBossConfig((prev) => ({ ...prev, regionFilter: tab.id }))}
-                    className="h-7.5 px-3 rounded-lg border text-[12.5px] font-medium cursor-pointer"
-                    style={{
-                      backgroundColor: active ? "var(--bg-active)" : "var(--bg-elevated)",
-                      borderColor: active ? "var(--accent)" : "var(--border-subtle)",
-                      color: active ? "var(--accent)" : "var(--text-secondary)",
-                    }}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5">
                 <span className="text-[var(--text-secondary)] text-[12.5px]">默认次数</span>
@@ -451,6 +404,9 @@ export function MapBossPanel({
                           <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
                             {boss.name}
                           </span>
+                          {["柯瑞夏", "阿玛尔蒂亚"].includes(boss.name) && (
+                            <span className="text-[11.5px] text-[var(--accent)]">幻域兽</span>
+                          )}
                           {elem && (
                             <span
                               className="px-1.5 py-0.2 rounded text-[11px] font-semibold"
@@ -556,7 +512,7 @@ export function MapBossPanel({
           <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2 text-[12px]">
               <span className="font-semibold text-[var(--text-primary)]">
-                战斗职业策略（不配队也可直接用「通用自动」）
+                战斗职业策略（手动设置优先）
               </span>
               <button
                 type="button"
@@ -572,7 +528,7 @@ export function MapBossPanel({
                 }}
                 className="text-[11.5px] text-[var(--accent)] hover:underline cursor-pointer disabled:opacity-40"
               >
-                重置为全通用
+                全部自动识别
               </button>
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -657,11 +613,10 @@ export function MapBossPanel({
             <div className="shrink-0 az-subpanel p-3.5 space-y-1.5 text-[12.5px]">
               <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                 <Video className="w-4 h-4 text-[var(--accent)]" />
-                <span>录屏标定接入清单</span>
+                <span>自动识别与出场顺序</span>
               </div>
               <p className="text-[var(--text-secondary)] leading-relaxed">
-                当前已完成选怪开关与顺序队列编排；请录制一段从「打开图鉴/地图追踪 → 传送最近锚点
-                → 接近触发战斗 → 技能循环击杀与重生等待」的视频，后续将直接按您的实机画面标定后台脚本。
+                请在大世界显示队伍头像后启动。赋予、增幅先放战技，再依次切破坏、爆发和猛攻。未识别的位置使用通用策略，可手动指定职业。
               </p>
             </div>
           </TaskLogPanel>

@@ -27,19 +27,19 @@ describe("characterGuides data integrity", () => {
           expect(KNOWN_AVATAR_IDS.has(sg.iconId)).toBe(true);
         }
       }
-      expect(ch.kibos.length).toBeGreaterThan(0);
+      expect(ch.kibos.length).toBe(ch.id === "199001" ? 0 : 4 + Number(ch.kibos.some(k => k.tier === "固定奇波")));
       expect(ch.dpsTierNote.trim().length).toBeGreaterThan(0);
       expect(ch.teammates.length).toBeGreaterThanOrEqual(2);
       for (const tm of ch.teammates) {
         expect(KNOWN_AVATAR_IDS.has(tm.characterId)).toBe(true);
-        expect(tm.kiboLoadout.length).toBeGreaterThan(0);
+        expect(tm.kiboLoadout.length).toBe(CHARACTER_GUIDES.find(c => c.id === tm.characterId)?.kibos.length ?? 0);
       }
     }
   });
 
   it("keeps sourced weapon and popularity data valid when provided", () => {
     const withWeapon = CHARACTER_GUIDES.filter((ch) => ch.weapon);
-    expect(withWeapon.length).toBeGreaterThanOrEqual(6);
+    expect(withWeapon.length).toBe(22);
     for (const ch of withWeapon) {
       const weapon = ch.weapon!;
       expect(weapon.name.trim().length).toBeGreaterThan(0);
