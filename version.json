@@ -7,5 +7,11 @@
   "sha256": "7857ae3129c30648dd571caa7b7c84ba43b54dfbcaa42f9859ae4b582d88f3b5",
   "minVersion": "0.1.0",
   "publishedAt": "2026-12-12T21:52:46.330938+08:00",
-  "dataPackVersion": "2026.12.12"
+  "dataPackVersion": "2026.12.12",
+  "patch": {
+    "fromVersion": "0.2.10",
+    "url": "https://github.com/bin2c/APtools/releases/download/v0.2.11/APtools-v0.2.11-patch-from-v0.2.10.zip",
+    "size": 32240034,
+    "sha256": "e21590ef8b3cf2fafa3cd58ff2114b5a9c32e004e92a866861573585ec1459a4"
+  }
 }
