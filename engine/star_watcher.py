@@ -186,6 +186,12 @@ def main() -> None:
         sys.exit(1)
 
     detector = StarcolorMarker(tmpl)
+    try:
+        from automation.perception.egg_marker import EggMarker
+        eggs = EggMarker()
+    except Exception as exc:
+        eggs = None
+        _log(f"egg detector unavailable: {exc}")
     stop_flag = threading.Event()
     explicit_hwnd = [args.hwnd if args.hwnd > 0 else None]
 
@@ -218,6 +224,8 @@ def main() -> None:
         nonlocal active_hwnd, control, previous_hit, last_processed
         previous_hit = None
         last_processed = None
+        if eggs is not None:
+            eggs.reset()
         if control is not None:
             try:
                 control.stop()
@@ -281,6 +289,11 @@ def main() -> None:
                 continue
             last_processed = item[0]
             frame = item[1]
+            if eggs is not None:
+                scores = eggs.scan_all(frame, time.monotonic())
+                if scores:
+                    _log(f"EGG count={len(scores)} scores={scores}")
+                    emit({"type": "egg", "scores": scores, "hwnd": active_hwnd})
             fh, fw = frame.shape[:2]
             if fh > SCAN_HEIGHT:
                 sw = max(1, round(SCAN_HEIGHT * fw / fh))
@@ -320,6 +333,7 @@ def main() -> None:
                 emit({
                     "type": "alert",
                     "confidence": round(score, 3),
+                    "hwnd": active_hwnd,
                     "screenX": round(fx, 1),
                     "screenY": round(fy, 1),
                 })

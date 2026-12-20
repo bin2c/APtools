@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "capture": {
+    "ring_seconds": 5.0,
+    "ring_fps": 10.0,
+    "ring_max_long_side": 960,
+    "ring_jpeg_quality": 70,
+    "background_fps": 15,
+    "foreground_fps": 30,
+    "capture_timeout_sec": 2.0,
+    "blackbox_after_sec": 0.5,
+    "max_ring_bytes": 67108864
+  },
+  "keyguard": {
+    "default_tap_hold_ms": 45,
+    "max_pressed_keys": 24
+  },
+  "interrupts": {
+    "poll_interval_sec": 0.02,
+    "emergency_latency_budget_ms": 100
+  },
+  "session": {
+    "heartbeat_interval_sec": 0.25,
+    "pipe_connect_timeout_sec": 5.0,
+    "pip_max_fps": 5.0,
+    "pip_jpeg_quality": 60,
+    "watchdog_stale_sec": 5.0
+  }
+}

@@ -47,12 +47,13 @@ impl KiboCodexOcrManager {
 
     fn resolve_paths(app: &AppHandle) -> Result<(PathBuf, Option<PathBuf>), String> {
         let script = crate::runtime_paths::resolve_engine_file(Some(app), "kibo_codex_scanner.py")?;
-        let catalog = crate::runtime_paths::resolve_public_asset_or_write(
-            Some(app),
-            "kibo-assets/kibo-catalog.json",
-            Self::EMBEDDED_KIBO_CATALOG_JSON,
-        )
-        .ok();
+        let catalog = crate::wiki_data::cached_kibo_catalog(app).or_else(|| {
+            crate::runtime_paths::resolve_public_asset_or_write(
+                Some(app),
+                "kibo-assets/kibo-catalog.json",
+                Self::EMBEDDED_KIBO_CATALOG_JSON,
+            ).ok()
+        });
         Ok((script, catalog))
     }
 
@@ -325,7 +326,7 @@ impl KiboCodexOcrManager {
                     let potential_target = item.get("potentialTarget").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                     let potential_rank = item.get("potentialRank").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
 
-                    if unlocked && (!name.is_empty() || !codex_no.is_empty()) {
+                    if !codex_no.is_empty() || (unlocked && !name.is_empty()) {
                         let norm_codex = codex_no.to_uppercase();
                         let kibo_id = codex_map
                             .get(&norm_codex)
@@ -345,34 +346,74 @@ impl KiboCodexOcrManager {
                                 .get_kibo_progress_entry_for_uid(&initial_uid, &kibo_id)
                                 .ok()
                                 .flatten();
+                            let effective_unlocked = unlocked
+                                || existing.as_ref().map(|e| e.unlocked).unwrap_or(false);
+                            let effective_name = if !name.is_empty() {
+                                name
+                            } else {
+                                existing
+                                    .as_ref()
+                                    .map(|e| e.name.clone())
+                                    .unwrap_or_default()
+                            };
                             let entry = KiboProgressEntry {
                                 kibo_id,
-                                skill_casts: skill_reading.or_else(|| existing.as_ref()
-                                    .map(|e| e.skill_casts)).unwrap_or(0),
+                                skill_casts: if unlocked {
+                                    skill_reading.or_else(|| existing.as_ref().map(|e| e.skill_casts)).unwrap_or(0)
+                                } else {
+                                    existing.as_ref().map(|e| e.skill_casts).unwrap_or(0)
+                                },
                                 target_casts: target_casts.max(50),
                                 shiny_owned: existing.as_ref().map(|e| e.shiny_owned).unwrap_or(false),
                                 pinned: existing.as_ref().map(|e| e.pinned).unwrap_or(false),
                                 codex_no,
-                                name,
-                                rank_label,
-                                unlocked: true,
-                                skill_mission_target: if skill_reading.is_some() {
+                                name: effective_name,
+                                rank_label: if !rank_label.is_empty() {
+                                    rank_label
+                                } else {
+                                    existing.as_ref().map(|e| e.rank_label.clone()).unwrap_or_default()
+                                },
+                                unlocked: effective_unlocked,
+                                skill_mission_target: if unlocked && skill_reading.is_some() {
                                     skill_mission_target
                                 } else {
                                     existing.as_ref().map(|e| e.skill_mission_target).unwrap_or(50)
                                 },
-                                star_bond_count: bond_reading.or_else(|| existing.as_ref()
-                                    .map(|e| e.star_bond_count)).unwrap_or(0),
-                                star_bond_target: if bond_reading.is_some() {
+                                star_bond_count: if unlocked {
+                                    bond_reading.or_else(|| existing.as_ref().map(|e| e.star_bond_count)).unwrap_or(0)
+                                } else {
+                                    existing.as_ref().map(|e| e.star_bond_count).unwrap_or(0)
+                                },
+                                star_bond_target: if unlocked && bond_reading.is_some() {
                                     star_bond_target.max(1)
                                 } else {
                                     existing.as_ref().map(|e| e.star_bond_target).unwrap_or(5)
                                 },
-                                level_current,
-                                level_target,
-                                potential_count,
-                                potential_target,
-                                potential_rank,
+                                level_current: if unlocked {
+                                    level_current
+                                } else {
+                                    existing.as_ref().map(|e| e.level_current).unwrap_or(0)
+                                },
+                                level_target: if unlocked {
+                                    level_target
+                                } else {
+                                    existing.as_ref().map(|e| e.level_target).unwrap_or(0)
+                                },
+                                potential_count: if unlocked {
+                                    potential_count
+                                } else {
+                                    existing.as_ref().map(|e| e.potential_count).unwrap_or(0)
+                                },
+                                potential_target: if unlocked {
+                                    potential_target
+                                } else {
+                                    existing.as_ref().map(|e| e.potential_target).unwrap_or(0)
+                                },
+                                potential_rank: if unlocked && !potential_rank.is_empty() {
+                                    potential_rank
+                                } else {
+                                    existing.as_ref().map(|e| e.potential_rank.clone()).unwrap_or_default()
+                                },
                                 updated_at: String::new(),
                             };
                             if let Err(e) = state.db.upsert_kibo_progress_for_uid(&initial_uid, &entry) {

@@ -1,0 +1,106 @@
+{
+  "type": "object",
+  "required": ["version", "canvas", "routes"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "minimum": 1},
+    "canvas": {"type": "integer", "enum": [8192]},
+    "routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "region"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$"},
+          "name": {"type": "string", "minLength": 1, "maxLength": 80},
+          "region": {"type": "string", "enum": ["xysg", "fls", "xll"]},
+          "loop": {"type": "boolean"},
+          "type": {"type": "string", "enum": ["shiny", "boss", "route"]},
+          "startTeleportId": {"type": ["string", "null"], "maxLength": 80},
+          "startTeleportSteps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {"type": "string", "enum": ["key", "click", "drag"]},
+                "key": {"type": "string", "minLength": 1, "maxLength": 16},
+                "x": {"type": "number", "minimum": 0, "maximum": 1},
+                "y": {"type": "number", "minimum": 0, "maximum": 1},
+                "x1": {"type": "number", "minimum": 0, "maximum": 1},
+                "y1": {"type": "number", "minimum": 0, "maximum": 1},
+                "x2": {"type": "number", "minimum": 0, "maximum": 1},
+                "y2": {"type": "number", "minimum": 0, "maximum": 1},
+                "waitSec": {"type": "number", "minimum": 0, "maximum": 30}
+              }
+            }
+          },
+          "waypoints": {
+            "type": "array",
+            "minItems": 2,
+            "items": {"type": "object", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number", "minimum": 0, "maximum": 8192}, "y": {"type": "number", "minimum": 0, "maximum": 8192}}}
+          },
+          "points": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "oneOf": [
+                {"type": "object", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number", "minimum": 0, "maximum": 8192}, "y": {"type": "number", "minimum": 0, "maximum": 8192}}},
+                {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 8192}}
+              ]
+            }
+          },
+          "segments": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["index", "mode", "action", "waypoints"],
+              "additionalProperties": false,
+              "properties": {
+                "index": {"type": "integer", "minimum": 0},
+                "mode": {"type": "string", "enum": ["walk", "mount", "fly"]},
+                "action": {"type": "string", "enum": ["move", "scan_only", "scan_and_fight", "collect", "boss_engage"]},
+                "waypoints": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "oneOf": [
+                      {"type": "object", "required": ["x", "y"], "additionalProperties": false, "properties": {"x": {"type": "number", "minimum": 0, "maximum": 8192}, "y": {"type": "number", "minimum": 0, "maximum": 8192}}},
+                      {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 8192}}
+                    ]
+                  }
+                },
+                "altitudeEvents": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["kind", "x", "y"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {"type": "string", "enum": ["takeoff", "climb", "descend", "land"]},
+                      "x": {"type": "number", "minimum": 0, "maximum": 8192},
+                      "y": {"type": "number", "minimum": 0, "maximum": 8192},
+                      "atWaypoint": {"type": "integer", "minimum": 0},
+                      "duration": {"type": "number", "minimum": 0, "maximum": 10}
+                    }
+                  }
+                },
+                "scanDirs": {"type": "integer", "minimum": 1, "maximum": 12},
+                "timeoutSec": {"type": "number", "minimum": 0.1, "maximum": 3600},
+                "teleportId": {"type": ["string", "null"], "maxLength": 80}
+              }
+            }
+          }
+        },
+        "anyOf": [
+          {"required": ["segments"]},
+          {"required": ["waypoints"]},
+          {"required": ["points"]}
+        ]
+      }
+    }
+  }
+}

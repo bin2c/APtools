@@ -9,19 +9,17 @@ import {
   Play,
   RefreshCw,
   Search,
-  Sparkles,
   Square,
   Upload,
-  Zap,
 } from "lucide-react";
 import { kiboBridge } from "@/services/kiboBridge";
 import { useAppStore } from "@/stores/useAppStore";
+import { WikiDataUpdateButton } from "@/components/WikiDataUpdateButton";
+import { loadKiboCatalog, useWikiData, wikiImageUrl } from "@/services/wikiData";
 import {
   ALL_ELEMENTS,
   DEFAULT_SKILL_CAST_TARGET,
-  DEFAULT_STAR_BOND_TARGET,
   ELEMENT_COLORS,
-  type KiboCatalogFile,
   type KiboCatalogItem,
   type KiboCodexScanStatus,
   type KiboProgressEntry,
@@ -29,16 +27,17 @@ import {
 import { REGION_LABELS, type RegionId } from "@/types/map";
 import {
   computeKiboStats,
+  getStarBondTarget,
+  isExclusiveKibo,
   mergeCatalogWithProgress,
   parseCodexOrder,
   parseKiboProgressImport,
 } from "@/utils/kiboStats";
 
 type ProgressFilter =
-  | "unfinished"
   | "bond_pending"
-  | "skill_pending"
-  | "completed"
+  | "bond_done"
+  | "exclusive"
   | "pinned"
   | "all";
 type RegionFilter = "all" | RegionId | "special";
@@ -52,6 +51,7 @@ export function KiboCodexView() {
   const boundWindow = useAppStore((s) => s.boundWindow);
   const activeUid = useAppStore((s) => s.settings.activeUid) || "default";
 
+  const onlineCatalog = useWikiData().kiboCatalog;
   const [catalog, setCatalog] = useState<KiboCatalogItem[]>([]);
   const [catalogMeta, setCatalogMeta] = useState<{ updatedAt: string }>({ updatedAt: "" });
   const [progressList, setProgressList] = useState<KiboProgressEntry[]>([]);
@@ -68,7 +68,7 @@ export function KiboCodexView() {
     message: "待命",
   });
 
-  const [progressFilter, setProgressFilter] = useState<ProgressFilter>("unfinished");
+  const [progressFilter, setProgressFilter] = useState<ProgressFilter>("bond_pending");
   const [elementFilter, setElementFilter] = useState<string>("all");
   const [regionFilter, setRegionFilter] = useState<RegionFilter>("all");
   const [searchText, setSearchText] = useState("");
@@ -89,11 +89,7 @@ export function KiboCodexView() {
 
   const loadCatalog = useCallback(async () => {
     try {
-      const res = await fetch("/kibo-assets/kibo-catalog.json");
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const cat = (await res.json()) as KiboCatalogFile;
+      const cat = await loadKiboCatalog();
       setCatalog(Array.isArray(cat.items) ? cat.items : []);
       setCatalogMeta({ updatedAt: cat.updatedAt || "" });
     } catch (error) {
@@ -101,6 +97,12 @@ export function KiboCodexView() {
       notify(`加载奇波图鉴目录失败：${String(error)}`);
     }
   }, [appendLog, notify]);
+
+  useEffect(() => {
+    if (!onlineCatalog) return;
+    setCatalog(onlineCatalog.items);
+    setCatalogMeta({ updatedAt: onlineCatalog.updatedAt });
+  }, [onlineCatalog]);
 
   const refreshProgress = useCallback(async () => {
     try {
@@ -195,18 +197,15 @@ export function KiboCodexView() {
     const kw = searchText.trim().toLowerCase();
     const list = mergedCatalog.filter((item) => {
       const p = progressMap.get(item.id);
-      const casts = p?.skillCasts ?? 0;
-      const target = p?.targetCasts ?? DEFAULT_SKILL_CAST_TARGET;
-      const bondCount = p?.starBondCount ?? 0;
-      const bondTarget = p?.starBondTarget ?? DEFAULT_STAR_BOND_TARGET;
-      const skillDone = casts >= target;
+      const bondTarget = getStarBondTarget(item, p?.starBondTarget);
+      const bondCount = Math.min(bondTarget, p?.starBondCount ?? 0);
       const bondDone = bondCount >= bondTarget;
-      const bothDone = skillDone && bondDone;
 
-      if (progressFilter === "unfinished" && bothDone) return false;
+      const isExclusive = isExclusiveKibo(item);
+
       if (progressFilter === "bond_pending" && bondDone) return false;
-      if (progressFilter === "skill_pending" && skillDone) return false;
-      if (progressFilter === "completed" && !bothDone) return false;
+      if (progressFilter === "bond_done" && !bondDone) return false;
+      if (progressFilter === "exclusive" && !isExclusive) return false;
       if (progressFilter === "pinned" && !p?.pinned) return false;
 
       if (elementFilter !== "all" && !item.elements.includes(elementFilter)) return false;
@@ -227,26 +226,18 @@ export function KiboCodexView() {
       return true;
     });
 
-    // 排序：重点刷取置顶 -> 星结/技能未满优先 -> 图鉴编号 NO.x 从小到大 -> 默认顺序
+    // 排序：严格按图鉴编号 NO.x 从小到大排列（重点刷取置顶优先）
     return list.sort((a, b) => {
       const pa = progressMap.get(a.id);
       const pb = progressMap.get(b.id);
       const pinDiff = Number(Boolean(pb?.pinned)) - Number(Boolean(pa?.pinned));
       if (pinDiff !== 0) return pinDiff;
 
-      const doneA =
-        (pa?.skillCasts ?? 0) >= (pa?.targetCasts ?? DEFAULT_SKILL_CAST_TARGET) &&
-        (pa?.starBondCount ?? 0) >= (pa?.starBondTarget ?? DEFAULT_STAR_BOND_TARGET);
-      const doneB =
-        (pb?.skillCasts ?? 0) >= (pb?.targetCasts ?? DEFAULT_SKILL_CAST_TARGET) &&
-        (pb?.starBondCount ?? 0) >= (pb?.starBondTarget ?? DEFAULT_STAR_BOND_TARGET);
-      if (doneA !== doneB) return doneA ? 1 : -1;
-
       const [numA, sufA] = parseCodexOrder(pa?.codexNo || a.codexNo);
       const [numB, sufB] = parseCodexOrder(pb?.codexNo || b.codexNo);
       if (numA !== numB) return numA - numB;
       if (sufA !== sufB) return sufA.localeCompare(sufB);
-      return 0;
+      return a.id.localeCompare(b.id);
     });
   }, [mergedCatalog, progressMap, progressFilter, elementFilter, regionFilter, searchText, focusName]);
 
@@ -267,7 +258,7 @@ export function KiboCodexView() {
       unlocked: existing?.unlocked ?? true,
       skillMissionTarget: existing?.skillMissionTarget ?? DEFAULT_SKILL_CAST_TARGET,
       starBondCount: existing?.starBondCount ?? 0,
-      starBondTarget: existing?.starBondTarget ?? DEFAULT_STAR_BOND_TARGET,
+      starBondTarget: getStarBondTarget(item, existing?.starBondTarget),
       levelCurrent: existing?.levelCurrent ?? 0,
       levelTarget: existing?.levelTarget ?? 0,
       potentialCount: existing?.potentialCount ?? 0,
@@ -378,6 +369,7 @@ export function KiboCodexView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <WikiDataUpdateButton scope="kibo" />
           <select
             value={scanMode}
             disabled={scanStatus.running}
@@ -556,43 +548,20 @@ export function KiboCodexView() {
 
         <button
           type="button"
-          onClick={() => setProgressFilter("skill_pending")}
+          onClick={() => setProgressFilter("bond_done")}
           className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
-            progressFilter === "skill_pending"
+            progressFilter === "bond_done"
               ? "border-[var(--accent)] bg-[var(--bg-active)]"
               : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]/60"
           }`}
         >
           <div className="flex items-center justify-between text-[12.5px] text-[var(--text-secondary)]">
-            <span>技能释放未满 50 次</span>
-            <Zap size={15} className="text-[var(--accent)]" />
-          </div>
-          <div className="mt-1 flex items-baseline gap-2 tabular">
-            <span className="text-[26px] font-bold text-[var(--accent)] leading-none">
-              {stats.skillPendingCount}
-            </span>
-            <span className="text-[12.5px] text-[var(--text-muted)]">
-              只待刷技能 · 已满 {stats.completedCount}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setProgressFilter("completed")}
-          className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
-            progressFilter === "completed"
-              ? "border-[var(--success)] bg-[var(--success-soft)]/60"
-              : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]/60"
-          }`}
-        >
-          <div className="flex items-center justify-between text-[12.5px] text-[var(--text-secondary)]">
-            <span>星结+技能双满达成</span>
-            <Sparkles size={15} className="text-[var(--success)]" />
+            <span>星结已完成</span>
+            <CheckCircle2 size={15} className="text-[var(--success)]" />
           </div>
           <div className="mt-1 flex items-baseline gap-2 tabular">
             <span className="text-[26px] font-bold text-[var(--success)] leading-none">
-              {stats.bothCompletedCount}
+              {stats.totalSpecies - stats.starBondPendingCount}
             </span>
             <span className="text-[12.5px] text-[var(--text-muted)]">
               / {stats.totalSpecies} 种
@@ -602,9 +571,32 @@ export function KiboCodexView() {
 
         <button
           type="button"
-          onClick={() => setProgressFilter("unfinished")}
+          onClick={() => setProgressFilter("all")}
           className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
-            progressFilter === "unfinished"
+            progressFilter === "all"
+              ? "border-[var(--success)] bg-[var(--success-soft)]/60"
+              : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]/60"
+          }`}
+        >
+          <div className="flex items-center justify-between text-[12.5px] text-[var(--text-secondary)]">
+            <span>全部图鉴</span>
+            <BookOpen size={15} className="text-[var(--accent)]" />
+          </div>
+          <div className="mt-1 flex items-baseline gap-2 tabular">
+            <span className="text-[26px] font-bold text-[var(--text-primary)] leading-none">
+              {stats.totalSpecies}
+            </span>
+            <span className="text-[12.5px] text-[var(--text-muted)]">
+              种收录奇波
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setProgressFilter("bond_pending")}
+          className={`text-left rounded-xl border p-4 transition-colors cursor-pointer ${
+            progressFilter === "bond_pending"
               ? "border-[var(--star)] bg-[var(--star-soft)]/50"
               : "border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)]/60"
           }`}
@@ -629,11 +621,10 @@ export function KiboCodexView() {
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              ["unfinished", "未双满"],
-              ["bond_pending", "星结未满 5 次"],
-              ["skill_pending", "技能未满 50 次"],
+              ["bond_pending", "星结未完成"],
+              ["bond_done", "星结已完成"],
+              ["exclusive", "专属奇波"],
               ["pinned", "重点刷取"],
-              ["completed", "已双满"],
               ["all", "全部图鉴"],
             ] as const
           ).map(([id, label]) => (
@@ -716,8 +707,8 @@ export function KiboCodexView() {
             const casts = p?.skillCasts ?? 0;
             const target = p?.targetCasts ?? DEFAULT_SKILL_CAST_TARGET;
             const missionTarget = p?.skillMissionTarget ?? target;
-            const bondCount = p?.starBondCount ?? 0;
-            const bondTarget = p?.starBondTarget ?? DEFAULT_STAR_BOND_TARGET;
+            const bondTarget = getStarBondTarget(item, p?.starBondTarget);
+            const bondCount = Math.min(bondTarget, p?.starBondCount ?? 0);
             const skillDone = casts >= target;
             const bondDone = bondCount >= bondTarget;
             const skillPct = Math.min(100, Math.round((casts / Math.max(1, target)) * 100));
@@ -757,7 +748,7 @@ export function KiboCodexView() {
                     <Pin size={13} />
                   </button>
 
-                  <div className="min-w-0 space-y-1">
+                  <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1">
                       {(p?.codexNo || item.codexNo) && (
                         <span className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-bold tabular text-[var(--text-secondary)]">
@@ -821,13 +812,13 @@ export function KiboCodexView() {
                     </div>
                   </div>
                   <img
-                    src={`/kibo-assets/icons/${item.id}.png`}
+                    src={wikiImageUrl(item.wikiImage) ?? `/kibo-assets/icons/${item.id}.png`}
                     alt={item.name}
                     loading="lazy"
                     onError={(event) => {
                       event.currentTarget.style.visibility = "hidden";
                     }}
-                    className="w-20 h-20 object-contain shrink-0"
+                    className="w-20 h-20 object-contain shrink-0 ml-auto"
                   />
                 </div>
 
@@ -984,7 +975,6 @@ export function KiboCodexView() {
                     </div>
                   </div>
                 </div>
-
               </div>
             );
           })

@@ -1,3 +1,4 @@
+import { efficiencyTarget } from "./efficiencyTarget";
 import { sameNavigationRoute } from "./navigationRoute";
 import { subscribePauseKey } from "@/utils/pauseKey";
 import { subscribeSnapshot } from "@/utils/subscribeSnapshot";
@@ -280,7 +281,9 @@ export function MapOverlayView() {
       const dt = Math.min(0.08, Math.max(0.001, (nowTs - lastTs) / 1000));
       lastTs = nowTs;
       const smoothAlpha = 1 - Math.exp(-dt * 14);
-      const bigMapAlpha = 1 - Math.exp(-dt * 34);
+      // 引擎侧已做「静止锁死 / 移动直通」，前端只补帧间插值；时间常数收紧到 ~16ms，
+      // 避免缩放/拖动时线条比地图慢半拍。
+      const bigMapAlpha = 1 - Math.exp(-dt * 60);
 
       const snap = targetSnapRef.current;
       const overlayData = overlayDataRef.current;
@@ -616,9 +619,10 @@ export function MapOverlayView() {
           cy + (wy - d.y) * pxPerWorld,
         ];
 
-        const target = routes.length > 0
-          ? pickOrAdvanceWaypoint(routes, d.x, d.y, navRef.current)
-          : null;
+        const segments = routes.filter(line => line.id.startsWith("eff80-"));
+        const target = segments.length
+          ? efficiencyTarget(segments, d.x, d.y, navRef.current, MAP_SCALE[d.region])
+          : pickOrAdvanceWaypoint(routes, d.x, d.y, navRef.current);
 
         // 1. Draw 2x FOV HD terrain clipped inside the circular radar
         ctx.save();
@@ -731,6 +735,39 @@ export function MapOverlayView() {
           }
         }
 
+        if (segments.length && overlayData.showCoverage) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(255,255,255,.78)";
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, 80 * pxPerWorld / MAP_SCALE[d.region], 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        for (const [idx, route] of segments.entries()) {
+          for (const end of [false, true]) {
+            const [x, y] = toMini(...route.points[end ? route.points.length - 1 : 0]);
+            if (Math.hypot(x - cx, y - cy) > r - 12) continue;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x, y, end ? 6 : 11, 0, Math.PI * 2);
+            ctx.fillStyle = "#101b30";
+            ctx.fill();
+            ctx.strokeStyle = route.color;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            if (!end) {
+              ctx.font = "bold 13px sans-serif";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = "#fff";
+              ctx.fillText(String(idx + 1), x, y);
+            }
+            ctx.restore();
+          }
+        }
+
         // Draw only the nearby selected Kibo, above the coverage and route lines.
         for (const spawn of kiboSpawns) {
           const [sx, sy] = toMini(spawn.x, spawn.y);
@@ -818,7 +855,14 @@ export function MapOverlayView() {
           }
 
           const meters = Math.round(target.distWorld * (MAP_SCALE[d.region] ?? 0.256));
-          const pillText = `视野 ×2 · 路线站 ${target.index + 1}/${target.total} · ${meters}m`;
+          const section = segments.indexOf(target.route);
+          const arrived = target.index === target.total - 1 && meters <= 10;
+          const next = segments[section + 1];
+          const pillText = section < 0
+            ? `视野 ×2 · 路线站 ${target.index + 1}/${target.total} · ${meters}m`
+            : arrived
+              ? (next ? `第${section + 1}段结束 · 传送至${next.startInfo?.label}` : "末段已到达")
+              : `第${section + 1}/${segments.length}段 · ${target.index + 1}/${target.total} · ${meters}m`;
           ctx.font = "600 11.5px 'Segoe UI', 'Microsoft YaHei', sans-serif";
           const pw = ctx.measureText(pillText).width + 18;
           const px = cx - pw / 2;

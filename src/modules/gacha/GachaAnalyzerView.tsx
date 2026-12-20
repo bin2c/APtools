@@ -5,6 +5,7 @@ import {
   FileJson,
   FolderSearch,
   Play,
+  RefreshCw,
   ScanLine,
   Search,
   Square,
@@ -18,6 +19,7 @@ import {
   CATEGORY_NAME_MAP,
   GACHA_CATEGORIES,
   type GachaAccountSummary,
+  type GachaHelperInfo,
   type GachaOcrStatus,
   type GachaRecord,
   type LocalBackupFile,
@@ -27,7 +29,30 @@ import {
   exportGachaPortableJson,
   parseGachaImportJson,
 } from "@/utils/gachaAnalyzer";
+import { pickNewBackup, snapshotBackups, type BackupSnapshot } from "@/utils/helperBackup";
 import { CharacterAvatar, GachaCharts, pityColor } from "./GachaCharts";
+
+import { listen } from "@tauri-apps/api/event";
+
+type QuickPool = {
+  uid: string; code: number; pool: string; total: number; purple: number;
+  pity: number | null; updated: string;
+  golds: { position: number; draws: number | null; name: string; time: string }[];
+};
+const quickKey = (uid: string) => "ap.gacha.quick.v1." + uid;
+function savedQuick(uid: string): QuickPool[] {
+  try { return JSON.parse(localStorage.getItem(quickKey(uid)) || "[]"); }
+  catch { return []; }
+}
+let quickListener: Promise<() => void> | undefined;
+function ensureQuickListener() {
+  return quickListener ??= listen<QuickPool>("gacha-quick-result", ({ payload }) => {
+    const pool = { ...payload, updated: new Date().toLocaleString() };
+    const pools = savedQuick(pool.uid).filter(p => p.code !== pool.code);
+    localStorage.setItem(quickKey(pool.uid), JSON.stringify([...pools, pool]));
+    window.dispatchEvent(new Event("gacha-quick-saved"));
+  });
+}
 
 const PAGE_SIZE = 30;
 
@@ -41,10 +66,24 @@ export function GachaAnalyzerView() {
   const [activeUid, setActiveUid] = useState<string>("");
   const [records, setRecords] = useState<GachaRecord[]>([]);
   const [localBackups, setLocalBackups] = useState<LocalBackupFile[]>([]);
+  const [helperInfo, setHelperInfo] = useState<GachaHelperInfo | null>(null);
+  const [helperWaiting, setHelperWaiting] = useState(false);
+  const helperPollRef = useRef<number | null>(null);
+  const helperBaselineRef = useRef<BackupSnapshot>({});
+  const helperStartedAtRef = useRef(0);
+  const helperBusyRef = useRef(false);
 
   // Channel 2 OCR state
   const [ocrPanelOpen, setOcrPanelOpen] = useState(false);
   const [ocrUid, setOcrUid] = useState("local-uid");
+  const quickUid = ocrUid.trim() || activeUid || "local-uid";
+  const [quickRevision, setQuickRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setQuickRevision(v => v + 1);
+    window.addEventListener("gacha-quick-saved", refresh);
+    return () => window.removeEventListener("gacha-quick-saved", refresh);
+  }, []);
+  const quickPools = useMemo(() => savedQuick(quickUid).sort((a,b) => a.code-b.code), [quickUid, quickRevision]);
   const [recordsRevision, setRecordsRevision] = useState(0);
   const scanUidRef = useRef<string | undefined>(undefined);
   const lastCollectedRef = useRef(0);
@@ -84,6 +123,9 @@ export function GachaAnalyzerView() {
     void gachaBridge.scanLocalHelperBackups().then((b) => {
       if (active) setLocalBackups(b);
     });
+    void gachaBridge.findGachaHelper().then((info) => {
+      if (active) setHelperInfo(info);
+    });
     void gachaBridge.getOcrStatus().then((st) => {
       if (active) setOcrStatus(st);
     });
@@ -92,6 +134,7 @@ export function GachaAnalyzerView() {
     void gachaBridge.subscribeOcrProgress((status) => {
       if (!active) return;
       setOcrStatus(status);
+      if (status.message.startsWith("快速统计")) return;
       if (status.collected > lastCollectedRef.current) {
         jumpToLatestRef.current ||= lastCollectedRef.current === 0;
         lastCollectedRef.current = status.collected;
@@ -107,6 +150,10 @@ export function GachaAnalyzerView() {
     return () => {
       active = false;
       if (unlisten) unlisten();
+      if (helperPollRef.current !== null) {
+        window.clearInterval(helperPollRef.current);
+        helperPollRef.current = null;
+      }
     };
   }, [reloadAccounts]);
 
@@ -217,6 +264,69 @@ export function GachaAnalyzerView() {
     }
   };
 
+  const stopHelperWatch = useCallback(
+    (message?: string) => {
+      if (helperPollRef.current !== null) {
+        window.clearInterval(helperPollRef.current);
+        helperPollRef.current = null;
+      }
+      helperBusyRef.current = false;
+      setHelperWaiting(false);
+      if (message) notify(message);
+    },
+    [notify],
+  );
+
+  // Channel 1C: launch the installed helper and auto-import the backup it writes.
+  const handleHelperFetch = async () => {
+    if (helperWaiting) {
+      stopHelperWatch("已取消等待小助手");
+      return;
+    }
+    if (helperPollRef.current !== null) return;
+    let info = helperInfo;
+    if (!info) {
+      info = await gachaBridge.findGachaHelper();
+      setHelperInfo(info);
+    }
+    if (!info.installed) {
+      notify("未检测到「蓝色星原小助手」，请先安装后再用一键获取；也可以手动导入 JSON");
+      return;
+    }
+    const current = await gachaBridge.scanLocalHelperBackups();
+    helperBaselineRef.current = snapshotBackups(current);
+    try {
+      await gachaBridge.launchGachaHelper();
+    } catch (err) {
+      notify(String(err));
+      return;
+    }
+    helperStartedAtRef.current = Date.now();
+    setHelperWaiting(true);
+    notify("已启动小助手：请在游戏内打开抽卡记录并开始采集，生成备份后会自动导入");
+    helperPollRef.current = window.setInterval(async () => {
+      if (helperBusyRef.current) return;
+      if (Date.now() - helperStartedAtRef.current > 10 * 60 * 1000) {
+        stopHelperWatch("等待小助手超时，请稍后手动导入备份");
+        return;
+      }
+      helperBusyRef.current = true;
+      try {
+        const list = await gachaBridge.scanLocalHelperBackups();
+        setLocalBackups(list);
+        const fresh = pickNewBackup(helperBaselineRef.current, list);
+        if (fresh) {
+          stopHelperWatch();
+          await handleImportLocalBackup(fresh);
+        }
+      } catch (err) {
+        console.warn("helper backup poll failed", err);
+      } finally {
+        helperBusyRef.current = false;
+      }
+    }, 2000);
+  };
+
   // Export portable UIGF/JSON
   const handleExport = async () => {
     if (!activeUid || records.length === 0) {
@@ -229,7 +339,7 @@ export function GachaAnalyzerView() {
   };
 
   // Channel 2: Start / Stop Auto Pagination Scan
-  const handleToggleOcrScan = async (incremental = true) => {
+  const handleToggleOcrScan = async (incremental = true, quick = false) => {
     if (ocrStatus.running) {
       const stopped = await gachaBridge.stopOcrScan();
       setOcrStatus(stopped);
@@ -239,7 +349,8 @@ export function GachaAnalyzerView() {
     try {
       lastCollectedRef.current = 0;
       scanUidRef.current = ocrUid.trim() || activeUid || "local-uid";
-      await gachaBridge.startOcrScan(scanUidRef.current, 0, "全部卡池", incremental);
+      if (quick) await ensureQuickListener();
+      await gachaBridge.startOcrScan(scanUidRef.current, 0, quick ? "快速统计" : "全部卡池", incremental);
       setOcrStatus(await gachaBridge.getOcrStatus());
     } catch (err) {
       notify(String(err));
@@ -277,6 +388,25 @@ export function GachaAnalyzerView() {
               获取方式可参考「蓝色星源小助手」等微信小程序。
             </span>
           </span>
+
+          <button
+            type="button"
+            onClick={() => void handleHelperFetch()}
+            title={
+              helperInfo && !helperInfo.installed
+                ? "未检测到本机「蓝色星原小助手」"
+                : "启动小助手，生成新备份后自动导入"
+            }
+            className="h-9 px-3 rounded-lg border text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
+            style={{
+              backgroundColor: helperWaiting ? "var(--bg-active)" : "var(--bg-elevated)",
+              borderColor: helperWaiting ? "var(--accent)" : "var(--border-subtle)",
+              color: helperWaiting ? "var(--accent)" : "var(--text-primary)",
+            }}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${helperWaiting ? "animate-spin" : ""}`} />
+            <span>{helperWaiting ? "等待小助手…" : "从小助手获取"}</span>
+          </button>
 
           <button
             type="button"
@@ -349,6 +479,24 @@ export function GachaAnalyzerView() {
 
       {/* Main Scroll Area */}
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        {helperWaiting && (
+          <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <RefreshCw className="w-4 h-4 text-[var(--accent)] animate-spin shrink-0" />
+              <span>
+                已启动「蓝色星原小助手」：请在游戏内打开抽卡记录并开始采集；生成或覆盖备份后会自动导入。
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => stopHelperWatch("已取消等待小助手")}
+              className="h-7 px-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] hover:border-[var(--danger)] cursor-pointer"
+            >
+              取消等待
+            </button>
+          </div>
+        )}
+
         {/* Detected Local BlueStarHelper Backups Strip (One-Click Import!) */}
         {localBackups.length > 0 && (
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
@@ -402,7 +550,7 @@ export function GachaAnalyzerView() {
               />
               <button
                 type="button"
-                onClick={() => void handleToggleOcrScan(true)}
+                onClick={() => void handleToggleOcrScan(false, true)}
                 className="h-8 px-3.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 style={{
                   backgroundColor: ocrStatus.running ? "var(--danger)" : "var(--accent)",
@@ -411,9 +559,10 @@ export function GachaAnalyzerView() {
               >
                 {ocrStatus.running ? <Square className="w-3 h-3" /> : <Play className="w-3 h-3" />}
                 <span>
-                  {ocrStatus.running ? `暂停采集 (${pauseKey})` : `增量同步（仅近期 · ${pauseKey} 暂停）`}
+                  {ocrStatus.running ? `暂停采集 (${pauseKey})` : `快速统计（金紫 · ${pauseKey} 暂停）`}
                 </span>
               </button>
+              {!ocrStatus.running && <button type="button" className="text-xs px-3 h-8 rounded-md border border-[var(--border-strong)] cursor-pointer" onClick={() => void handleToggleOcrScan(true)}>增量同步明细</button>}
               {!ocrStatus.running && (
                 <button
                   type="button"
@@ -427,6 +576,22 @@ export function GachaAnalyzerView() {
                 第 {ocrStatus.page} 页 · 已采集 {ocrStatus.collected} 条 · {ocrStatus.message}
               </span>
             </div>
+            <p className="text-xs text-[var(--text-muted)]">快速统计只覆盖游戏可见历史，按卡池替换上次结果。下方历史明细独立保存。最早一金缺少上次出金参照，间隔未知。</p>
+            {quickPools.map(p => (
+              <details key={p.code} className="rounded-lg border border-[var(--border-subtle)] p-3 text-xs tabular">
+                <summary className="cursor-pointer leading-6">
+                  <strong>{p.pool}</strong>　{p.total} 抽　{p.golds.length} 金　{p.purple} 紫　
+                  出紫率 {p.total ? (100*p.purple/p.total).toFixed(2)+"%" : "—"}　
+                  {p.pity === null ? "可见范围无金" : "已垫 "+p.pity+" 抽"}　
+                  <span className="text-[var(--text-muted)]">{p.updated}</span>
+                </summary>
+                {p.golds.map(g => <div key={g.position} className="flex flex-wrap justify-between gap-3 py-2 border-t border-[var(--border-subtle)]">
+                  <strong>{g.name}</strong><span>{g.time.slice(0,19).replace("T"," ")} UTC+8</span>
+                  <span>第 {Math.ceil(g.position/5)} 页第 {(g.position-1)%5+1} 行</span>
+                  <span>{g.draws === null ? "间隔未知" : g.draws+" 抽出金"}</span>
+                </div>)}
+              </details>
+            ))}
           </section>
         )}
 

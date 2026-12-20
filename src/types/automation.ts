@@ -1,0 +1,189 @@
+export type AutomationRegion = "xysg" | "fls" | "xll";
+
+export interface RouteWaypoint {
+  x: number;
+  y: number;
+}
+
+export type RouteMode = "walk" | "mount" | "fly";
+
+export type RouteAction = "move" | "scan_only" | "scan_and_fight" | "collect" | "boss_engage";
+
+export type RouteKind = "shiny" | "boss" | "route";
+
+export type AltitudeKind = "takeoff" | "climb" | "descend" | "land";
+
+export interface AltitudeEvent {
+  kind: AltitudeKind;
+  x: number;
+  y: number;
+  atWaypoint?: number;
+  duration?: number;
+}
+
+export interface RouteSegment {
+  index: number;
+  mode: RouteMode;
+  action: RouteAction;
+  waypoints: RouteWaypoint[];
+  altitudeEvents: AltitudeEvent[];
+  scanDirs?: number;
+  timeoutSec?: number;
+  teleportId?: string | null;
+}
+
+export interface TeleportMacroStep {
+  kind: "key" | "click" | "drag";
+  key?: string;
+  x?: number;
+  y?: number;
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  waitSec?: number;
+}
+
+export interface AutomationRoute {
+  id: string;
+  name: string;
+  region: AutomationRegion;
+  loop?: boolean;
+  type?: RouteKind;
+  startTeleportId?: string | null;
+  startTeleportSteps?: TeleportMacroStep[];
+  /** Flattened point list used by the preview map; always present after normalization. */
+  waypoints: RouteWaypoint[];
+  /** Present for segmented routes; absent means the legacy single walk/move route. */
+  segments?: RouteSegment[];
+}
+
+export interface RoutesFile {
+  version: 1;
+  canvas: 8192;
+  routes: AutomationRoute[];
+}
+
+export interface AutomationEnvInfo {
+  osLabel: string;
+  edition: string;
+  build: number;
+  isAdmin: boolean;
+  screenWidth: number;
+  screenHeight: number;
+  dpiScale: number;
+  virtualDisplay: boolean;
+  virtualDevices: string[];
+  monitorCount: number;
+}
+
+export interface AutomationLevelCapability {
+  level: "L0" | "L1" | "L2" | "L3" | string;
+  available: boolean;
+  label: string;
+  reason: string;
+}
+
+export interface AutomationCapabilities {
+  env: AutomationEnvInfo;
+  l1Available: boolean;
+  l1Source: string;
+  l2Supported: boolean;
+  l3Eligible: boolean;
+  l3Reason: string;
+  levels: AutomationLevelCapability[];
+  recommendedLevel: "L0" | "L1" | "L2" | "L3" | string;
+}
+
+export type AutomationSessionState =
+  | "starting"
+  | "running"
+  | "paused"
+  | "manual"
+  | "stopping"
+  | "stopped"
+  | "finished"
+  | "crashed"
+  | "recovering"
+  | "error";
+
+export interface AutomationSessionInfo {
+  id: string;
+  task: "route" | "boss" | "shiny" | string;
+  state: AutomationSessionState | string;
+  level: string;
+  requestedLevel: string;
+  pid: number | null;
+  helperPid: number | null;
+  hwnd: number | null;
+  desktopName: string | null;
+  pipeName: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+  restartCount: number;
+  lastStatus: Record<string, unknown> | null;
+  lastCheckpoint: Record<string, unknown> | null;
+  error: string | null;
+  fallbackReason: string | null;
+}
+
+export interface AutomationStartRequest {
+  task: "route" | "boss" | "shiny" | "record";
+  routeId?: string;
+  queue?: string;
+  classSlots?: string;
+  maxRounds?: number;
+  timeout?: number;
+  level?: string;
+  hwnd?: number;
+  inputBackend?: "foreground" | "background";
+  sendMessage?: boolean;
+  shinyMode?: "fast" | "clear";
+  mountMode?: "walk" | "mount" | "fly";
+  startTeleportId?: string;
+  autoSwitchTeam?: boolean;
+  freshStart?: boolean;
+  routeName?: string;
+  routeType?: RouteKind;
+  region?: AutomationRegion;
+}
+
+export type RecorderAction =
+  | "start_segment"
+  | "finish_segment"
+  | "rerecord_segment"
+  | "cancel_segment"
+  | "record_altitude"
+  | "start_teleport"
+  | "finish_teleport"
+  | "clear_teleport"
+  | "build_route"
+  | "get_state";
+
+export interface RecorderEventPayload {
+  type?: string;
+  event?: string;
+  segment?: RouteSegment;
+  route?: Record<string, unknown>;
+  segments?: RouteSegment[];
+  active?: boolean;
+  rerecord?: boolean;
+  replace_index?: number | null;
+  mode?: string;
+  action?: string;
+  ok?: boolean;
+  x?: number;
+  y?: number;
+  message?: string;
+  routeId?: string;
+  routeName?: string;
+  existing?: boolean;
+}
+
+export interface AutomationEventPayload {
+  type: "session" | "message" | string;
+  session?: AutomationSessionInfo;
+  sessionId?: string;
+  messageType?: string;
+  message?: Record<string, unknown>;
+}

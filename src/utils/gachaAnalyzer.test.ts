@@ -7,6 +7,23 @@ import {
 } from "./gachaAnalyzer";
 
 describe("gachaAnalyzer (lsxy-gacha & UIGF dual compatibility)", () => {
+  it("keeps two identical OCR golds at draws 1 and 8 through export and import", () => {
+    const records = Array.from({ length: 10 }, (_, i) => {
+      const gold = i === 0 || i === 7;
+      const itemId = gold ? 104001 : 10000 + i;
+      return { uid: "test", recordId: `ocr-1-1797481380-${itemId}`, rewardIndex: i === 7 ? 1 : 0,
+        gachaType: 1, poolId: 1001, poolName: "弦定观测", itemType: gold ? 1 : 9,
+        itemId, itemName: gold ? "源千代" : "材料", stars: gold ? 5 : 3, source: "ocr-scan",
+        pulledAtUnix: 1797481380, displayTimeUtc8: "2026-12-17T12:23:00+08:00" };
+    });
+    const restored = parseGachaImportJson(exportGachaPortableJson("test", records)).records;
+    for (const rows of [records, restored]) {
+      const pool = analyzeGachaRecords(rows).pools.find(p => p.category.code === 1)!;
+      expect(pool.fiveStarHistory.map(f => f.pityUsed)).toEqual([1, 7]);
+      expect(pool.currentPity).toBe(2);
+    }
+  });
+
   it("parses lsxy-gacha records, preserves ten-pull order, and computes exact pity", () => {
     const sample = JSON.stringify({
       format: "lsxy-gacha",

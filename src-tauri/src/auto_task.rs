@@ -1,7 +1,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -11,6 +11,7 @@ use crate::models::{AutoTaskCheckpoint, AutoTaskStatus};
 use crate::AppState;
 
 pub struct AutoTaskManager {
+    generation: Arc<AtomicU64>,
     child: Mutex<Option<Child>>,
     stdin: Mutex<Option<ChildStdin>>,
     status: Arc<Mutex<AutoTaskStatus>>,
@@ -20,6 +21,7 @@ pub struct AutoTaskManager {
 impl AutoTaskManager {
     pub fn new() -> Self {
         Self {
+            generation: Arc::new(AtomicU64::new(0)),
             child: Mutex::new(None),
             stdin: Mutex::new(None),
             status: Arc::new(Mutex::new(AutoTaskStatus::default())),
@@ -47,19 +49,26 @@ impl AutoTaskManager {
         dry_run: bool,
         diag_dir: PathBuf,
     ) -> Result<AutoTaskStatus, String> {
+        if self.status().running || crate::session_commands::has_active_automation() {
+            return Err("已有自动探索或自动任务正在运行，请先停止当前任务".into());
+        }
+        // A fresh user start resets only the retry budget; watchdog restarts keep the persisted budget.
+        if let Ok(data_dir) = app.path().app_data_dir() {
+            let _ = std::fs::remove_file(data_dir.join("automation").join("round005_retry_budget.json"));
+        }
         let dispatch = matches!(task_id.as_str(), "homestead_dispatch" | "homestead_preview" | "homestead_dispatch_full" | "homestead_preview_full");
         let catalog = if dispatch {
             if hwnd.unwrap_or_default() == 0 {
                 return Err("请先绑定游戏窗口".into());
             }
-            if self.status().running || app.state::<AppState>().home_task.is_running() {
-                return Err("请先停止正在执行的任务".into());
-            }
             Some(crate::runtime_paths::resolve_public_asset_or_write(
                 Some(&app), "homestead-kibos.json", include_str!("../../public/homestead-kibos.json"),
             )?)
         } else { None };
-        self.emergency_stop(&app);
+        // Clean up only a stale exited handle; never kill a running task to steal its window.
+        if !self.status().running {
+            self.stop_silent();
+        }
 
         let script = Self::resolve_script_path(&app)?;
         let python = crate::runtime_paths::resolve_python_exe(Some(&app));
@@ -131,8 +140,25 @@ impl AutoTaskManager {
             self.restore_window_flag.store(false, Ordering::SeqCst);
         }
 
+        // Map-boss resume must carry the persisted queue-signature detail to Python; the engine
+        // verifies account/target/order/rounds/version before accepting any historical progress.
+        let resume_checkpoint: Option<String> = if task_id.starts_with("map_boss") && start_step > 0 {
+            app.try_state::<AppState>()
+                .and_then(|state| state.db.list_auto_task_checkpoints().ok())
+                .and_then(|rows| rows.into_iter().find(|row| row.task_id == "map_boss"))
+                .map(|row| row.detail)
+                .filter(|detail| !detail.trim().is_empty())
+        } else {
+            None
+        };
+
         let mut cmd = Command::new(&python);
         cmd.env("APTOOLS_MANAGED_HOTKEY", "1");
+        if task_id.starts_with("map_boss") {
+            if let Some(state) = app.try_state::<AppState>() {
+                cmd.env("APTOOLS_BOSS_ACCOUNT", state.db.get_active_uid());
+            }
+        }
         cmd.arg(&script)
             .arg("--task-id")
             .arg(&task_id)
@@ -142,6 +168,9 @@ impl AutoTaskManager {
             .arg(start_step.to_string())
             .arg("--diag-dir")
             .arg(&diag_dir);
+        if let Some(detail) = resume_checkpoint.as_deref() {
+            cmd.arg("--resume-checkpoint").arg(detail);
+        }
         if let Some(path) = catalog {
             cmd.arg("--homestead-catalog").arg(path);
         }
@@ -182,7 +211,10 @@ impl AutoTaskManager {
             *g = child_stdin;
         }
 
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = self.generation.clone();
         if let Some(stderr_pipe) = child_stderr {
+            let current = current.clone();
             let status_err_ref = Arc::clone(&self.status);
             let app_err = app.clone();
             thread::spawn(move || {
@@ -193,6 +225,7 @@ impl AutoTaskManager {
                         continue;
                     }
                     if let Ok(mut g) = status_err_ref.lock() {
+                        if current.load(Ordering::SeqCst) != generation { break; }
                         let stamp = chrono::Local::now().format("%H:%M:%S");
                         g.logs.push(format!("[{stamp}] [STDERR] {trimmed}"));
                         if g.logs.len() > 80 {
@@ -231,8 +264,12 @@ impl AutoTaskManager {
         }
         let _ = app.emit("auto-task-update", &init);
 
-        let fallback_hud_title = if dispatch {
-            "家园奇波 · 劳作管理".to_string()
+        let fallback_hud_title = if task_id.starts_with("homestead_capture:") {
+            "抓取家园毕业奇波".to_string()
+        } else if task_id.starts_with("homestead_preview") {
+            "预览家园奇波派驻".to_string()
+        } else if dispatch {
+            "家园奇波派驻".to_string()
         } else if task_id.starts_with("silver_farm") {
             "正在刷奇波技能次数".to_string()
         } else if task_id.starts_with("map_boss") || task_id.starts_with("boss_farm") {
@@ -283,6 +320,7 @@ impl AutoTaskManager {
                     "PREFLIGHT" | "RUNNING" | "L1_RETRY" | "L2_RECOVER"
                 );
 
+                let structured_checkpoint = checkpoint_detail_from_event(&val);
                 // Persist L3 checkpoint to SQLite or clear on DONE
                 if let Some(app_state) = app.try_state::<AppState>() {
                     if let Some(tid) = task_id_val.as_deref() {
@@ -295,7 +333,8 @@ impl AutoTaskManager {
                                 step_index,
                                 total_steps,
                                 state: fsm_state.clone(),
-                                detail: message.clone(),
+                                detail: structured_checkpoint
+                                    .unwrap_or_else(|| message.clone()),
                                 updated_at: String::new(),
                             });
                         } else if fsm_state == "DONE" {
@@ -305,6 +344,7 @@ impl AutoTaskManager {
                 }
 
                 if let Ok(mut g) = status_ref.lock() {
+                    if current.load(Ordering::SeqCst) != generation { return; }
                     g.running = still_running;
                     g.fsm_state = fsm_state.clone();
                     if task_id_val.is_some() {
@@ -331,20 +371,25 @@ impl AutoTaskManager {
                 }
                 if let Some(app_state) = app.try_state::<AppState>() {
                     if still_running {
-                        app_state
-                            .task_hud
-                            .update_detail_if_active(&app, "auto_task", &message);
+                        let detail = if total_steps > 0 && !message.starts_with('[') {
+                            format!("{step_index}/{total_steps} · {message}")
+                        } else {
+                            message.clone()
+                        };
+                        app_state.task_hud.show(&app, hwnd, "auto_task", &fallback_hud_title, &detail);
                     } else {
                         app_state.task_hud.hide_for_key(&app, "auto_task");
                     }
                 }
             }
 
+            if current.load(Ordering::SeqCst) != generation { return; }
             if let Some(app_state) = app.try_state::<AppState>() {
                 app_state.task_hud.hide_for_key(&app, "auto_task");
             }
             crate::task_hud::TaskHudManager::restore_main_if_needed(&app, &restore_flag_reader);
             if let Ok(mut g) = status_ref.lock() {
+                if current.load(Ordering::SeqCst) != generation { return; }
                 if g.running {
                     g.running = false;
                     g.fsm_state = "IDLE".to_string();
@@ -371,6 +416,7 @@ impl AutoTaskManager {
         if let Some(child) = child_opt {
             crate::runtime_paths::stop_child_gracefully(child, 600);
         }
+        self.generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut g) = self.status.lock() {
             if g.running {
                 g.running = false;
@@ -403,5 +449,56 @@ impl AutoTaskManager {
 impl Drop for AutoTaskManager {
     fn drop(&mut self) {
         self.stop_silent();
+    }
+}
+
+/// Serialize the engine's structured checkpoint object for SQLite persistence.
+/// Legacy plain-text events fall back to the human message in the reader loop.
+fn checkpoint_detail_from_event(val: &serde_json::Value) -> Option<String> {
+    val.get("checkpoint")
+        .filter(|value| !value.is_null())
+        .map(|value| value.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_event() -> serde_json::Value {
+        serde_json::json!({
+            "type": "checkpoint",
+            "fsmState": "SUSPENDED_CHECKPOINT",
+            "taskId": "map_boss",
+            "stepIndex": 1,
+            "totalSteps": 3,
+            "message": "已经确认 1/3 轮",
+            "checkpoint": {
+                "version": "bossq-v1",
+                "account": "uid-A",
+                "targets": "boss:菜鸡:2;boss:雷雷云:1",
+                "signature": "0123456789abcdef",
+                "completed": 1,
+                "total": 3,
+                "cycle": 0
+            }
+        })
+    }
+
+    #[test]
+    fn structured_checkpoint_detail_is_persisted_as_json() {
+        let value = sample_event();
+        let detail = checkpoint_detail_from_event(&value).expect("structured detail");
+        let parsed: serde_json::Value = serde_json::from_str(&detail).expect("valid detail json");
+        assert_eq!(parsed["signature"], "0123456789abcdef");
+        assert_eq!(parsed["completed"], 1);
+        assert_eq!(parsed["total"], 3);
+        assert_eq!(value["totalSteps"], 3);
+        assert_eq!(value["stepIndex"], 1);
+    }
+
+    #[test]
+    fn legacy_message_without_structured_detail_returns_none() {
+        let value = serde_json::json!({"type": "checkpoint", "message": "旧版断点"});
+        assert!(checkpoint_detail_from_event(&value).is_none());
     }
 }

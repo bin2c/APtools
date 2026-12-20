@@ -25,7 +25,10 @@ import { CHARACTER_RECOMMENDATIONS } from "@/data/characterRecommendations";
 import { EQUIPMENT_WEAPONS } from "@/data/equipmentCodex";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
-import { ELEMENT_COLORS, type KiboCatalogFile, type KiboCatalogItem } from "@/types/kibo";
+import { ELEMENT_COLORS, type KiboCatalogItem } from "@/types/kibo";
+import { WikiDataUpdateButton } from "@/components/WikiDataUpdateButton";
+import { loadKiboCatalog, useWikiData, wikiAvatarUrl } from "@/services/wikiData";
+import { WikiHeroDetails } from "./WikiHeroDetails";
 
 function openExternalWiki(url: string) {
   if (isTauriRuntime()) {
@@ -61,11 +64,32 @@ function MaterialIcon({ name }: { name: string }) {
 
 const WEAPON_BY_NAME = new Map(EQUIPMENT_WEAPONS.map((weapon) => [weapon.name, weapon]));
 
+// Newest releases first. Keep the existing editorial order for launch characters.
+const newReleases = ["104001"];
+const guides = [
+  ...newReleases.flatMap(id => CHARACTER_GUIDES.filter(hero => hero.id === id)),
+  ...CHARACTER_GUIDES.filter(hero => !newReleases.includes(hero.id)),
+];
+
 export function CharacterGuideView() {
   const notify = useAppStore((s) => s.notify);
   const focusKiboOnMap = useAppStore((s) => s.focusKiboOnMap);
 
-  const [selectedId, setSelectedId] = useState<string>(CHARACTER_GUIDES[0].id);
+  const wiki = useWikiData();
+  const onlineHeroes = wiki.character?.sections.hero;
+  const onlineKibo = wiki.kiboCatalog;
+  const selectRows = useMemo(() => [
+    ...guides.map((guide) => ({ ...guide, setName: guide.primarySet.setName })),
+    ...(onlineHeroes ?? []).filter((hero) => !guides.some((guide) => guide.id === hero.id))
+      .map((hero) => ({
+        id: hero.id, name: hero.name,
+        rarity: Number.parseInt(hero.facets["稀有度"]?.[0] ?? "") || 0,
+        role: hero.facets["职业"]?.[0] ?? hero.category,
+        elements: hero.facets["元素"] ?? [],
+        setName: hero.guide?.gear.flatMap((stage) => stage.items.map((item) => item.name)).join(" ") ?? "",
+      })),
+  ], [onlineHeroes]);
+  const [selectedId, setSelectedId] = useState<string>(guides[0].id);
   const [searchText, setSearchText] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | CharacterRole>("all");
   const [rarityFilter, setRarityFilter] = useState<"all" | 5 | 4>("all");
@@ -74,8 +98,8 @@ export function CharacterGuideView() {
 
   useEffect(() => {
     let active = true;
-    fetch("/kibo-assets/kibo-catalog.json")
-      .then((r) => r.json() as Promise<KiboCatalogFile>)
+    const pending = onlineKibo ? Promise.resolve(onlineKibo) : loadKiboCatalog();
+    pending
       .then((cat) => {
         if (active) setKiboCatalog(cat.items);
       })
@@ -85,7 +109,7 @@ export function CharacterGuideView() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [onlineKibo]);
 
   const kiboByName = useMemo(
     () => new Map(kiboCatalog.map((k) => [k.name, k])),
@@ -94,26 +118,30 @@ export function CharacterGuideView() {
 
   const filteredCharacters = useMemo(() => {
     const kw = searchText.trim().toLowerCase();
-    return CHARACTER_GUIDES.filter((ch) => {
+    return selectRows.filter((ch) => {
       if (rarityFilter !== "all" && ch.rarity !== rarityFilter) return false;
       if (roleFilter !== "all" && ch.role !== roleFilter) return false;
       if (
         kw &&
         !ch.name.toLowerCase().includes(kw) &&
         !ch.elements.some((e) => e.includes(kw)) &&
-        !ch.primarySet.setName.toLowerCase().includes(kw)
+        !ch.setName.toLowerCase().includes(kw)
       ) {
         return false;
       }
       return true;
     });
-  }, [searchText, rarityFilter, roleFilter]);
+  }, [searchText, rarityFilter, roleFilter, selectRows]);
 
   const current: CharacterGuide = useMemo(
-    () => CHARACTER_GUIDES.find((c) => c.id === selectedId) ?? CHARACTER_GUIDES[0],
+    () => guides.find((c) => c.id === selectedId) ?? guides[0],
     [selectedId],
   );
 
+  const onlineHero = onlineHeroes?.find((hero) => hero.id === selectedId);
+  const onlineOnly = Boolean(onlineHero && current.id !== selectedId);
+  const sigilPortrait = (id: string | undefined, name: string) =>
+    wikiAvatarUrl(wiki, "soulessence", id ?? "", name) ?? (id ? "/gacha-assets/avatars/" + id + ".png" : undefined);
   const weaponInfo = current.weapon ? WEAPON_BY_NAME.get(current.weapon.name) : undefined;
 
   const wikiRec = CHARACTER_RECOMMENDATIONS[current.id];
@@ -202,6 +230,7 @@ export function CharacterGuideView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <WikiDataUpdateButton scope="character" />
           <button
             type="button"
             onClick={() => openExternalWiki("https://www.bilibili.com/video/BV1gBCgzgECG/")}
@@ -220,7 +249,7 @@ export function CharacterGuideView() {
           </button>
           <button
             type="button"
-            onClick={() => openExternalWiki("https://promilia.wiki/hero/" + current.id)}
+            onClick={() => openExternalWiki(onlineHero?.url ?? "https://promilia.wiki/hero/" + current.id)}
             className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <ExternalLink size={14} />
@@ -278,7 +307,7 @@ export function CharacterGuideView() {
 
           <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
             {filteredCharacters.map((ch) => {
-              const active = ch.id === current.id;
+              const active = ch.id === selectedId;
               return (
                 <button
                   key={ch.id}
@@ -291,7 +320,7 @@ export function CharacterGuideView() {
                   }`}
                 >
                   <img
-                    src={`/gacha-assets/avatars/${ch.id}.png`}
+                    src={wikiAvatarUrl(wiki, "hero", ch.id, ch.name) ?? `/gacha-assets/avatars/${ch.id}.png`}
                     alt={ch.name}
                     className="w-11 h-11 rounded-xl object-cover shrink-0 border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
                   />
@@ -308,7 +337,7 @@ export function CharacterGuideView() {
                           color: ch.rarity === 5 ? "var(--star)" : "var(--text-secondary)",
                         }}
                       >
-                        {ch.rarity}★
+                        {ch.rarity ? ch.rarity + "★" : ""}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -340,11 +369,13 @@ export function CharacterGuideView() {
 
         {/* RIGHT PANEL: Full Character Build & Farm Planner */}
         <div className="lg:col-span-8 xl:col-span-9 h-full overflow-y-auto pr-1 space-y-4">
+          {onlineHero && <WikiHeroDetails entry={onlineHero} showName={onlineOnly} />}
+          {!onlineOnly && <>
           {/* Overview Card */}
           <section className="az-card p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0 flex-1">
               <img
-                src={`/gacha-assets/avatars/${current.id}.png`}
+                src={wikiAvatarUrl(wiki, "hero", current.id, current.name) ?? `/gacha-assets/avatars/${current.id}.png`}
                 alt={current.name}
                 className="w-16 h-16 rounded-2xl object-cover border-2 border-[var(--star-border)] bg-[var(--bg-elevated)] shrink-0"
               />
@@ -550,9 +581,9 @@ export function CharacterGuideView() {
                       key={sg.name}
                       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3 flex items-center gap-3"
                     >
-                      {sg.iconId ? (
+                      {sigilPortrait(sg.iconId, sg.name) ? (
                         <img
-                          src={`/gacha-assets/avatars/${sg.iconId}.png`}
+                          src={sigilPortrait(sg.iconId, sg.name)}
                           alt={sg.name}
                           className="w-11 h-11 rounded-xl object-cover border border-[var(--border-subtle)] bg-[var(--bg-panel)] shrink-0"
                         />
@@ -681,7 +712,7 @@ export function CharacterGuideView() {
                         className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
                       >
                         <img
-                          src={`/gacha-assets/avatars/${tm.characterId}.png`}
+                          src={wikiAvatarUrl(wiki, "hero", tm.characterId, tm.name) ?? `/gacha-assets/avatars/${tm.characterId}.png`}
                           alt={tm.name}
                           className="w-10 h-10 rounded-xl object-cover border border-[var(--border-subtle)] bg-[var(--bg-panel)] shrink-0 group-hover:border-[var(--accent)] transition-colors"
                         />
@@ -762,7 +793,7 @@ export function CharacterGuideView() {
               ))}
             </div>
           </section>
-
+          </>}
         </div>
       </div>
     </div>

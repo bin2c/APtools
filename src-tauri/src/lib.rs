@@ -1,13 +1,23 @@
 mod auto_task;
 mod db;
 mod gacha_ocr;
-mod home_task;
 mod hotkeys;
 mod kibo_codex_ocr;
 mod map_overlay;
 mod models;
+mod perf_optimizer;
 mod runtime_paths;
+mod session_commands;
+mod task_cli;
+mod session_ffi;
+mod session_mgr;
+mod session_pipe;
+mod session_routes;
+mod session_types;
+mod session_win;
 mod stamina_watcher;
+mod star_snapshots;
+mod wiki_data;
 mod star_watcher;
 mod task_hud;
 mod tracker;
@@ -30,7 +40,7 @@ use crate::kibo_codex_ocr::KiboCodexOcrManager;
 use crate::map_overlay::{MapOverlayManager, MapOverlayState};
 use crate::models::{
     AccountProfileSummary, AlarmRule, AppSettings, AutoTaskCheckpoint, AutoTaskStatus, CoverageStroke, CustomRouteMap,
-    DiagnosticExportResult, ExportMapResult, GachaAccountSummary, GachaImportResult,
+    DiagnosticExportResult, ExportMapResult, GachaAccountSummary, GachaHelperInfo, GachaImportResult,
     GachaOcrStatus, GachaRecord, GameLauncherOption, GameWindowInfo, KiboCodexScanStatus,
     KiboProgressEntry, LivePositionSnapshot, LocalBackupFile, MapCoverageData,
     ResourceUpdateResult, ScheduleTask, StaminaProfile, StaminaSyncStatus, StarCalendarDayEntry,
@@ -50,8 +60,8 @@ pub struct AppState {
     stamina_watcher: StaminaWatcherManager,
     gacha_ocr: GachaOcrManager,
     kibo_codex_ocr: KiboCodexOcrManager,
+    automation_transition: Mutex<()>,
     auto_task: AutoTaskManager,
-    home_task: home_task::HomeTaskManager,
     pub task_hud: TaskHudManager,
     pub star_hud: TaskHudManager,
     pub map_overlay: MapOverlayManager,
@@ -59,6 +69,12 @@ pub struct AppState {
     resource_updater_aborted: Arc<AtomicBool>,
     close_to_tray: AtomicBool,
     data_dir: PathBuf,
+}
+
+impl AppState {
+    fn automation_start_permit(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.automation_transition.try_lock().map_err(|_| "正在处理自动任务，请稍后重试".into())
+    }
 }
 
 #[tauri::command]
@@ -123,6 +139,23 @@ fn get_bound_window_status(state: State<'_, AppState>) -> Result<WindowStatusSna
             is_minimized: false,
         }),
     }
+}
+
+#[tauri::command]
+fn quit_from_titlebar(app: AppHandle) {
+    let app_quit = app.clone();
+    std::thread::spawn(move || {
+        if let Some(state) = app_quit.try_state::<AppState>() {
+            state.tracker.stop();
+            state.star_watcher.stop();
+            state.stamina_watcher.stop();
+            state.gacha_ocr.stop(None);
+            state.kibo_codex_ocr.stop(None);
+            state.auto_task.stop_silent();
+            let _ = stop_resource_updater_if_running(&state);
+        }
+        app_quit.exit(0);
+    });
 }
 
 #[tauri::command]
@@ -389,6 +422,11 @@ async fn set_star_monitor_enabled(
                 settings.star_monitor_threshold,
                 settings.star_monitor_cooldown_sec,
             )?;
+            if !state.tracker.snapshot().running {
+                if let Err(err) = state.tracker.start(app.clone(), hwnd) {
+                    eprintln!("星彩地图定位启动失败: {err}");
+                }
+            }
         } else {
             state.star_watcher.stop();
             state.star_hud.hide_all(&app);
@@ -600,12 +638,16 @@ fn save_map_coverage(
     region: String,
     mount_radius: f64,
     strokes: Vec<CoverageStroke>,
+    game_day: String,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let today = current_game_day_bjt();
+    // An in-flight save from the previous day must never repopulate the new day's coverage.
+    if game_day != current_game_day_bjt() {
+        return Ok(());
+    }
     state
         .db
-        .save_map_coverage(&region, &today, mount_radius, &strokes)
+        .save_map_coverage(&region, &game_day, mount_radius, &strokes)
         .map_err(|e| e.to_string())
 }
 
@@ -714,6 +756,84 @@ fn delete_gacha_account(uid: String, state: State<'_, AppState>) -> Result<(), S
         .map_err(|e| e.to_string())
 }
 
+fn helper_backup_dir() -> Option<PathBuf> {
+    let local_app_data = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(local_app_data).join("BlueStarHelper").join("Backups"))
+}
+
+/// 小助手只从固定安装位置查找，不接受前端传入任意路径，避免变成任意程序启动器。
+fn blue_star_helper_exe() -> Option<PathBuf> {
+    let local_app_data = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    [
+        local_app_data.join("蓝色星原小助手").join("blue-star-helper.exe"),
+        local_app_data.join("Programs").join("蓝色星原小助手").join("blue-star-helper.exe"),
+        local_app_data.join("BlueStarHelper").join("blue-star-helper.exe"),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+}
+
+#[tauri::command]
+fn find_gacha_helper() -> GachaHelperInfo {
+    let exe = blue_star_helper_exe();
+    GachaHelperInfo {
+        installed: exe.is_some(),
+        exe_path: exe
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        backup_dir: helper_backup_dir()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+fn launch_gacha_helper() -> Result<String, String> {
+    let exe = blue_star_helper_exe()
+        .ok_or_else(|| "未检测到「蓝色星原小助手」，请先安装后再试".to_string())?;
+    let path = exe.to_string_lossy().to_string();
+    let mut command = std::process::Command::new(&exe);
+    if let Some(dir) = exe.parent() {
+        command.current_dir(dir);
+    }
+    match command.spawn() {
+        Ok(_) => Ok(path),
+        Err(err) if err.raw_os_error() == Some(740) => {
+            // 小助手需要管理员权限（WinDivert 驱动）。用 runas 拉起 UAC，而不是静默失败。
+            use std::os::windows::ffi::OsStrExt;
+            use windows::core::PCWSTR;
+            use windows::Win32::UI::Shell::ShellExecuteW;
+            use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+            let wide = |value: &std::ffi::OsStr| -> Vec<u16> {
+                value.encode_wide().chain(std::iter::once(0)).collect()
+            };
+            let verb = wide(std::ffi::OsStr::new("runas"));
+            let file = wide(exe.as_os_str());
+            let dir = exe
+                .parent()
+                .map(|p| wide(p.as_os_str()))
+                .unwrap_or_else(|| wide(std::ffi::OsStr::new("")));
+            let launched = unsafe {
+                ShellExecuteW(
+                    None,
+                    PCWSTR(verb.as_ptr()),
+                    PCWSTR(file.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR(dir.as_ptr()),
+                    SW_SHOWNORMAL,
+                )
+            };
+            if launched.0 as isize > 32 {
+                Ok(path)
+            } else {
+                Err("启动小助手被取消或失败：需要管理员权限（UAC）".to_string())
+            }
+        }
+        Err(err) => Err(format!("启动小助手失败: {err}")),
+    }
+}
+
 #[tauri::command]
 fn scan_local_helper_backups() -> Vec<LocalBackupFile> {
     let mut found = Vec::new();
@@ -792,6 +912,7 @@ async fn start_gacha_ocr_scan(
         let state = app
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态未初始化".to_string())?;
+        let _permit = state.automation_start_permit()?;
         let hwnd = state
             .bound_hwnd
             .lock()
@@ -900,6 +1021,7 @@ async fn start_kibo_codex_scan(
         let state = app
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态未初始化".to_string())?;
+        let _permit = state.automation_start_permit()?;
         let target_hwnd = if let Some(h) = hwnd {
             h
         } else if let Some(bound) = state.bound_hwnd.lock().ok().and_then(|g| *g) {
@@ -1100,6 +1222,11 @@ async fn run_resource_auto_update(
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
+        let host = app_clone.state::<AppState>();
+        let permit = host.automation_start_permit()?;
+        if host.resource_updater_pid.lock().map_err(|_| "无法读取更新状态")?.is_some() {
+            return Err("体力与周常更新尚未结束".to_string());
+        }
         let mut child = cmd.spawn().map_err(|e| {
             crate::runtime_paths::format_python_spawn_error("启动更新脚本", &python, e)
         })?;
@@ -1110,6 +1237,7 @@ async fn run_resource_auto_update(
                 *g = Some(pid);
             }
         }
+        drop(permit);
         #[cfg(windows)]
         {
             use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
@@ -1322,7 +1450,8 @@ fn stop_resource_updater_if_running(state: &AppState) -> bool {
         .resource_updater_pid
         .lock()
         .ok()
-        .and_then(|mut g| g.take());
+        .and_then(|g| *g);
+    // The owner clears the PID only after child.wait() confirms exit.
     let Some(pid) = pid_opt else {
         return false;
     };
@@ -1348,9 +1477,11 @@ fn pause_all_tasks_internal(app: &AppHandle) -> Vec<String> {
     let Some(state) = app.try_state::<AppState>() else {
         return paused;
     };
-    if state.home_task.is_running() {
-        state.home_task.stop();
-        paused.push("一键家园".to_string());
+    // Wait for any in-progress start to register its worker before stopping tasks.
+    let _transition = state.automation_transition.lock().unwrap_or_else(|err| err.into_inner());
+    if session_commands::has_active_automation() {
+        session_commands::shutdown();
+        paused.push("自动探索".to_string());
     }
     if state.auto_task.status().running {
         state.auto_task.emergency_stop(app);
@@ -1414,10 +1545,8 @@ async fn start_auto_task(
         let state = app
             .try_state::<AppState>()
             .ok_or_else(|| "应用状态未初始化".to_string())?;
+        let _permit = state.automation_start_permit()?;
         let hwnd = state.bound_hwnd.lock().ok().and_then(|g| *g);
-        if state.home_task.is_running() {
-            return Err("请先停止一键家园".into());
-        }
         let diag_dir = state.data_dir.join("diagnostics");
         state
             .auto_task
@@ -1532,19 +1661,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             "quit" => {
-                let app_quit = app.clone();
-                std::thread::spawn(move || {
-                    if let Some(state) = app_quit.try_state::<AppState>() {
-                        state.tracker.stop();
-                        state.star_watcher.stop();
-                        state.stamina_watcher.stop();
-                        state.gacha_ocr.stop(None);
-                        state.kibo_codex_ocr.stop(None);
-                        state.auto_task.stop_silent();
-                        let _ = stop_resource_updater_if_running(&state);
-                    }
-                    app_quit.exit(0);
-                });
+                quit_from_titlebar(app.clone());
             }
             _ => {}
         })
@@ -1574,6 +1691,7 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .register_uri_scheme_protocol("wiki-image", |ctx, req| wiki_data::serve_image(ctx.app_handle(), req))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
@@ -1645,8 +1763,8 @@ pub fn run() {
                 stamina_watcher: StaminaWatcherManager::new(),
                 gacha_ocr: GachaOcrManager::new(),
                 kibo_codex_ocr: KiboCodexOcrManager::new(),
+                automation_transition: Mutex::new(()),
                 auto_task: AutoTaskManager::new(),
-                home_task: home_task::HomeTaskManager::new(),
                 task_hud: TaskHudManager::new(),
                 star_hud: TaskHudManager::for_window("star-hud"),
                 map_overlay: MapOverlayManager::new(),
@@ -1656,8 +1774,10 @@ pub fn run() {
                 data_dir,
             });
 
+            star_snapshots::start_record_expiry_timer(app.handle().clone());
             TaskHudManager::precreate_hidden(app.handle());
             MapOverlayManager::precreate_hidden(app.handle());
+            session_commands::init(app.handle().clone());
             setup_tray(app.handle())?;
 
             #[cfg(windows)]
@@ -1670,6 +1790,9 @@ pub fn run() {
                     }
                     let mut was_down = false;
                     let mut last_fire = std::time::Instant::now()
+                        - std::time::Duration::from_secs(2);
+                    let mut was_f7_down = false;
+                    let mut last_f7_fire = std::time::Instant::now()
                         - std::time::Duration::from_secs(2);
                     loop {
                         let is_down = hotkeys::pressed(|vk| unsafe { GetAsyncKeyState(vk) } < 0);
@@ -1685,11 +1808,34 @@ pub fn run() {
                             );
                         }
                         was_down = is_down;
+
+                        // Global F7 shortcut: toggle automation start/pause or segment recording inside game.
+                        let f7_down = unsafe {
+                            GetAsyncKeyState(0x76) < 0
+                                && GetAsyncKeyState(0x11) >= 0
+                                && GetAsyncKeyState(0x12) >= 0
+                                && GetAsyncKeyState(0x10) >= 0
+                                && GetAsyncKeyState(0x5b) >= 0
+                                && GetAsyncKeyState(0x5c) >= 0
+                        };
+                        if f7_down
+                            && !was_f7_down
+                            && last_f7_fire.elapsed() >= std::time::Duration::from_millis(450)
+                        {
+                            last_f7_fire = std::time::Instant::now();
+                            let _ = app_hotkey.emit(
+                                "automation-f7-hotkey",
+                                serde_json::json!({ "key": "F7" }),
+                            );
+                        }
+                        was_f7_down = f7_down;
+
                         std::thread::sleep(std::time::Duration::from_millis(20));
                     }
                 });
             }
 
+            task_cli::launch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1710,12 +1856,13 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            home_task::start_home_task,
-            home_task::home_task_status,
+            perf_optimizer::perf_get_status,
+            perf_optimizer::perf_apply_action,
             list_game_windows,
             bind_game_window,
             get_bound_window_status,
             set_main_window_opacity,
+            quit_from_titlebar,
             detect_game_launchers,
             launch_game,
             focus_game_window,
@@ -1756,6 +1903,8 @@ pub fn run() {
             delete_gacha_account,
             scan_local_helper_backups,
             read_local_helper_backup,
+            find_gacha_helper,
+            launch_gacha_helper,
             export_gacha_backup,
             start_gacha_ocr_scan,
             stop_gacha_ocr_scan,
@@ -1794,6 +1943,26 @@ pub fn run() {
             updater::install_update,
             updater::open_update_folder,
             get_data_dir_path,
+            session_commands::automation_capabilities,
+            session_commands::automation_capabilities_refresh,
+            session_commands::automation_list_sessions,
+            session_commands::automation_start,
+            session_commands::automation_stop,
+            session_commands::automation_emergency_stop,
+            session_commands::automation_takeover,
+            session_commands::automation_resume,
+            session_commands::automation_set_fps,
+            session_commands::automation_pip_frame,
+            session_commands::automation_record_command,
+            session_routes::automation_get_routes,
+            session_routes::automation_save_routes,
+            wiki_data::get_wiki_data,
+            wiki_data::refresh_wiki_data,
+            star_snapshots::list_star_map_markers,
+            star_snapshots::clear_star_map_markers,
+            star_snapshots::list_star_calendar_snapshots,
+            star_snapshots::read_star_snapshot_data_url,
+            star_snapshots::open_star_snapshots_dir,
         ])
         .build(tauri::generate_context!())
         .expect("error while building APtools");
@@ -1811,6 +1980,7 @@ pub fn run() {
                 state.task_hud.hide_all(app_handle);
                 state.star_hud.hide_all(app_handle);
                 state.map_overlay.set_enabled(app_handle, false);
+                session_commands::shutdown();
             }
         }
     });

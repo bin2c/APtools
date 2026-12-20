@@ -12,6 +12,7 @@ APtools 大世界 Boss 全自动讨伐引擎（追踪 → 自动传送 → 3D �
 from __future__ import annotations
 
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import re
@@ -75,7 +76,26 @@ def _write_log(msg: str) -> None:
         pass
 
 
-MAP_BOSSES = {"柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"}
+MAP_BOSSES = {"星鳐", "柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"}
+
+
+def available_map_bosses() -> set[str]:
+    names = MAP_BOSSES.copy()
+    engine_dir = Path(_ENGINE_DIR)
+    try:
+        presets = json.loads((engine_dir / "boss_presets/index.json").read_text(encoding="utf-8-sig"))
+        if isinstance(presets, dict):
+            names.update(presets)
+    except (OSError, ValueError):
+        pass
+    catalog = engine_dir.parent / "public/kibo-assets/kibo-catalog.json"
+    try:
+        items = json.loads(catalog.read_text(encoding="utf-8-sig"))["items"]
+        names.update(item["name"].strip() for item in items
+                     if item.get("isBoss") is True and item.get("name"))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return names
 
 
 def parse_boss_queue(raw: str) -> list[tuple[str, int]]:
@@ -218,9 +238,9 @@ def track_and_teleport_boss(
     if not rect:
         return False
 
-    # Build fuzzy keywords for Boss name (full name + last 2 chars)
+    # Shared name fragments can select a different boss.
     clean_boss = re.sub(r"\s+", "", boss_name)
-    keywords = (clean_boss,) if len(clean_boss) <= 2 else (clean_boss, clean_boss[:2], clean_boss[-2:])
+    keywords = (clean_boss,)
 
     boss_pos = _find_text_pos_in_box(map_frame, ocr, BOX_MAP_SCAN_AREA, keywords, scale=1.35)
     if boss_pos is None:
@@ -237,29 +257,44 @@ def track_and_teleport_boss(
     click_client(rect, bx * rect[2], by * rect[3])
     time.sleep(0.75)
 
-    panel_frame = cap.wait_frame(timeout=1.5)
-    track_pos = DEFAULT_MAP_TRACK_POS
-    if panel_frame is not None:
-        direct = _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("传送",), scale=1.5)
-        if direct is not None:
-            if not _find_text_pos_in_box(panel_frame, ocr, (0.74, 0, 1, 0.13), (clean_boss,), scale=1.5):
-                report("传送面板目标与队列不符，停止传送")
-                return False
+    track_pos = None
+    for _ in range(3):
+        if stop_event.is_set():
+            return False
+        panel_frame = cap.wait_frame(timeout=1.5)
+        if panel_frame is None:
+            continue
+        if not _find_text_pos_in_box(panel_frame, ocr, (0.69, 0, 1, 0.27), (clean_boss,), scale=1.5):
+            stop_event.wait(.3)
+            continue
+        if _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("取消追踪","停止追踪"), scale=1.5):
             if stop_event.is_set():
                 return False
-            click_client(rect, direct[0] * rect[2], direct[1] * rect[3])
-            report(f"正在传送至{boss_name}")
-            settled = _wait_loading_finish(cap, stop_event, max_wait_sec=18)
-            return settled is not None and not is_loading_or_transition(settled)
-        found_track = _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("追踪", "取消追踪"), scale=1.5)
-        if found_track is not None:
-            track_pos = found_track
+            report("目标已经在追踪中，保留追踪并关闭地图")
+            tap_key("ESC", hold=.06)
+            return not stop_event.wait(.75)
+        direct = _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("传送",), scale=1.5)
+        track_pos = direct or _find_text_pos_in_box(panel_frame, ocr, BOX_MAP_TRACK_BTN, ("追踪",), scale=1.5)
+        if track_pos:
+            break
+        stop_event.wait(.3)
+    if stop_event.is_set():
+        return False
+    if not track_pos:
+        report("未确认目标面板或追踪按钮，已停止点击")
+        tap_key("ESC", hold=.06)
+        return False
 
     report(f"已选中「{boss_name}」，点击「追踪」并触发就近传送...")
     click_client(rect, track_pos[0] * rect[2], track_pos[1] * rect[3])
     time.sleep(0.75)
 
+    if stop_event.is_set():
+        return False
     dialog_frame = cap.wait_frame(timeout=1.5)
+    if direct and (dialog_frame is None or is_loading_or_transition(dialog_frame)):
+        settled = _wait_loading_finish(cap, stop_event, max_wait_sec=18)
+        return settled is not None and not is_loading_or_transition(settled)
     if dialog_frame is not None:
         has_tp_dialog = _find_text_pos_in_box(
             dialog_frame,
@@ -279,11 +314,16 @@ def track_and_teleport_boss(
                 )
                 or DEFAULT_TELEPORT_CONFIRM_POS
             )
+            if stop_event.is_set():
+                return False
             click_client(rect, confirm_pos[0] * rect[2], confirm_pos[1] * rect[3])
             report("已确认就近传送，等待场景加载完成...")
-            _wait_loading_finish(cap, stop_event, max_wait_sec=18.0)
-            return True
+            settled = _wait_loading_finish(cap, stop_event, max_wait_sec=18.0)
+            return settled is not None and not is_loading_or_transition(settled)
 
+    if direct:
+        settled = _wait_loading_finish(cap, stop_event, max_wait_sec=18)
+        return settled is not None and not is_loading_or_transition(settled)
     # If no teleport dialog popped up (already close to Boss), close map and walk over
     tap_key("ESC", hold=0.06)
     time.sleep(0.7)
@@ -388,18 +428,16 @@ def navigate_to_tracked_boss(
                     prev_center_gray = center_gray
             else:
                 miss_marker_streak += 1
-                if miss_marker_streak >= 2:
-                    # Marker may be behind player; pause W briefly and sweep camera right
-                    if moving_forward:
-                        key_up("W")
-                        moving_forward = False
-                    mouse_move_rel(260, 0)
-                    time.sleep(0.18)
+                if moving_forward:
+                    key_up("W")
+                    moving_forward = False
+                if miss_marker_streak == 3:
+                    report("正在重新查找目标距离标记")
+                if miss_marker_streak in (3, 6, 9):
+                    mouse_move_rel(110 if miss_marker_streak != 6 else -220, 0)
                 if miss_marker_streak >= 14:
-                    # Arrived right on top of Boss where marker disappeared -> step forward & attack to trigger
-                    tap_key("W", hold=0.45)
-                    mouse_left_click(hold=0.05)
-                    miss_marker_streak = 0
+                    report("未能确认追踪标记，已停止移动")
+                    return False
 
             time.sleep(0.14)
     finally:
@@ -416,15 +454,101 @@ def run_boss_queue(
     boss_queue_raw: str,
     slot_classes_raw: str,
     stop_event: threading.Event,
+    emit_state: Callable[..., None],
+    start_step: int = 0,
+    auto_loot: bool = True,
+    continuous_loop: bool = False,
+    account: str = "default",
+    checkpoint_detail: str | dict | None = None,
+    expected_signature: str | None = None,
+    diag_dir: Path | None = None,
+) -> None:
+    """Production entry: default to ROUND-005 shared control; env switch is debug-only rollback."""
+    if os.getenv("APTOOLS_LEGACY_ROUND005") == "1":
+        return _run_boss_queue_legacy(hwnd=hwnd, boss_queue_raw=boss_queue_raw,
+                                      slot_classes_raw=slot_classes_raw, stop_event=stop_event,
+                                      emit_state=emit_state)
+    queue = parse_boss_queue(boss_queue_raw)
+    available = available_map_bosses()
+    try:
+        from automation.core.boss_engagement import canonical_name
+        available = available | {canonical_name(name) for name in available}
+        queue = [(canonical_name(name), rounds) for name, rounds in queue]
+    except Exception:
+        pass
+    total_rounds = sum(int(rounds) for _name, rounds in queue)
+    if not queue or any(name not in available for name, _ in queue):
+        emit_state("ERROR", 0, total_rounds, "请从地图首领列表中重新选择目标", False)
+        return
+    if not hwnd or not USER32.IsWindow(hwnd):
+        emit_state("SUSPENDED_CHECKPOINT", 0, total_rounds, "未绑定游戏窗口，请先绑定《蓝色星原》窗口。", True)
+        return
+    if not _bring_window_to_front(hwnd):
+        emit_state("SUSPENDED_CHECKPOINT", 0, total_rounds,
+                   "无法将游戏窗口切至前台，请确认 APtools 已以管理员身份运行。", True)
+        return
+    _write_log(f"=== Start ROUND-005 Boss Queue: {queue} | startStep={start_step} | classes={slot_classes_raw} | hwnd={hwnd} | account={account} ===")
+    ocr = BoxOcrWorker()
+    try:
+        with ContinuousWindowCapture(hwnd) as cap:
+            try:
+                from automation.core.boss_runtime import run_boss_queue_round005
+            except Exception:
+                import sys as _sys
+                _engine = str(Path(__file__).resolve().parent)
+                if _engine not in _sys.path:
+                    _sys.path.insert(0, _engine)
+                from automation.core.boss_runtime import run_boss_queue_round005
+            first_cycle = True
+            cycle = 0
+            while True:
+                summary = run_boss_queue_round005(
+                    diag_dir=diag_dir,
+                    hwnd=hwnd, queue=queue, slot_classes_raw=slot_classes_raw,
+                    stop_event=stop_event, emit_state=emit_state, cap=cap,
+                    ocr_worker=ocr, start_step=start_step if first_cycle else 0,
+                    auto_loot=auto_loot, continuous_loop=continuous_loop, account=account,
+                    checkpoint_detail=checkpoint_detail if first_cycle else None,
+                    expected_signature=expected_signature if first_cycle else None,
+                )
+                summary["cycle"] = cycle
+                _write_log(f"ROUND-005 boss queue summary: {summary}")
+                if not continuous_loop or not summary.get("victory") or stop_event.is_set():
+                    break
+                first_cycle = False
+                cycle += 1
+                _write_log("ROUND-005 continuous loop: starting next queue cycle")
+    except Exception as exc:
+        _write_log("EXCEPTION:\n" + traceback.format_exc())
+        emit_state("SUSPENDED_CHECKPOINT", 0, total_rounds, f"自动打 Boss 异常：{exc}", True)
+    finally:
+        try:
+            ocr.close()
+        except Exception:
+            pass
+
+
+def _run_boss_queue_legacy(
+    *,
+    hwnd: int,
+    boss_queue_raw: str,
+    slot_classes_raw: str,
+    stop_event: threading.Event,
     emit_state: Callable[[str, int, int, str, bool], None],
 ) -> None:
-    """Top-level entry point called by auto_task_runner.py for `map_boss`."""
+    """Legacy direct-input path kept only behind APTOOLS_LEGACY_ROUND005 for offline comparison."""
     total_steps = 5
     queue = parse_boss_queue(boss_queue_raw)
-    if not queue or any(name not in MAP_BOSSES for name, _ in queue):
-        emit_state("ERROR", 0, total_steps, "请从自动刷地图Boss的五个目标中重新选择", False)
+    available = available_map_bosses()
+    if not queue or any(name not in available for name, _ in queue):
+        emit_state("ERROR", 0, total_steps, "请从地图首领列表中重新选择目标", False)
         return
     slot_classes = parse_slot_classes(slot_classes_raw)
+
+    send_state = emit_state
+    def emit_state(state, step, total, msg, checkpoint):
+        _write_log(f"[{state} {step}] {msg}")
+        send_state(state, step, total, msg, checkpoint)
 
     _write_log(f"=== Start Auto Boss Queue: {queue} | classes={slot_classes} | hwnd={hwnd} ===")
     emit_state("PREFLIGHT", 0, total_steps, f"正在聚焦游戏窗口并载入 Boss 队列（{len(queue)} 个目标）...", False)
@@ -482,46 +606,54 @@ def run_boss_queue(
                         return
 
                     prefix = f"[{boss_idx}/{len(queue)} {boss_name} 第{r_idx}/{rounds}轮]"
-                    emit_state("RUNNING", 1, total_steps, f"{prefix} 正在定位并追踪传送...", False)
+                    from boss_preset import load_preset, follow_preset, challenge_route
+                    preset = load_preset(boss_name) or challenge_route(boss_name)
+                    if preset is not None:
+                        reached = follow_preset(preset, hwnd, cap, stop_event,
+                            lambda msg: emit_state("RUNNING", 2, total_steps, f"{prefix} {msg}", False),
+                            lambda image: detect_boss_hp_bar(image)["present"])
+                        if stop_event.is_set():
+                            break
+                        if not reached:
+                            emit_state("SUSPENDED_CHECKPOINT", 2, total_steps,
+                                       f"{prefix} 未确认到达或接战，已暂停", True)
+                            return
+                    else:
+                        emit_state("RUNNING", 1, total_steps, f"{prefix} 正在定位并追踪传送...", False)
 
-                    ok_tp = track_and_teleport_boss(
-                        hwnd=hwnd,
-                        cap=cap,
-                        ocr=ocr,
-                        boss_name=boss_name,
-                        stop_event=stop_event,
-                        report=lambda m, p=prefix: emit_state("RUNNING", 1, total_steps, f"{p} {m}", False),
-                    )
-                    if stop_event.is_set():
-                        break
-                    if not ok_tp:
-                        emit_state(
-                            "SUSPENDED_CHECKPOINT",
-                            1,
-                            total_steps,
-                            f"{prefix} 未能完成追踪传送，已保留断点",
-                            True,
+                        ok_tp = track_and_teleport_boss(
+                            hwnd=hwnd,
+                            cap=cap,
+                            ocr=ocr,
+                            boss_name=boss_name,
+                            stop_event=stop_event,
+                            report=lambda m, p=prefix: emit_state("RUNNING", 1, total_steps, f"{p} {m}", False),
                         )
-                        return
+                        if stop_event.is_set():
+                            break
+                        if not ok_tp:
+                            emit_state(
+                                "SUSPENDED_CHECKPOINT",
+                                1,
+                                total_steps,
+                                f"{prefix} 未能完成追踪传送，已保留断点",
+                                True,
+                            )
+                            return
 
-                    emit_state("RUNNING", 2, total_steps, f"{prefix} 正在自动寻路接近 Boss...", False)
-                    ok_nav = navigate_to_tracked_boss(
-                        cap=cap,
-                        ocr=ocr,
-                        stop_event=stop_event,
-                        report=lambda m, p=prefix: emit_state("RUNNING", 2, total_steps, f"{p} {m}", False),
-                    )
-                    if stop_event.is_set():
-                        break
-                    if not ok_nav:
-                        emit_state(
-                            "L2_RECOVER",
-                            2,
-                            total_steps,
-                            f"{prefix} 寻路超时，尝试重新追踪传送...",
-                            False,
+                        emit_state("RUNNING", 2, total_steps, f"{prefix} 正在自动寻路接近 Boss...", False)
+                        ok_nav = navigate_to_tracked_boss(
+                            cap=cap,
+                            ocr=ocr,
+                            stop_event=stop_event,
+                            report=lambda m, p=prefix: emit_state("RUNNING", 2, total_steps, f"{p} {m}", False),
                         )
-                        continue
+                        if stop_event.is_set():
+                            break
+                        if not ok_nav:
+                            emit_state("SUSPENDED_CHECKPOINT", 2, total_steps,
+                                       f"{prefix} 未能确认追踪或接战，已暂停", True)
+                            return
 
                     emit_state("RUNNING", 3, total_steps, f"{prefix} 已接战，执行分职业自动战斗...", False)
                     res = run_boss_combat(

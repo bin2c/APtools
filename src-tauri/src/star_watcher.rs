@@ -7,6 +7,7 @@ use std::thread;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::db::current_game_day_bjt;
+use crate::models::LivePositionSnapshot;
 use crate::AppState;
 
 #[cfg(windows)]
@@ -23,6 +24,26 @@ fn play_native_star_chime() {
 
 #[cfg(not(windows))]
 fn play_native_star_chime() {}
+
+fn detection_map_position(
+    live: LivePositionSnapshot,
+    detection_hwnd: Option<isize>,
+    event_seconds: f64,
+) -> Option<(String, f64, f64)> {
+    if live.state != "tracking"
+        || detection_hwnd.is_none()
+        || live.hwnd != detection_hwnd
+        || !live.sampled_at.is_some_and(|at| (at - event_seconds).abs() <= 2.0)
+    {
+        return None;
+    }
+    match (live.region.as_deref(), live.x, live.y) {
+        (Some(region @ ("xysg" | "fls" | "xll")), Some(x), Some(y)) if x.is_finite() && y.is_finite() => {
+            Some((region.to_string(), x, y))
+        }
+        _ => None,
+    }
+}
 
 pub struct StarWatcherManager {
     child: Mutex<Option<Child>>,
@@ -149,7 +170,7 @@ impl StarWatcherManager {
                     }
                     break;
                 }
-                if msg_type == "alert" {
+                if msg_type == "alert" || msg_type == "egg" {
                     let conf = val
                         .get("confidence")
                         .and_then(|v| v.as_f64())
@@ -161,17 +182,56 @@ impl StarWatcherManager {
                             .lock()
                             .map(|m| m.alert_active)
                             .unwrap_or(false);
-                        if already_active {
+                        if already_active && msg_type == "alert" {
                             continue;
                         }
-                        let live = state.tracker.snapshot();
+                        let event_time = chrono::Utc::now();
+                        let event_seconds = event_time.timestamp_millis() as f64 / 1000.0;
+                        let detection_hwnd = val.get("hwnd").and_then(|v| v.as_i64()).map(|hwnd| hwnd as isize);
+                        // Give a newly started tracker time to produce a fix for this game window.
+                        let position_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                        let position = loop {
+                            let live = state.tracker.snapshot();
+                            let running = live.running;
+                            if let Some(position) = detection_map_position(live, detection_hwnd, event_seconds) {
+                                break Some(position);
+                            }
+                            if !running || std::time::Instant::now() >= position_deadline {
+                                break None;
+                            }
+                            thread::sleep(std::time::Duration::from_millis(100));
+                        };
+                        if msg_type == "egg" {
+                            if let Some((region, x, y)) = position {
+                                let scores = val.get("scores").and_then(|scores| scores.as_array());
+                                let scores = scores
+                                    .map(|items| items.iter().filter_map(|score| score.as_f64()).collect())
+                                    .unwrap_or_else(|| vec![conf]);
+                                for (index, score) in scores.into_iter().take(9).enumerate() {
+                                    let slot = index + 1;
+                                    let route = if slot == 1 {
+                                        "egg:monitor".to_string()
+                                    } else {
+                                        format!("egg:{slot}:monitor")
+                                    };
+                                    crate::star_snapshots::handle_shiny_alert(&app, state.inner(), &serde_json::json!({
+                                        "region": region, "mapX": x, "mapY": y, "score": score,
+                                        "routeId": route, "routeName": "特殊奇波监控",
+                                        "detectedAt": event_time.to_rfc3339(),
+                                    }));
+                                }
+                            } else {
+                                eprintln!("已识别奇波蛋，未取得同一游戏窗口的地图位置");
+                            }
+                            continue;
+                        }
                         let today = current_game_day_bjt();
                         let count = state
                             .db
                             .record_star_detection(
-                                live.region.as_deref(),
-                                live.x,
-                                live.y,
+                                position.as_ref().map(|(region, _, _)| region.as_str()),
+                                position.as_ref().map(|(_, x, _)| *x),
+                                position.as_ref().map(|(_, _, y)| *y),
                                 conf,
                                 &today,
                             )
@@ -181,9 +241,19 @@ impl StarWatcherManager {
                             mon.alert_active = true;
                             mon.today_count = count;
                             mon.last_confidence = Some(conf);
-                            mon.last_region = live.region.or_else(|| Some("unknown".to_string()));
-                            mon.last_detected_at = Some(chrono::Utc::now().to_rfc3339());
+                            mon.last_region = position.as_ref().map(|(region, _, _)| region.clone());
+                            mon.last_detected_at = Some(event_time.to_rfc3339());
                             let _ = app.emit("star-alert-triggered", &*mon);
+                        }
+                        if let Some((region, x, y)) = position {
+                            crate::star_snapshots::handle_shiny_alert(&app, state.inner(), &serde_json::json!({
+                                "region": region,
+                                "mapX": x,
+                                "mapY": y,
+                                "score": conf,
+                                "routeName": "特殊奇波监控",
+                                "detectedAt": event_time.to_rfc3339(),
+                            }));
                         }
                         play_native_star_chime();
                         let game_hwnd = state.bound_hwnd.lock().ok().and_then(|g| *g);
@@ -234,5 +304,29 @@ impl StarWatcherManager {
 impl Drop for StarWatcherManager {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detection_requires_a_fresh_position_from_the_same_game_window() {
+        let position = LivePositionSnapshot {
+            state: "tracking".into(),
+            hwnd: Some(123),
+            sampled_at: Some(100.0),
+            region: Some("fls".into()),
+            x: Some(300.0),
+            y: Some(400.0),
+            ..LivePositionSnapshot::default()
+        };
+        assert_eq!(
+            detection_map_position(position.clone(), Some(123), 100.5),
+            Some(("fls".into(), 300.0, 400.0))
+        );
+        assert!(detection_map_position(position.clone(), Some(456), 100.5).is_none());
+        assert!(detection_map_position(position, Some(123), 103.0).is_none());
     }
 }

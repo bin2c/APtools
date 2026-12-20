@@ -1,8 +1,10 @@
+import { compareChronological } from "@/utils/gachaAnalyzer";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "@/services/nativeBridge";
 import type {
   GachaAccountSummary,
+  GachaHelperInfo,
   GachaImportResult,
   GachaOcrStatus,
   GachaRecord,
@@ -59,12 +61,7 @@ export const gachaBridge = {
     if (isTauriRuntime()) {
       return invoke<GachaRecord[]>("load_gacha_records", { uid });
     }
-    return readBrowserStore(uid).sort(
-      (a, b) =>
-        a.pulledAtUnix - b.pulledAtUnix ||
-        a.recordId.localeCompare(b.recordId) ||
-        a.rewardIndex - b.rewardIndex,
-    );
+    return readBrowserStore(uid).sort(compareChronological);
   },
 
   async importRecords(records: GachaRecord[]): Promise<GachaImportResult> {
@@ -114,6 +111,20 @@ export const gachaBridge = {
       return invoke<string>("read_local_helper_backup", { fileName });
     }
     throw new Error("仅桌面端支持直接扫描本地备份目录");
+  },
+
+  async findGachaHelper(): Promise<GachaHelperInfo> {
+    if (isTauriRuntime()) {
+      return invoke<GachaHelperInfo>("find_gacha_helper");
+    }
+    return { installed: false, exePath: "", backupDir: "" };
+  },
+
+  async launchGachaHelper(): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke<string>("launch_gacha_helper");
+    }
+    throw new Error("仅桌面端支持启动小助手");
   },
 
   async exportGachaBackup(uid: string, jsonContent: string): Promise<string> {

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Search, Sword } from "lucide-react";
 import { ELEMENT_COLORS } from "@/types/kibo";
+import { WikiDataUpdateButton } from "@/components/WikiDataUpdateButton";
+import { useWikiData, wikiImageUrl } from "@/services/wikiData";
 import {
   EQUIPMENT_DUNGEONS,
   EQUIPMENT_ELEMENT_ORDER,
@@ -46,6 +48,22 @@ export function EquipmentCodexView() {
   const [elementFilter, setElementFilter] = useState<EquipmentElement | "all">("all");
 
   const keyword = query.trim().toLowerCase();
+  const onlineEquipment = useWikiData().equipment?.sections.equipment;
+  const wikiWeapons = useMemo(() => new Map(
+    (onlineEquipment ?? []).filter((item) => item.category === "武器").map((item) => [item.name, item]),
+  ), [onlineEquipment]);
+  const wikiSets = useMemo(() => new Map((onlineEquipment ?? [])
+    .filter((item) => item.category === "上装" && item.facets["套装"]?.length)
+    .flatMap((item) => item.facets["套装"].map((name) => [name, item] as const))), [onlineEquipment]);
+  const wikiWeaponIcon = (weapon: EquipmentWeapon) =>
+    wikiImageUrl(wikiWeapons.get(weapon.name)?.image) ?? weaponIconPath(weapon);
+  const wikiSetIcon = (set: EquipmentSet) =>
+    wikiImageUrl(wikiSets.get(set.name)?.image) ?? setIconPath(set);
+  const visibleWikiEquipment = useMemo(() => (onlineEquipment ?? []).filter((item) =>
+    (elementFilter === "all" || item.facets["元素"]?.some((element) =>
+      element === elementFilter || (elementFilter === "无" && element === "无元素加成")))
+      && matchesText(keyword, [item.name, item.subtitle, ...Object.values(item.facets).flat()]),
+  ), [onlineEquipment, elementFilter, keyword]);
 
   const weaponMatches = useMemo(() => {
     return (weapon: EquipmentWeapon) => {
@@ -150,6 +168,7 @@ export function EquipmentCodexView() {
             </div>
           </div>
           <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] shrink-0">
+            <WikiDataUpdateButton scope="equipment" />
             <span className="px-2 py-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] tabular">
               {pairCount} 组双本
             </span>
@@ -208,6 +227,32 @@ export function EquipmentCodexView() {
           </div>
         </div>
       </section>
+
+      {onlineEquipment && (
+        <details className="az-card p-4" open={Boolean(keyword) || undefined}>
+          <summary className="cursor-pointer text-[14px] font-semibold">
+            星原档案室装备图鉴 · {visibleWikiEquipment.length} / {onlineEquipment.length}
+          </summary>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+            {visibleWikiEquipment.map((item) => {
+              const image = wikiImageUrl(item.image);
+              return (
+                <a key={item.id} href={item.url} target="_blank" rel="noreferrer"
+                  className="min-w-0 flex items-center gap-2 p-2 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]">
+                  {image ? <img src={image} alt="" loading="lazy" className="size-10 rounded object-contain" />
+                    : <Sword size={18} aria-hidden="true" />}
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13px] font-semibold">{item.name}</span>
+                    <span className="block truncate text-[11.5px] text-[var(--text-muted)]">
+                      {[item.subtitle, ...(item.facets["元素"] ?? []), ...(item.facets["升星技能"] ?? [])].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </details>
+      )}
 
       {/* Acquisition routes */}
       <section className="space-y-2.5">
@@ -283,7 +328,7 @@ export function EquipmentCodexView() {
                                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)]"
                                 >
                                   <img
-                                    src={weaponIconPath(weapon)}
+                                    src={wikiWeaponIcon(weapon)}
                                     alt={weapon.name}
                                     loading="lazy"
                                     className="w-5 h-5 rounded object-contain shrink-0"
@@ -308,7 +353,7 @@ export function EquipmentCodexView() {
                                   className="flex items-center gap-2 text-[12.5px]"
                                 >
                                   <img
-                                    src={setIconPath(set)}
+                                    src={wikiSetIcon(set)}
                                     alt={set.name}
                                     loading="lazy"
                                     className="w-6 h-6 rounded object-contain shrink-0"
@@ -395,7 +440,7 @@ export function EquipmentCodexView() {
                       <td className="py-2.5 px-3 font-semibold text-[var(--text-primary)]">
                         <div className="flex items-center gap-2 min-w-0">
                           <img
-                            src={weaponIconPath(weapon)}
+                            src={wikiWeaponIcon(weapon)}
                             alt={weapon.name}
                             loading="lazy"
                             className="w-8 h-8 rounded-md object-contain bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shrink-0"
@@ -457,7 +502,7 @@ export function EquipmentCodexView() {
                     <td className="py-2.5 px-3 font-semibold text-[var(--text-primary)]">
                       <div className="flex items-center gap-2 min-w-0">
                         <img
-                          src={setIconPath(set)}
+                          src={wikiSetIcon(set)}
                           alt={set.name}
                           loading="lazy"
                           className="w-9 h-9 rounded-md object-contain bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shrink-0"
@@ -498,7 +543,7 @@ export function EquipmentCodexView() {
 
       <div className="text-[11.5px] text-[var(--text-muted)] pb-1 leading-relaxed">
         数据整理自作者提供的武器池 / 装备图鉴表；委托名用于游戏内快速定位副本，正式名用于核对掉落。
-        武器与套装图标来自 BWIKI《蓝色星原：旅谣》装备图鉴；「凌空」「无瑕重刃」wiki 暂无图标，使用属性色占位图。
+        武器和套装图标优先使用星原档案室更新结果，内置图标来自 BWIKI。
       </div>
     </div>
   );

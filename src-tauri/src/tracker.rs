@@ -156,6 +156,7 @@ impl TrackerManager {
                     snap.big_map = val.get("bigMap")
                         .and_then(|bm| serde_json::from_value(bm.clone()).ok());
                     snap.sampled_at = val.get("sampledAt").and_then(|v| v.as_f64());
+                    snap.hwnd = val.get("hwnd").and_then(|v| v.as_i64()).map(|hwnd| hwnd as isize);
 
                     if let Ok(mut guard) = latest_ref.lock() {
                         *guard = snap.clone();

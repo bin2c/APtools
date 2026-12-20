@@ -113,17 +113,22 @@ describe("bossQueue utilities", () => {
   });
 });
 
-it("自动刷地图Boss只保留五个目标，兼容旧队列和无坐标幻域兽", () => {
+it("地图首领和幻域兽均可选，新增目标不改变已有选择", () => {
   const names = ["柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"];
   const catalog = mapBossCatalog([
     { id: "old", name: "雷雷云", isBoss: true },
+    { id: "other", name: "普通奇波", isBoss: false },
     ...names.map((name,i) => ({ id: String(i), name, isBoss: i >= 2 })),
   ]);
-  expect(catalog.map(c => c.name)).toEqual(names);
+  expect(catalog.map(c => c.name)).toEqual([...names, "雷雷云", "巨刺凶鸟"]);
+  const all = applyBossBatchSelection(reconcileBossQueue(catalog), catalog, "all");
+  expect(resolveActiveBossQueue(catalog, all).map((step) => step.boss.name)).toContain("巨刺凶鸟");
   const config = { regionFilter: "all" as const, autoLoot: true, continuousLoop: false,
     defaultRounds: 5, queue: [{ id: "old", enabled: true, rounds: 2 }] };
   const queue = mapBossQueue(catalog,config);
-  expect(resolveActiveBossQueue(catalog,queue).map(s => s.boss.name)).toEqual(names);
+  expect(resolveActiveBossQueue(catalog,queue).map(s => s.boss.name)).toEqual(["雷雷云"]);
+  expect(queue[0].rounds).toBe(2);
+  expect(resolveActiveBossQueue(catalog, applyBossBatchSelection(queue, catalog, "all"))).toHaveLength(7);
   expect(mapBossQueue(catalog,{...config, queue: queue.map(q => ({...q,enabled:false}))})
     .some(q => q.enabled)).toBe(false);
 });

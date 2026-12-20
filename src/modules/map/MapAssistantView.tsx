@@ -1,3 +1,4 @@
+import { efficiencyImages, efficiencyPresets, matchingEfficiencySource } from "./efficiencyPresets";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
@@ -17,14 +18,18 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Sparkles,
   Square,
   Trash2,
   Undo2,
   Upload,
 } from "lucide-react";
 import { mapBridge } from "@/services/mapBridge";
+import { starSnapshotBridge } from "@/services/starSnapshotBridge";
 import { matchesKey } from "@/utils/hotkeys";
+import { getGameDayBjt } from "@/utils/gameTime";
 import { useAppStore } from "@/stores/useAppStore";
+import type { StarMapMarker } from "@/types/app";
 import {
   MAP_SCALE,
   MAP_SIZE,
@@ -53,6 +58,7 @@ import {
 import {
   createTileCache,
   mapToScreen,
+  markerToScreen,
   renderCompositeMapPng,
   renderMapScene,
   screenToMap,
@@ -156,9 +162,12 @@ export function MapAssistantView({
   // 3. Kibo coverage overlay
   const [showCoverage, setShowCoverage] = useState(true);
   const [recordCoverage, setRecordCoverage] = useState(false);
-  const [mountRadiusM, setMountRadiusM] = useState(55);
-  const [radiusDraft, setRadiusDraft] = useState("55");
+  const [savedRadiusM, setMountRadiusM] = useState(55);
+  const efficiencyImage = activeSourceId.startsWith("preset:") ? efficiencyImages[activeSourceId.slice(7)] : undefined;
+  const mountRadiusM = efficiencyImage ? 80 : savedRadiusM;
   const [coverageStrokes, setCoverageStrokes] = useState<CoverageStroke[]>([]);
+  const [coverageScope, setCoverageScope] = useState<{ region: RegionId; gameDay: string } | null>(null);
+  const coverageDay = coverageScope?.region === region ? coverageScope.gameDay : null;
   const lastCoverageStampRef = useRef<number>(0);
 
   // 4. Custom freehand drawing (preserving base map!)
@@ -177,6 +186,13 @@ export function MapAssistantView({
   const [exportRes, setExportRes] = useState<2048 | 4096>(2048);
   const [exporting, setExporting] = useState(false);
   const [lastExport, setLastExport] = useState<ExportMapResult | null>(null);
+
+  // Star-color discovery markers (today, current region)
+  const [showStarMarkers, setShowStarMarkers] = useState(true);
+  const [starMarkers, setStarMarkers] = useState<StarMapMarker[]>([]);
+  const [hoveredStarMarkerId, setHoveredStarMarkerId] = useState<number | null>(null);
+  const [selectedStarMarkerId, setSelectedStarMarkerId] = useState<number | null>(null);
+  const activeUid = useAppStore((s) => s.settings.activeUid);
 
   // Hover readout
   const [cursorMapPos, setCursorMapPos] = useState<[number, number] | null>(null);
@@ -202,13 +218,12 @@ export function MapAssistantView({
     const list: MapSourceDescriptor[] = [
       { id: "base:xysg", label: "新芽山谷", region: "xysg", kind: "base" },
       { id: "base:fls", label: "弗利斯城邦", region: "fls", kind: "base" },
-      { id: "base:xll", label: "夏露露村", region: "xll", kind: "base" },
       { id: "scan:xysg", label: "新芽山谷扫图路线", region: "xysg", kind: "builtin_scan" },
       { id: "scan:fls", label: "弗利斯扫图路线", region: "fls", kind: "builtin_scan" },
     ];
     if (scanRoutes?.presets) {
       for (const [presetKey, def] of Object.entries(scanRoutes.presets)) {
-        if (def.region === "xll") continue;
+        if (def.region === "xll" || presetKey.includes("极简")) continue;
         list.push({
           id: `preset:${presetKey}`,
           label: presetKey,
@@ -277,6 +292,27 @@ export function MapAssistantView({
     return grouped;
   }, [mapHighlightKibos]);
   const highlightedRegionSpawns = kiboSpawnsByRegion[region];
+  const regionStarMarkers = useMemo(
+    () => starMarkers.filter((m) => m.uid === activeUid && m.region === region),
+    [starMarkers, activeUid, region],
+  );
+  const eggMarkers = starMarkers.filter((m) => m.uid === activeUid && m.routeId.startsWith("egg:"));
+  const focusEgg = (marker: StarMapMarker) => {
+    const target = marker.region as RegionId;
+    setFollowPlayer(false);
+    setRegion(target);
+    setActiveSourceId("base:" + target);
+    setShowStarMarkers(true);
+    setHoveredStarMarkerId(null);
+    setSelectedStarMarkerId(marker.id);
+    setVp({ cx: marker.x, cy: marker.y, scale: 0.45 });
+  };
+  const starRegions = (Object.keys(REGION_LABELS) as RegionId[])
+    .filter((id) => starMarkers.some((marker) => marker.uid === activeUid && marker.region === id && !marker.routeId.startsWith("egg:")));
+  const activeStarMarker =
+    regionStarMarkers.find((m) => m.id === hoveredStarMarkerId) ??
+    regionStarMarkers.find((m) => m.id === selectedStarMarkerId) ??
+    null;
 
   const showPresetLayer =
     activeSource?.kind !== "base" && (!drawMode || keepPresetWhileDrawing);
@@ -325,7 +361,7 @@ export function MapAssistantView({
     ])
       .then(([routes, teleports, savedMaps, pos]) => {
         if (!active) return;
-        setScanRoutes(routes);
+        setScanRoutes({ ...routes, presets: { ...efficiencyPresets, ...routes.presets } });
         setTeleportsFile(teleports);
         setCustomRouteMaps(savedMaps);
         setLivePos(pos);
@@ -349,19 +385,83 @@ export function MapAssistantView({
     };
   }, [notify]);
 
-  // Load persisted daily coverage when region changes
   useEffect(() => {
     let active = true;
-    void mapBridge.loadMapCoverage(region).then((cov) => {
-      if (!active) return;
+    let request = 0;
+    const load = async () => {
+      const id = ++request;
+      const cov = await mapBridge.loadMapCoverage(region);
+      if (!active || id !== request) return;
       setCoverageStrokes(cov.strokes);
+      setCoverageScope({ region, gameDay: cov.gameDay });
       setMountRadiusM(cov.mountRadius);
-      setRadiusDraft(String(cov.mountRadius));
+    };
+    let unlisten: (() => void) | undefined;
+    void mapBridge.subscribeCoverageDayChanged(() => {
+      if (!active) return;
+      setCoverageScope(null);
+      setCoverageStrokes([]);
+      lastCoverageStampRef.current = 0;
+      void load();
+    }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
+      unlisten = fn;
+      void load();
     });
     return () => {
       active = false;
+      unlisten?.();
     };
   }, [region]);
+
+  const loadStarMarkers = useCallback(async () => {
+    try {
+      const list = await starSnapshotBridge.listStarMapMarkers();
+      setStarMarkers((old) => old.length === list.length && old.every((m, i) => m.id === list[i].id && m.uid === list[i].uid) ? old : list);
+    } catch {
+      // Keep the last visible markers if a transient read fails.
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void loadStarMarkers();
+    window.addEventListener("focus", loadStarMarkers);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadStarMarkers();
+    }, 10000);
+    void starSnapshotBridge.subscribeMarkersUpdated(() => {
+      if (active) void loadStarMarkers();
+    }).then((fn) => {
+      if (!active) {
+        fn();
+        return;
+      }
+      unlisten = fn;
+    }).catch(() => {});
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", loadStarMarkers);
+      active = false;
+      unlisten?.();
+    };
+  }, [activeUid, loadStarMarkers]);
+
+  const clearTodayStarMarkers = async () => {
+    try {
+      const removed = await starSnapshotBridge.clearStarMapMarkers(getGameDayBjt(Date.now()));
+      setSelectedStarMarkerId(null);
+      setHoveredStarMarkerId(null);
+      await loadStarMarkers();
+      notify(removed > 0 ? `已清空今日 ${removed} 处地图标记` : "今日暂无地图标记");
+    } catch (err) {
+      notify(`清空地图标记失败：${String(err)}`);
+    }
+  };
 
   // Fit full map helper
   const fitFullMap = useCallback(
@@ -428,6 +528,8 @@ export function MapAssistantView({
       if (liveRegion !== region) {
         setRegion(liveRegion);
         setActiveSourceId((prevId) => {
+          const match = matchingEfficiencySource(prevId, liveRegion);
+          if (match) return match;
           const prevSrc = sourceOptions.find((s) => s.id === prevId);
           if (prevSrc?.region === liveRegion) return prevId;
           if (prevSrc?.kind === "builtin_scan") {
@@ -456,7 +558,7 @@ export function MapAssistantView({
       });
     }
 
-    if (recordCoverage && livePos.region === region) {
+    if (recordCoverage && livePos.region === region && coverageDay === getGameDayBjt(Date.now())) {
       const now = Date.now();
       if (now - lastCoverageStampRef.current >= COVERAGE_INTERVAL_MS) {
         lastCoverageStampRef.current = now;
@@ -467,12 +569,12 @@ export function MapAssistantView({
         };
         setCoverageStrokes((prev) => {
           const next = [...prev, nextStroke];
-          void mapBridge.saveMapCoverage(region, mountRadiusM, next);
+          void mapBridge.saveMapCoverage(region, savedRadiusM, next, coverageDay);
           return next;
         });
       }
     }
-  }, [livePos, followPlayer, recordCoverage, region, mountRadiusM, sourceOptions]);
+  }, [livePos, followPlayer, recordCoverage, region, mountRadiusM, savedRadiusM, sourceOptions, coverageDay]);
 
   // Switch active map source
   const selectSource = (src: MapSourceDescriptor) => {
@@ -554,26 +656,17 @@ export function MapAssistantView({
 
   // Manual coverage stamp at current live position or viewport center
   const stampCoverageNow = () => {
+    if (coverageDay !== getGameDayBjt(Date.now())) return;
     const x = livePos.region === region && livePos.x !== null ? livePos.x : vp.cx;
     const y = livePos.region === region && livePos.y !== null ? livePos.y : vp.cy;
     const stroke: CoverageStroke = { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, radiusM: mountRadiusM };
     setShowCoverage(true);
     setCoverageStrokes((prev) => {
       const next = [...prev, stroke];
-      void mapBridge.saveMapCoverage(region, mountRadiusM, next);
+      void mapBridge.saveMapCoverage(region, savedRadiusM, next, coverageDay);
       return next;
     });
     notify(`已标记奇波覆盖 (${Math.round(x)}, ${Math.round(y)}) · 半径 ${mountRadiusM}m`);
-  };
-
-  const applyMountRadius = () => {
-    const parsed = Number(radiusDraft);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = Math.max(5, Math.min(200, Math.round(parsed)));
-    setMountRadiusM(clamped);
-    setRadiusDraft(String(clamped));
-    void mapBridge.saveMapCoverage(region, clamped, coverageStrokes);
-    notify(`已应用骑乘覆盖半径：${clamped} 米`);
   };
 
   const clearCoverage = async () => {
@@ -758,10 +851,12 @@ export function MapAssistantView({
         showBadges,
         showCoverage,
         coverageStrokes,
-        mountRadiusM,
         livePos,
         highlightedSpawns: highlightedRegionSpawns ?? [],
         coverageBuffer: coverageBufferRef.current,
+        starMarkers: regionStarMarkers,
+        showStarMarkers,
+        hoveredStarMarkerId: hoveredStarMarkerId ?? selectedStarMarkerId,
       });
       ctx.restore();
     };
@@ -786,10 +881,13 @@ export function MapAssistantView({
     showBadges,
     showCoverage,
     coverageStrokes,
-    mountRadiusM,
     livePos,
     highlightedRegionSpawns,
     renderTick,
+    regionStarMarkers,
+    showStarMarkers,
+    hoveredStarMarkerId,
+    selectedStarMarkerId,
   ]);
 
   // Pointer interactions (smooth wheel zoom, left-drag pan or draw, right-drag always pans)
@@ -825,6 +923,24 @@ export function MapAssistantView({
 
     // Right button or middle button ALWAYS pans (even during drawing mode!)
     const wantsDraw = drawMode && e.button === 0;
+    if (!wantsDraw && e.button === 0 && showStarMarkers) {
+      let nearest: StarMapMarker | null = null;
+      let best = 22;
+      for (const marker of regionStarMarkers) {
+        const [mx, my] = markerToScreen(marker, vp, rect.width, rect.height);
+        const dist = Math.hypot(mx - sx, my - sy);
+        if (dist < best) {
+          best = dist;
+          nearest = marker;
+        }
+      }
+      if (nearest) {
+        setSelectedStarMarkerId(nearest.id);
+        setHoveredStarMarkerId(nearest.id);
+        return;
+      }
+    }
+    if (!wantsDraw && selectedStarMarkerId !== null) setSelectedStarMarkerId(null);
     if (wantsDraw) {
       const [mx, my] = screenToMap(sx, sy, vp, rect.width, rect.height);
       if (mx >= 0 && mx < MAP_SIZE && my >= 0 && my < MAP_SIZE) {
@@ -850,6 +966,24 @@ export function MapAssistantView({
     const sy = e.clientY - rect.top;
     const [mx, my] = screenToMap(sx, sy, vp, rect.width, rect.height);
     setCursorMapPos([Math.round(mx), Math.round(my)]);
+
+    // Hit-test star markers first so the discovery bubble takes priority.
+    if (showStarMarkers && !dragRef.current) {
+      let nearest: StarMapMarker | null = null;
+      let best = 22;
+      for (const marker of regionStarMarkers) {
+        const [mx, my] = markerToScreen(marker, vp, rect.width, rect.height);
+        const dist = Math.hypot(mx - sx, my - sy);
+        if (dist < best) {
+          best = dist;
+          nearest = marker;
+        }
+      }
+      setHoveredStarMarkerId(nearest?.id ?? null);
+      if (nearest) {
+        setHoveredBeacon(null);
+      }
+    }
 
     // Hit-test teleport beacons for tooltip
     if (showTeleports && !dragRef.current) {
@@ -933,6 +1067,16 @@ export function MapAssistantView({
   const builtinScanOptions = sourceOptions.filter((s) => s.kind === "builtin_scan" || s.kind === "builtin_preset");
   const baseOptions = sourceOptions.filter((s) => s.kind === "base");
   const customOptions = sourceOptions.filter((s) => s.kind === "custom");
+  const activeStarMarkerPos = useMemo(() => {
+    const wrap = canvasWrapRef.current;
+    if (!activeStarMarker || !wrap) return null;
+    const [x, y] = markerToScreen(activeStarMarker, vp, wrap.clientWidth, wrap.clientHeight);
+    if (activeStarMarker.routeId.startsWith("egg:")) {
+      const top = y > 155 ? y - 148 : y + 32;
+      return { x: Math.max(8, Math.min(wrap.clientWidth - 228, x - 110)), y: top };
+    }
+    return { x: Math.max(8, Math.min(wrap.clientWidth - 228, x + 18)), y: Math.max(8, y - 28) };
+  }, [activeStarMarker, vp, region, renderTick]);
 
   return (
     <div className="h-full w-full flex overflow-hidden relative bg-[#101622]">
@@ -1003,6 +1147,26 @@ export function MapAssistantView({
               </button>
             </div>
 
+            <button
+              type="button"
+              disabled={togglingOverlay}
+              onClick={() => void toggleMapOverlay()}
+              title="贴合游戏窗口的透明鼠标穿透层：大世界在小地图显示路线与2倍视野，按 M 打开大地图自动贴合显示全图路线"
+              className="w-full h-9 px-3 rounded-lg border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
+              style={{
+                backgroundColor: overlayEnabled ? "var(--accent)" : "var(--bg-panel)",
+                borderColor: overlayEnabled ? "var(--accent)" : "var(--border-subtle)",
+                color: overlayEnabled ? "var(--accent-fg)" : "var(--text-primary)",
+              }}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span>{overlayEnabled ? "关闭小地图覆盖模式" : "开启小地图覆盖模式"}</span>
+            </button>
+
+            <div className="text-[11px] text-[var(--text-muted)] text-center leading-tight">
+              小地图实时路线 + 视野×2，按 M 自动显大地图
+            </div>
+
             {/* 奇波路线覆盖（与同步/跟随并列常驻） */}
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2 space-y-2">
               <div className="flex items-center justify-between text-[12px]">
@@ -1044,29 +1208,6 @@ export function MapAssistantView({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <span className="text-[12px] text-[var(--text-secondary)] shrink-0">骑乘半径</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={200}
-                    value={radiusDraft}
-                    onChange={(e) => setRadiusDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") applyMountRadius();
-                    }}
-                    className="w-16 h-7.5 px-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] tabular text-[var(--text-primary)]"
-                  />
-                  <span className="text-[12px] text-[var(--text-muted)]">米</span>
-                  <button
-                    type="button"
-                    onClick={applyMountRadius}
-                    className="h-7.5 px-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer ml-auto"
-                  >
-                    应用
-                  </button>
-                </div>
-
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -1085,24 +1226,36 @@ export function MapAssistantView({
                 </div>
               </div>
 
-            <button
-              type="button"
-              disabled={togglingOverlay}
-              onClick={() => void toggleMapOverlay()}
-              title="贴合游戏窗口的透明鼠标穿透层：大世界在小地图显示路线与2倍视野，按 M 打开大地图自动贴合显示全图路线"
-              className="w-full h-9 px-3 rounded-lg border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
-              style={{
-                backgroundColor: overlayEnabled ? "var(--accent)" : "var(--bg-panel)",
-                borderColor: overlayEnabled ? "var(--accent)" : "var(--border-subtle)",
-                color: overlayEnabled ? "var(--accent-fg)" : "var(--text-primary)",
-              }}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>{overlayEnabled ? "关闭小地图覆盖模式" : "开启小地图覆盖模式"}</span>
-            </button>
-
-            <div className="text-[11px] text-[var(--text-muted)] text-center leading-tight">
-              小地图实时路线 + 视野×2，按 M 自动显大地图
+            {/* 星彩出现位置：今日地图标记 */}
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2 space-y-2">
+              <div className="flex items-center justify-between text-[12px]">
+                <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                  <Sparkles className="w-3.5 h-3.5 text-[#B48CFF] shrink-0" />
+                  星彩与奇波蛋
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)] tabular">{regionStarMarkers.length} 处</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowStarMarkers((v) => !v)}
+                  className="h-8 rounded-md border text-[12px] font-medium cursor-pointer whitespace-nowrap"
+                  style={{
+                    backgroundColor: showStarMarkers ? "var(--star-soft)" : "var(--bg-panel)",
+                    borderColor: showStarMarkers ? "var(--star-border)" : "var(--border-subtle)",
+                    color: showStarMarkers ? "var(--star)" : "var(--text-secondary)",
+                  }}
+                >
+                  {showStarMarkers ? "显示标记：开" : "显示标记：关"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void clearTodayStarMarkers()}
+                  className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer whitespace-nowrap"
+                >
+                  清空今日标记
+                </button>
+              </div>
             </div>
 
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2 text-[12px] space-y-1">
@@ -1128,7 +1281,7 @@ export function MapAssistantView({
                   onClick={() => {
                     const targetRegion = livePos.region!;
                     setRegion(targetRegion);
-                    const scanId = `scan:${targetRegion}`;
+                    const scanId = matchingEfficiencySource(activeSourceId, targetRegion) ?? `scan:${targetRegion}`;
                     setActiveSourceId(
                       sourceOptions.some((s) => s.id === scanId) ? scanId : `base:${targetRegion}`,
                     );
@@ -1187,6 +1340,9 @@ export function MapAssistantView({
                     }}
                   >
                     {REGION_LABELS[src.region]}
+                    {eggMarkers.some((m) => m.region === src.region) && (
+                      <img src="/icons/egg-marker.png" alt="有奇波蛋" className="inline-block ml-1 h-5 w-auto align-middle" />
+                    )}
                   </button>
                 );
               })}
@@ -1261,6 +1417,12 @@ export function MapAssistantView({
                 })}
             </div>
 
+            {efficiencyImage && showPresetLayer && (
+              <details key={activeSourceId} className="text-xs text-[var(--text-secondary)]">
+                <summary className="cursor-pointer">路线全图 · 固定半径 80 米</summary>
+                <img src={efficiencyImage} alt={activeSource.label} loading="lazy" className="mt-2 w-full rounded-lg" />
+              </details>
+            )}
             {/* Route Start / End Legend (when active routes carry endpoint metadata) */}
             {showPresetLayer && presetRoutes.some((r) => r.startInfo || r.endInfo) && (
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 space-y-1.5">
@@ -1618,13 +1780,88 @@ export function MapAssistantView({
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={finishDrag}
-          onMouseLeave={finishDrag}
+          onMouseLeave={() => {
+            finishDrag();
+            setHoveredStarMarkerId(null);
+            setHoveredBeacon(null);
+          }}
           onContextMenu={(e) => e.preventDefault()}
           className={`w-full h-full block ${drawMode ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
         />
 
+        {showStarMarkers && activeStarMarker && activeStarMarkerPos && (
+          <div
+            className="absolute z-20 w-[220px] rounded-xl border px-3 py-2.5 shadow-xl pointer-events-none backdrop-blur-md"
+            style={{
+              left: activeStarMarkerPos.x,
+              top: activeStarMarkerPos.y,
+              backgroundColor: "rgba(24, 16, 46, 0.94)",
+              borderColor: "rgba(196, 164, 255, 0.8)",
+              color: "#F8FAFC",
+            }}
+          >
+            <div className="flex items-center gap-2">
+              {activeStarMarker.routeId.startsWith("egg:") ? <img src="/icons/egg-marker.png" alt="" className="h-6 w-auto shrink-0" /> : <img src="/icons/starcolor-marker.png" alt="" className="w-6 h-6 shrink-0" />}
+              <span className="text-[13px] font-semibold text-[#FFE08A]">{activeStarMarker.routeId.startsWith("egg:") ? "奇波蛋发现位置" : "星彩出现位置"}</span>
+            </div>
+            <div className="mt-1.5 text-[12px] text-[#E9D5FF] truncate" title={activeStarMarker.routeName || "自动任务"}>
+              {activeStarMarker.routeName || "自动任务"}
+            </div>
+            <div className="mt-1 text-[11.5px] text-[#CBD5E1] tabular">
+              发现时间：{new Date(activeStarMarker.detectedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#94A3B8] tabular">
+              坐标：{Math.round(activeStarMarker.x)}, {Math.round(activeStarMarker.y)}
+            </div>
+          </div>
+        )}
+
         {/* Unified Responsive Top HUD Bar (Never overlaps or overflows on narrow windows) */}
         <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+          {eggMarkers.length > 0 && (
+            <div className="basis-full flex justify-center">
+              <div className="flex items-center gap-2 rounded-lg border border-amber-400/60 bg-slate-950/90 px-3 py-1.5 text-[12px] text-amber-100 shadow-md pointer-events-auto">
+                <img src="/icons/egg-marker.png" alt="" className="h-5 w-auto" />
+                <span className="font-semibold">奇波蛋</span>
+                {(Object.keys(REGION_LABELS) as RegionId[]).map((r) => {
+                  const eggs = eggMarkers.filter((m) => m.region === r);
+                  if (!eggs.length) return null;
+                  const next = (eggs.findIndex((m) => m.id === selectedStarMarkerId) + 1) % eggs.length;
+                  return (
+                    <button key={r} type="button" title="点击定位，重复点击切换发现位置"
+                      onClick={() => focusEgg(eggs[next])}
+                      className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-amber-400/25">
+                      {REGION_LABELS[r]} · {eggs.length} 处
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {starRegions.length > 0 && (
+            <div className="basis-full flex justify-center">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-400/60 bg-slate-950/90 px-3 py-1.5 text-[12px] text-violet-100 shadow-md pointer-events-auto">
+                <Sparkles className="h-3.5 w-3.5 text-violet-300" aria-hidden="true" />
+                <span className="font-semibold">有星彩提示</span>
+                {starRegions.map((targetRegion) => (
+                  <button
+                    key={targetRegion}
+                    type="button"
+                    onClick={() => {
+                      setRegion(targetRegion);
+                      setActiveSourceId(`base:${targetRegion}`);
+                      setFollowPlayer(false);
+                      setShowStarMarkers(true);
+                      fitFullMap(targetRegion);
+                    }}
+                    className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-violet-400/25"
+                  >
+                    {REGION_LABELS[targetRegion]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto">
             {!compactFloating && (
               <button
@@ -1727,7 +1964,7 @@ export function MapAssistantView({
         {/* Highlighted Kibo Spawn Banner（可多选，各自带图标） */}
         {mapHighlightKibos.length > 0 && (
           <div
-            className="absolute top-14 left-1/2 -translate-x-1/2 px-3 py-2 rounded-lg border text-[12.5px] flex flex-wrap items-center gap-2 backdrop-blur-md shadow-md max-w-[92%]"
+            className={`absolute ${starRegions.length > 0 ? "top-24" : "top-14"} left-1/2 -translate-x-1/2 px-3 py-2 rounded-lg border text-[12.5px] flex flex-wrap items-center gap-2 backdrop-blur-md shadow-md max-w-[92%]`}
             style={{
               backgroundColor: "rgba(15, 23, 42, 0.94)",
               borderColor: "#F59E0B",

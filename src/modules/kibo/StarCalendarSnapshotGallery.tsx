@@ -1,0 +1,188 @@
+import { useEffect, useState } from "react";
+import { FolderOpen, Images, Maximize2, RefreshCw, X } from "lucide-react";
+import { starSnapshotBridge } from "@/services/starSnapshotBridge";
+import { useAppStore } from "@/stores/useAppStore";
+import type { StarCalendarSnapshot } from "@/types/app";
+import { REGION_LABELS, type RegionId } from "@/types/map";
+
+interface StarCalendarSnapshotGalleryProps {
+  gameDay: string;
+  snapshots: StarCalendarSnapshot[];
+  onRefresh: () => void;
+}
+
+function regionLabel(region: string): string {
+  return REGION_LABELS[region as RegionId] ?? region;
+}
+
+function displayTime(value: string): string {
+  return value ? value.replace("T", " ").slice(0, 19) : "—";
+}
+
+export function StarCalendarSnapshotGallery({
+  gameDay,
+  snapshots,
+  onRefresh,
+}: StarCalendarSnapshotGalleryProps) {
+  const notify = useAppStore((s) => s.notify);
+  const [dataUrls, setDataUrls] = useState<Record<number, string>>({});
+  const [failed, setFailed] = useState<Record<number, boolean>>({});
+  const [loading, setLoading] = useState(false);
+  const [modal, setModal] = useState<StarCalendarSnapshot | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(snapshots.length > 0);
+    Promise.all(
+      snapshots.map(async (snap) => {
+        try {
+          const url = await starSnapshotBridge.readStarSnapshotDataUrl(snap.filePath);
+          return { id: snap.id, url, ok: Boolean(url) };
+        } catch {
+          return { id: snap.id, url: "", ok: false };
+        }
+      }),
+    ).then((results) => {
+      if (!active) return;
+      const nextUrls: Record<number, string> = {};
+      const nextFailed: Record<number, boolean> = {};
+      for (const item of results) {
+        if (item.ok) nextUrls[item.id] = item.url;
+        else nextFailed[item.id] = true;
+      }
+      setDataUrls(nextUrls);
+      setFailed(nextFailed);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [snapshots]);
+
+  useEffect(() => {
+    if (!modal) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setModal(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modal]);
+
+  const handleOpenFolder = async () => {
+    try {
+      await starSnapshotBridge.openStarSnapshotsDir();
+    } catch (err) {
+      notify(`打开本地快照文件夹失败：${String(err)}`);
+    }
+  };
+
+  return (
+    <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-[var(--shadow-card)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Images size={16} className="text-[#B48CFF]" />
+          <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+            {gameDay} · 星彩地图快照
+          </span>
+          <span className="text-[12px] text-[var(--text-muted)]">
+            {snapshots.length > 0 ? `共 ${snapshots.length} 张` : "暂无"}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RefreshCw size={13} />
+            刷新
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleOpenFolder()}
+            className="h-8 px-3 rounded-lg border border-[var(--star-border)] bg-[var(--star-soft)] text-[12px] font-medium text-[var(--star)] hover:brightness-95 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FolderOpen size={13} />
+            打开本地快照文件夹
+          </button>
+        </div>
+      </div>
+
+      {snapshots.length === 0 ? (
+        <div className="mt-2 text-[12px] text-[var(--text-muted)]">
+          当天还没有保存地图快照。跑图或刷闪过程中发现星彩后，任务结束会自动生成带日期的地图快照。
+        </div>
+      ) : (
+        <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
+          {snapshots.map((snap) => {
+            const url = dataUrls[snap.id];
+            return (
+              <button
+                key={snap.id}
+                type="button"
+                onClick={() => url && setModal(snap)}
+                title="点击放大查看"
+                className="group w-[208px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-left hover:border-[var(--star-border)] transition-colors cursor-pointer"
+              >
+                <div className="relative w-full h-[118px] bg-[#101622] flex items-center justify-center overflow-hidden">
+                  {url ? (
+                    <img src={url} alt={`${regionLabel(snap.region)} 星彩地图快照`} className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform" />
+                  ) : (
+                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                      {failed[snap.id] ? "快照文件不可用" : loading ? "正在读取..." : "暂无预览"}
+                    </span>
+                  )}
+                  <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/65 text-[11px] font-medium text-[#FFE08A]">
+                    {regionLabel(snap.region)} · {snap.markerCount} 处星彩
+                  </span>
+                  {url && (
+                    <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-lg bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                      <Maximize2 size={13} />
+                    </span>
+                  )}
+                </div>
+                <div className="px-2.5 py-2">
+                  <div className="text-[12px] text-[var(--text-primary)] truncate" title={snap.routeName}>
+                    {snap.routeName || "自动任务"}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular">
+                    保存时间：{displayTime(snap.createdAt)}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {modal && dataUrls[modal.id] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="星彩地图快照高清预览"
+          onClick={() => setModal(null)}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6"
+        >
+          <div className="relative max-w-[94vw] max-h-[92vh] flex flex-col items-center gap-2" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={dataUrls[modal.id]}
+              alt={`${regionLabel(modal.region)} 星彩地图快照`}
+              className="max-w-[92vw] max-h-[82vh] rounded-xl shadow-2xl border border-white/20 object-contain"
+            />
+            <div className="text-[12.5px] text-[#E2E8F0] bg-black/55 px-3 py-1 rounded-full">
+              {modal.gameDay} · {regionLabel(modal.region)} · 发现 {modal.markerCount} 处星彩 · 保存于 {displayTime(modal.createdAt)}
+            </div>
+            <button
+              type="button"
+              onClick={() => setModal(null)}
+              aria-label="关闭预览"
+              className="absolute -top-3 -right-3 w-9 h-9 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center hover:bg-slate-200 cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

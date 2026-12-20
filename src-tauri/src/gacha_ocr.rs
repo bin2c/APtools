@@ -100,6 +100,7 @@ impl GachaOcrManager {
             .arg(&pool_cutoffs_json)
             .arg("--diag-dir")
             .arg(&diag_dir)
+            .env("APTOOLS_COUNT_THREES", "1")
             .env("PYTHONIOENCODING", "utf-8")
             .env("PYTHONUTF8", "1")
             .stdin(Stdio::piped())
@@ -192,6 +193,9 @@ impl GachaOcrManager {
                     continue;
                 };
                 let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if let Some(summary) = val.get("quick") {
+                    let _ = app.emit("gacha-quick-result", summary);
+                }
                 let mut merge_error = None;
                 if msg_type == "records" {
                     let result = serde_json::from_value::<Vec<GachaRecord>>(val["records"].clone())
@@ -221,7 +225,11 @@ impl GachaOcrManager {
                     },
                     page: val.get("page").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                     collected: val.get("collected").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-                    message: format!("{message} · 新增 {inserted} 条 · 去重 {skipped} 条"),
+                    message: if pool_name == "快速统计" {
+                        format!("快速统计 · {message}")
+                    } else {
+                        format!("{message} · 新增 {inserted} 条 · 去重 {skipped} 条")
+                    },
                 };
                 if let Ok(mut g) = status_ref.lock() {
                     *g = next.clone();

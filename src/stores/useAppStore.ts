@@ -80,7 +80,7 @@ interface AppStoreState {
   applyActiveAccountChange: (settings: AppSettings) => Promise<void>;
   runFullAccountSync: () => Promise<void>;
   cancelFullAccountSync: () => Promise<void>;
-  pauseAllTasks: (backendPaused?: string[]) => Promise<void>;
+  pauseAllTasks: (backendPaused?: string[]) => Promise<string[]>;
   setStaminaProfile: (profile: StaminaProfile) => void;
   saveStaminaProfile: (profile: StaminaProfile, toast?: string) => Promise<void>;
   setStaminaSync: (sync: StaminaSyncStatus) => void;
@@ -136,7 +136,6 @@ const VALID_MODULES: ReadonlySet<NavModuleId> = new Set([
   "star_calendar",
   "character",
   "equipment",
-  "stamina",
   "autotask",
   "gamedata",
   "logs",
@@ -159,7 +158,8 @@ let accountSyncCancelRequested = false;
 function readInitialModule(): NavModuleId {
   try {
     if (typeof sessionStorage !== "undefined") {
-      const saved = sessionStorage.getItem(MODULE_SESSION_KEY) as NavModuleId | null;
+      const saved = sessionStorage.getItem(MODULE_SESSION_KEY) as NavModuleId | "automation" | null;
+      if (saved === "automation") return "autotask";
       if (saved && VALID_MODULES.has(saved)) return saved;
     }
   } catch {
@@ -549,6 +549,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       get().appendLog("system", msg, "warn");
       get().notify(msg);
     }
+    return labels;
   },
 
   async cancelFullAccountSync() {

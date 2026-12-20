@@ -9,7 +9,7 @@ use crate::models::{
     AccountProfileSummary, AlarmRule, AppSettings, AutoTaskCheckpoint, CoverageStroke,
     CustomRouteMap, GachaAccountSummary, GachaImportResult, GachaRecord, KiboProgressEntry,
     MapCoverageData, RouteLine, ScheduleTask, StaminaProfile, StarCalendarDayEntry,
-    WeeklyResourceSnapshot,
+    StarCalendarSnapshot, StarMapMarker, WeeklyResourceSnapshot,
 };
 
 pub fn normalize_uid(raw: &str) -> String {
@@ -127,6 +127,14 @@ impl Database {
                 PRIMARY KEY (uid, record_id, reward_index)
             );
 
+            CREATE TABLE IF NOT EXISTS gacha_ocr_order (
+                uid TEXT NOT NULL, record_id TEXT NOT NULL, reward_index INTEGER NOT NULL,
+                draw_order INTEGER NOT NULL,
+                PRIMARY KEY(uid, record_id, reward_index),
+                FOREIGN KEY(uid, record_id, reward_index)
+                    REFERENCES gacha_records_v2(uid, record_id, reward_index) ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS idx_gacha_v2_uid_type_time
                 ON gacha_records_v2(uid, gacha_type, pulled_at_unix, record_id, reward_index);
 
@@ -170,6 +178,36 @@ impl Database {
                 game_day TEXT NOT NULL,
                 detected_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS star_map_markers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uid TEXT NOT NULL DEFAULT 'default',
+                game_day TEXT NOT NULL,
+                region TEXT NOT NULL,
+                x REAL NOT NULL,
+                y REAL NOT NULL,
+                score REAL NOT NULL DEFAULT 0,
+                route_id TEXT NOT NULL DEFAULT '',
+                route_name TEXT NOT NULL DEFAULT '',
+                detected_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_star_map_markers_uid_day
+                ON star_map_markers(uid, game_day);
+
+            CREATE TABLE IF NOT EXISTS star_calendar_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uid TEXT NOT NULL DEFAULT 'default',
+                game_day TEXT NOT NULL,
+                region TEXT NOT NULL,
+                marker_count INTEGER NOT NULL DEFAULT 0,
+                file_path TEXT NOT NULL,
+                route_name TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_star_snapshots_uid_file
+                ON star_calendar_snapshots(uid, file_path);
 
             CREATE TABLE IF NOT EXISTS custom_route_maps (
                 id TEXT PRIMARY KEY,
@@ -370,7 +408,7 @@ impl Database {
         }
 
         conn.execute(
-            "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '9')",
+            "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('schema_version', '10')",
             [],
         )?;
         Ok(())
@@ -974,6 +1012,205 @@ impl Database {
         Ok(count as u32)
     }
 
+    pub fn insert_star_map_marker_for_uid(
+        &self,
+        raw_uid: &str,
+        region: &str,
+        x: f64,
+        y: f64,
+        score: f64,
+        route_id: &str,
+        route_name: &str,
+        detected_at: &str,
+    ) -> Result<Option<StarMapMarker>, DbError> {
+        let uid = normalize_uid(raw_uid);
+        let region = region.trim();
+        if region.is_empty() || !x.is_finite() || !y.is_finite() {
+            return Ok(None);
+        }
+        let (detected_at, when) = normalize_rfc3339_or_now(detected_at);
+        let game_day = game_day_for_utc(when);
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let existing = {
+            let mut stmt = conn.prepare(
+                "SELECT x, y, detected_at FROM star_map_markers WHERE uid = ?1 AND region = ?2
+                 AND game_day = ?3 AND CASE WHEN route_id GLOB 'egg:[2-9]:*' THEN substr(route_id,1,6) WHEN route_id LIKE 'egg:%' THEN 'egg:' ELSE '' END = ?4",
+            )?;
+            let group = match route_id.as_bytes() {
+                [b'e', b'g', b'g', b':', b'2'..=b'9', b':', ..] => &route_id[..6],
+                _ if route_id.starts_with("egg:") => "egg:",
+                _ => "",
+            };
+            let rows = stmt.query_map(params![uid, region, game_day, group], |row| {
+                Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?, row.get::<_, String>(2)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            out
+        };
+        for (ex, ey, at) in existing {
+            if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(&at) {
+                let ex_when = parsed.with_timezone(&chrono::Utc);
+                let close_in_time = (ex_when - when).num_milliseconds().abs() <= 60_000;
+                let close_in_space = ((ex - x).powi(2) + (ey - y).powi(2)).sqrt() <= 120.0;
+                if close_in_time && close_in_space {
+                    return Ok(None);
+                }
+            }
+        }
+        conn.execute(
+            "INSERT INTO star_map_markers
+             (uid, game_day, region, x, y, score, route_id, route_name, detected_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![uid, game_day, region, x, y, score, route_id, route_name, detected_at],
+        )?;
+        Ok(Some(StarMapMarker {
+            id: conn.last_insert_rowid(),
+            uid,
+            game_day,
+            region: region.to_string(),
+            x,
+            y,
+            score,
+            route_id: route_id.to_string(),
+            route_name: route_name.to_string(),
+            detected_at,
+        }))
+    }
+
+    pub fn list_star_map_markers_for_uid(
+        &self,
+        raw_uid: &str,
+        game_day: Option<&str>,
+    ) -> Result<Vec<StarMapMarker>, DbError> {
+        let uid = normalize_uid(raw_uid);
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, uid, game_day, region, x, y, score, route_id, route_name, detected_at
+             FROM star_map_markers
+             WHERE uid = ?1 AND (?2 IS NULL OR game_day = ?2)
+             ORDER BY detected_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![uid, game_day], |row| {
+            Ok(StarMapMarker {
+                id: row.get(0)?,
+                uid: row.get(1)?,
+                game_day: row.get(2)?,
+                region: row.get(3)?,
+                x: row.get(4)?,
+                y: row.get(5)?,
+                score: row.get(6)?,
+                route_id: row.get(7)?,
+                route_name: row.get(8)?,
+                detected_at: row.get(9)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn purge_expired_star_map_markers(&self, first_active_day: &str) -> Result<usize, DbError> {
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        Ok(conn.execute(
+            "DELETE FROM star_map_markers WHERE game_day < ?1",
+            params![first_active_day],
+        )?)
+    }
+
+    pub fn clear_star_map_markers_for_uid(
+        &self,
+        raw_uid: &str,
+        game_day: Option<&str>,
+    ) -> Result<usize, DbError> {
+        let uid = normalize_uid(raw_uid);
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let changed = conn.execute(
+            "DELETE FROM star_map_markers WHERE uid = ?1 AND (?2 IS NULL OR game_day = ?2)",
+            params![uid, game_day],
+        )?;
+        Ok(changed)
+    }
+
+    pub fn upsert_star_calendar_snapshot_for_uid(
+        &self,
+        raw_uid: &str,
+        game_day: &str,
+        region: &str,
+        marker_count: u32,
+        file_path: &str,
+        route_name: &str,
+        created_at: &str,
+    ) -> Result<StarCalendarSnapshot, DbError> {
+        let uid = normalize_uid(raw_uid);
+        let (created_at, created_when) = normalize_rfc3339_or_now(created_at);
+        let day = if game_day.trim().is_empty() { game_day_for_utc(created_when) } else { game_day.trim().to_string() };
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        conn.execute(
+            "INSERT INTO star_calendar_snapshots
+             (uid, game_day, region, marker_count, file_path, route_name, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(uid, file_path) DO UPDATE SET
+               game_day = excluded.game_day,
+               region = excluded.region,
+               marker_count = excluded.marker_count,
+               route_name = excluded.route_name,
+               created_at = excluded.created_at",
+            params![uid, day, region, marker_count as i64, file_path, route_name, created_at],
+        )?;
+        let id: i64 = conn.query_row(
+            "SELECT id FROM star_calendar_snapshots WHERE uid = ?1 AND file_path = ?2",
+            params![uid, file_path],
+            |row| row.get(0),
+        )?;
+        Ok(StarCalendarSnapshot {
+            id,
+            uid,
+            game_day: day,
+            region: region.to_string(),
+            marker_count,
+            file_path: file_path.to_string(),
+            route_name: route_name.to_string(),
+            created_at,
+        })
+    }
+
+    pub fn list_star_calendar_snapshots_for_uid(
+        &self,
+        raw_uid: &str,
+        game_day: Option<&str>,
+    ) -> Result<Vec<StarCalendarSnapshot>, DbError> {
+        let uid = normalize_uid(raw_uid);
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, uid, game_day, region, marker_count, file_path, route_name, created_at
+             FROM star_calendar_snapshots
+             WHERE uid = ?1 AND (?2 IS NULL OR game_day = ?2)
+             ORDER BY created_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![uid, game_day], |row| {
+            Ok(StarCalendarSnapshot {
+                id: row.get(0)?,
+                uid: row.get(1)?,
+                game_day: row.get(2)?,
+                region: row.get(3)?,
+                marker_count: row.get::<_, i64>(4)?.max(0) as u32,
+                file_path: row.get(5)?,
+                route_name: row.get(6)?,
+                created_at: row.get(7)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     pub fn list_custom_route_maps(&self) -> Result<Vec<CustomRouteMap>, DbError> {
         let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
         let mut stmt = conn.prepare(
@@ -1083,8 +1320,19 @@ impl Database {
                game_day = excluded.game_day,
                mount_radius = excluded.mount_radius,
                strokes_json = excluded.strokes_json,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at
+             WHERE excluded.game_day >= map_coverage.game_day",
             params![region, today, mount_radius, strokes_json, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_stale_map_coverage(&self, today: &str) -> Result<(), DbError> {
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        conn.execute(
+            "UPDATE map_coverage SET game_day = ?1, strokes_json = '[]'
+             WHERE game_day < ?1",
+            params![today],
         )?;
         Ok(())
     }
@@ -1138,9 +1386,11 @@ impl Database {
                     let minute = rec.pulled_at_unix.div_euclid(60) * 60;
                     let existing: i32 = tx.query_row(
                         "SELECT count(*) FROM gacha_records_v2
-                         WHERE uid = ?1 AND gacha_type = ?2 AND item_type = ?3 AND item_id = ?4
+                         WHERE uid = ?1 AND gacha_type = ?2
+                         AND (CASE WHEN ?7 = 3 AND ?3 = 0 AND ?4 = 0 THEN stars = 3
+                                   ELSE item_type = ?3 AND item_id = ?4 END)
                          AND pulled_at_unix >= ?5 AND pulled_at_unix < ?6",
-                        params![rec.uid, rec.gacha_type, rec.item_type, rec.item_id, minute, minute + 60],
+                        params![rec.uid, rec.gacha_type, rec.item_type, rec.item_id, minute, minute + 60, rec.stars],
                         |row| row.get(0),
                     )?;
                     if existing > rec.reward_index {
@@ -1167,6 +1417,32 @@ impl Database {
                     inserted += 1;
                 } else {
                     skipped += 1;
+                }
+            }
+        }
+        // The scanner sends each pool oldest first. Update even on deduplicated
+        // scans, but only when all keys of a timestamp match the stored rows.
+        if merge_ocr {
+            let mut groups = std::collections::HashMap::new();
+            for rec in records {
+                groups.entry((&rec.uid, rec.gacha_type, rec.pulled_at_unix))
+                    .or_insert_with(Vec::new).push(rec);
+            }
+            let mut keys = tx.prepare(
+                "SELECT record_id, reward_index FROM gacha_records_v2
+                 WHERE uid=?1 AND gacha_type=?2 AND pulled_at_unix=?3 AND source='ocr-scan'")?;
+            let mut put = tx.prepare(
+                "INSERT OR REPLACE INTO gacha_ocr_order(uid,record_id,reward_index,draw_order)
+                 VALUES (?1,?2,?3,?4)")?;
+            for ((user, pool, ts), group) in groups {
+                if group.len() < 2 { continue; }
+                let mut stored = keys.query_map(params![user, pool, ts], |row|
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?)))?
+                    .collect::<Result<std::collections::HashSet<_>, _>>()?;
+                if stored.len() != group.len() || !group.iter().all(|r|
+                    stored.remove(&(r.record_id.clone(), r.reward_index))) { continue; }
+                for (pos, rec) in group.iter().enumerate() {
+                    put.execute(params![user, rec.record_id, rec.reward_index, pos as i64])?;
                 }
             }
         }
@@ -1240,7 +1516,13 @@ impl Database {
                     item_type, item_id, item_name, stars, pulled_at_unix, display_time_utc8, source
              FROM gacha_records_v2
              WHERE uid = ?1
-             ORDER BY pulled_at_unix ASC, CAST(record_id AS INTEGER) ASC, reward_index ASC",
+             ORDER BY pulled_at_unix ASC,
+                 CASE WHEN source = 'ocr-scan' THEN 1 ELSE 0 END,
+                 CASE WHEN source = 'ocr-scan' THEN COALESCE(
+                    (SELECT draw_order FROM gacha_ocr_order AS o
+                     WHERE o.uid = gacha_records_v2.uid AND o.record_id = gacha_records_v2.record_id
+                       AND o.reward_index = gacha_records_v2.reward_index), rowid)
+                 ELSE CAST(record_id AS INTEGER) END, reward_index ASC",
         )?;
         let rows = stmt.query_map(params![uid], |row| {
             Ok(GachaRecord {
@@ -1804,12 +2086,22 @@ impl Database {
     }
 }
 
+fn normalize_rfc3339_or_now(raw: &str) -> (String, chrono::DateTime<chrono::Utc>) {
+    let when = chrono::DateTime::parse_from_rfc3339(raw.trim())
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+        .unwrap_or_else(|_| chrono::Utc::now());
+    (when.to_rfc3339(), when)
+}
+
+fn game_day_for_utc(when: chrono::DateTime<chrono::Utc>) -> String {
+    use chrono::{Duration, FixedOffset};
+    let bjt = FixedOffset::east_opt(8 * 3600).expect("valid UTC+8 offset");
+    (when.with_timezone(&bjt) - Duration::hours(4)).format("%Y-%m-%d").to_string()
+}
+
 /// Returns current Azur Promilia game day in UTC+8 using 04:00 reset boundary.
 pub fn current_game_day_bjt() -> String {
-    use chrono::{Duration, FixedOffset, Utc};
-    let bjt = FixedOffset::east_opt(8 * 3600).expect("valid UTC+8 offset");
-    let shifted = Utc::now().with_timezone(&bjt) - Duration::hours(4);
-    shifted.format("%Y-%m-%d").to_string()
+    game_day_for_utc(chrono::Utc::now())
 }
 
 /// Returns current Azur Promilia ISO game week (YYYY-Www) using Monday 04:00 UTC+8 boundary.
@@ -1931,6 +2223,40 @@ mod tests {
     }
 
     #[test]
+    fn game_day_reset_clears_live_map_records_but_preserves_calendar_and_new_records() {
+        let db = Database::open_in_memory().unwrap();
+        let parse_utc = |time: &str| {
+            chrono::DateTime::parse_from_rfc3339(time).unwrap().with_timezone(&chrono::Utc)
+        };
+        let before = "2026-12-20T03:59:59+08:00";
+        let after = "2026-12-20T04:00:00+08:00";
+        let previous_day = game_day_for_utc(parse_utc(before));
+        let today = game_day_for_utc(parse_utc(after));
+        assert_eq!(previous_day, "2026-12-19");
+        assert_eq!(today, "2026-12-20");
+        db.record_star_detection(Some("xysg"), Some(100.0), Some(200.0), 0.95, &previous_day).unwrap();
+        db.insert_star_map_marker_for_uid("default", "xysg", 100.0, 200.0, 0.95, "", "", before).unwrap();
+        db.insert_star_map_marker_for_uid("default", "fls", 300.0, 400.0, 0.97, "", "", after).unwrap();
+        let strokes = [CoverageStroke { x: 12.0, y: 34.0, radius_m: 55.0 }];
+        db.save_map_coverage("xysg", &previous_day, 55.0, &strokes).unwrap();
+        db.save_map_coverage("fls", &today, 65.0, &strokes).unwrap();
+
+        db.clear_stale_map_coverage(&today).unwrap();
+        assert_eq!(db.purge_expired_star_map_markers(&today).unwrap(), 1);
+        assert_eq!(db.count_star_detections_for_day(&today).unwrap(), 0);
+        assert_eq!(db.count_star_detections_for_day(&previous_day).unwrap(), 1);
+        let markers = db.list_star_map_markers_for_uid("default", None).unwrap();
+        assert_eq!(markers.len(), 1);
+        assert_eq!(markers[0].region, "fls");
+        db.save_map_coverage("xysg", &previous_day, 55.0, &strokes).unwrap();
+        assert!(db.load_map_coverage("xysg", &previous_day).unwrap().strokes.is_empty());
+        let reset_coverage = db.load_map_coverage("xysg", &today).unwrap();
+        assert!(reset_coverage.strokes.is_empty());
+        assert_eq!(reset_coverage.mount_radius, 55.0);
+        assert_eq!(db.load_map_coverage("fls", &today).unwrap().strokes.len(), 1);
+    }
+
+    #[test]
     fn gacha_records_deduplicate_by_composite_key_and_preserve_order() {
         let db = Database::open_in_memory().expect("open in-memory db");
         let batch = vec![
@@ -2022,6 +2348,19 @@ mod tests {
         let cutoffs = db.get_latest_gacha_unix_by_pool("test").unwrap();
         assert_eq!(cutoffs.get(&9), Some(&1795711862));
         assert_eq!(cutoffs.get(&1), Some(&1795711860));
+
+        let mut count_only = batch[0].clone();
+        count_only.item_type = 0;
+        count_only.item_id = 0;
+        count_only.record_id = "ocr-9-1795711860-0".into();
+        let counts: Vec<_> = (0..3).map(|index| {
+            let mut row = count_only.clone();
+            row.reward_index = index;
+            row
+        }).collect();
+        let merged = db.merge_gacha_ocr_records(&counts).unwrap();
+        assert_eq!((merged.inserted, merged.skipped), (1, 2));
+        assert_eq!(db.merge_gacha_ocr_records(&counts).unwrap().inserted, 0);
     }
 
     #[test]

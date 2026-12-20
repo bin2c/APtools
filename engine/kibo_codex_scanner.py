@@ -170,13 +170,17 @@ def normalize_codex_code(raw: str) -> str | None:
         .replace("，", ".")
         .replace("·", ".")
     )
-    m = re.search(r"NO[.\-·\s]*(\d+[A-Z]?)", s)
+    m = re.search(r"NO[.\-·\s]*(\d{1,3}[A-Z]?)", s)
     if m:
-        return f"NO.{m.group(1)}"
+        num = int(re.match(r"\d+", m.group(1)).group(0))
+        if 1 <= num <= 350:
+            return f"NO.{m.group(1)}"
     # Fallback when 'NO' prefix got clipped (e.g., '. 1 小芽狐' or '9 河狸大师')
-    m2 = re.match(r"^[.\-·,，]*(\d{1,3}[A-Z]?)(?=[\u4e00-\u9fff])", s)
+    m2 = re.match(r"^[.\-·,，]*(\d{1,3}[A-Z]?)(?=[\u4e00-\u9fff?？])", s)
     if m2:
-        return f"NO.{m2.group(1)}"
+        num = int(re.match(r"\d+", m2.group(1)).group(0))
+        if 1 <= num <= 350:
+            return f"NO.{m2.group(1)}"
     return None
 
 
@@ -366,6 +370,11 @@ def parse_potential_mission(
     return 0, 0, pot_rank
 
 
+def _is_locked_hint_text(raw: str) -> bool:
+    txt = re.sub(r"\s+", "", raw or "")
+    return any(k in txt for k in ("解锁该条目", "相遇解锁", "与奇波相遇", "未解锁", "解锁"))
+
+
 def inspect_detail_frame(
     frame: np.ndarray,
     ocr: BoxOcrWorker,
@@ -377,8 +386,12 @@ def inspect_detail_frame(
     codex_no, name = parse_title_text(title_text, fallback_code=fallback_code)
 
     lock_crop = _crop_norm(frame, BOX_LOCK_HINT)
-    lock_txt = re.sub(r"\s+", "", ocr.recognize(lock_crop, scale=1.4).get("text", ""))
-    is_locked = "解锁该条目" in lock_txt or "相遇解锁" in lock_txt
+    lock_txt = ocr.recognize(lock_crop, scale=1.5).get("text", "")
+    is_locked = _is_locked_hint_text(lock_txt) or ("?" in (title_text or "") or "？" in (title_text or ""))
+    if not is_locked and not name:
+        from ocr_core import enhance
+        lock_txt_enh = ocr.recognize(enhance(lock_crop), scale=2.2).get("text", "")
+        is_locked = _is_locked_hint_text(lock_txt_enh)
 
     if is_locked:
         return {
@@ -621,7 +634,15 @@ def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
             if (code == old_code and name == old_name
                     and cv2.absdiff(panel, old_panel).mean() < 6
                     and cv2.absdiff(bond, old_bond).mean() < 5):
-                if name or "解锁" in ocr.recognize(_crop_norm(frame, BOX_LOCK_HINT), scale=1.5).get("text", ""):
+                if name or "?" in title or "？" in title:
+                    return frame, title
+                lock_crop = _crop_norm(frame, BOX_LOCK_HINT)
+                lock_txt = ocr.recognize(lock_crop, scale=1.6).get("text", "")
+                if _is_locked_hint_text(lock_txt):
+                    return frame, title
+                from ocr_core import enhance
+                lock_txt_enh = ocr.recognize(enhance(lock_crop), scale=2.2).get("text", "")
+                if _is_locked_hint_text(lock_txt_enh):
                     return frame, title
         else:
             deadline = min(hard_limit, max(deadline, time.monotonic() + 0.85))
@@ -630,25 +651,54 @@ def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
 
 
 # The expandable 图鉴选择 panel has its own grid, distinct from the initial 图志 list.
-PANEL_PAGES = 9  # One selected marker and eight dots in the recorded panel.
+PANEL_PAGES = 9  # Default page count; dynamically extended if more page dots are detected.
+_DETECTED_PANEL_PAGES = PANEL_PAGES
 ROW_ORDER = (0, 2, 1)
 ROW_Y = (494, 724, 954)
 EXPAND_BUTTON = (2218 / 2560, 1275 / 1440)
 
 
 def _panel_page(frame):
-    """Read the white active-page pill only when the panel header is visible."""
+    """Read the white active-page pill only when the panel header is visible.
+
+    Supports both the classic 9-page dot bar and dynamically expanded page counts
+    (e.g. 10+ pages as the game adds more Kibos).
+    """
+    global _DETECTED_PANEL_PAGES
     title = _crop_norm(frame, (1200/2560, 229/1440, 1360/2560, 260/1440))
     if cv2.cvtColor(title, cv2.COLOR_BGR2GRAY).std() < 20:
         return None
-    bar = _crop_norm(frame, (1130/2560, 1220/1440, 1400/2560, 1254/1440))
-    gray = cv2.resize(cv2.cvtColor(bar, cv2.COLOR_BGR2GRAY), (270, 34))
-    stats = cv2.connectedComponentsWithStats((gray > 237).astype(np.uint8))[2]
-    for x, y, width, height, _ in stats[1:]:
-        if 41 <= width <= 56 and 4 <= height <= 12 and abs(y + height / 2 - 16) <= 4:
-            index = (x + width / 2 - 55.5) / 15.35
-            if abs(index - round(index)) < 0.3 and 0 <= round(index) < PANEL_PAGES:
-                return round(index)
+    bar = _crop_norm(frame, (1080/2560, 1220/1440, 1480/2560, 1254/1440))
+    gray = cv2.resize(cv2.cvtColor(bar, cv2.COLOR_BGR2GRAY), (400, 34))
+    # Find bright active pill
+    pill_stats = cv2.connectedComponentsWithStats((gray > 232).astype(np.uint8))[2]
+    pill = None
+    for x, y, width, height, _ in pill_stats[1:]:
+        if 36 <= width <= 60 and 4 <= height <= 14 and abs(y + height / 2 - 16) <= 5:
+            pill = (x, y, width, height)
+            break
+    if pill is None:
+        return None
+    px, py, pw, ph = pill
+    pill_cx = px + pw / 2.0
+    # Try counting all indicator elements (inactive dots + active pill) for dynamic page count
+    all_stats = cv2.connectedComponentsWithStats((gray > 145).astype(np.uint8))[2]
+    markers: list[tuple[float, bool]] = []
+    for x, y, width, height, area in all_stats[1:]:
+        if 4 <= height <= 14 and abs(y + height / 2 - 16) <= 5 and 4 <= width <= 60 and area >= 16:
+            cx = x + width / 2.0
+            is_pill = abs(cx - pill_cx) <= 12 and width >= 30
+            markers.append((cx, is_pill))
+    markers.sort(key=lambda m: m[0])
+    if 6 <= len(markers) <= 20 and sum(1 for _, flag in markers if flag) == 1:
+        _DETECTED_PANEL_PAGES = max(PANEL_PAGES, len(markers))
+        for idx, (_, flag) in enumerate(markers):
+            if flag:
+                return idx
+    # Fallback to calibrated 9-page coordinate formula (shifted +50px because crop starts at x=1080 vs 1130)
+    index = (pill_cx - 105.5) / 15.35
+    if abs(index - round(index)) < 0.35 and 0 <= round(index) < _DETECTED_PANEL_PAGES:
+        return round(index)
     return None
 
 
@@ -843,9 +893,9 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
     if done:
         # Earlier OCR gaps should not send an interrupted scan back to page one.
         target_page = max(start_page, max(done) // 24)
-        if target_page >= PANEL_PAGES:
-            raise RuntimeError("断点页码超出图鉴范围，请重新扫描")
-        if target_page < PANEL_PAGES - 1 and all(
+        if target_page >= _DETECTED_PANEL_PAGES:
+            target_page = max(0, _DETECTED_PANEL_PAGES - 1)
+        if target_page < _DETECTED_PANEL_PAGES - 1 and all(
             slot in done for slot in range(target_page * 24, (target_page + 1) * 24)
         ):
             target_page += 1
@@ -918,7 +968,7 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
         if code in skip_set:
             skipped_slots.add(position)
             return
-        if not code or code in seen or (catalog and code not in catalog):
+        if not code or code in seen:
             return
         flush()
         seen.add(code)
@@ -943,8 +993,11 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
             return slot in done or slot in skipped_slots
 
         def destinations():
-            yield from range(target_page, PANEL_PAGES)
-            if deferred and (not expected_codes or set(expected_codes) - seen - skip_set):
+            p = target_page
+            while p < _DETECTED_PANEL_PAGES:
+                yield p
+                p += 1
+            if deferred:
                 emit({"type": "status", "message": "已到末页，回查未核实的卡位"})
                 yield from sorted(deferred, reverse=True)
 
@@ -959,14 +1012,10 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                 direction = 1 if page < destination else -1
                 page, panel = _change_panel_page(cap, hwnd, stop_flag, page, direction)
             for row in ROW_ORDER:
-                if restored and expected_codes and all(code in seen or code in skip_set for code in expected_codes):
-                    reached_end = True
-                    break
                 if len(seen) >= max_cards or stop_flag.is_set():
                     break
                 base = page * 24 + row * 8
-                expected = min(8, max(0, len(catalog) - base)) if catalog else 8
-                if expected and all(accounted(base + slot) for slot in range(expected)):
+                if all(accounted(base + slot) for slot in range(8)):
                     continue
                 if panel is None and page == 0 and row == 0 and not done and page not in deferred:
                     title, origin, count = initial, FIRST_CARD_X, 8
@@ -976,10 +1025,10 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                         if opened != page:
                             raise RuntimeError(f"展开后页码变化，预期第 {page+1} 页，实际第 {opened+1} 页")
                     count = _row_size(panel, row)
-                    if count < expected:
-                        deferred.add(page)
                     if not count:
                         _log(f"empty page={page+1} row={row+1}")
+                        continue
+                    if all(accounted(base + slot) for slot in range(count)):
                         continue
                     selected, panel = _select_row(cap, ocr, hwnd, stop_flag, panel, row, count, page)
                     if selected is None:
@@ -1014,7 +1063,7 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
                             continue
                         frame, title = result
                         current, _ = parse_title_text(title)
-                        if current in seen or (catalog and current not in catalog):
+                        if current in seen:
                             _log(f"duplicate code={current} at slot={slot+1}, retry={attempt}")
                             continue
                         _log(f"page={page+1} row={row+1} slot={slot+1} code={current} retry={attempt}")

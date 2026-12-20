@@ -1003,6 +1003,50 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
       },
     ],
   },
+  {
+    id: "104001",
+    name: "源千代",
+    rarity: 5,
+    elements: ["暗"],
+    role: "猛攻",
+    damageType: "直伤爆发",
+    summary: "暗属性五星爆发主C（星原档案室实装），专属搭档奇波为薄金鬼，毕业武器暗华缭乱 + 专属灵子斩尽妖影。",
+    mechanismNote: "高爆发暗属性站场/速切输出，配合藏锋破势 4 件套与暗属性增益奇波放大爆发窗口。",
+    ...loadout("104001"),
+    kiboStatPriority: "暴击率 / 暴伤 ＞ 攻击力% ＞ 暗属性伤害",
+    kiboFactorPriority: "奇波因子：超凡 + 大力士 / 暗增益协同",
+    materials: {
+      elementCrystal: "暗属性微粒 / 结晶",
+      bossMaterialSource: "危机讨伐首领突破材料",
+      sigilDomain: "千锤百炼灵粹副本 + 尤尼（银币）",
+      currencyNote: "数据同步自星原档案室（promilia.wiki）",
+    },
+    teamExample: "源千代 + 兰香子 + 姬瑟贝露 / 艾妮丝",
+    dpsTierNote: "暗系五星爆发主C：配队围绕暗印记/增幅（兰香子）与破势（姬瑟贝露）或生存赋予（艾妮丝）构建。",
+    teammates: [
+      {
+        characterId: "101014",
+        name: "兰香子",
+        slotRole: "暗冰增幅 · 团队增益",
+        synergyReason: "提供暗属性增益与印记衔接，直接拉高源千代爆发上限。",
+        kiboLoadout: teammatePets("101014"),
+      },
+      {
+        characterId: "112001",
+        name: "姬瑟贝露",
+        slotRole: "暗雷破坏 · 快速破势",
+        synergyReason: "负责击破高韧性首领护盾，为源千代创造失衡爆发窗口。",
+        kiboLoadout: teammatePets("112001"),
+      },
+      {
+        characterId: "112002",
+        name: "艾妮丝",
+        slotRole: "生存赋予 · 治疗护航",
+        synergyReason: "提供稳定治疗与续航容错。",
+        kiboLoadout: teammatePets("112002"),
+      },
+    ],
+  },
 ];
 
 export const ASCENSION_STAGES = [

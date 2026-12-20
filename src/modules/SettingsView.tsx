@@ -278,49 +278,19 @@ export function SettingsView() {
                     点击右上角关闭按钮时
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    {settings.closeToTray
-                      ? "最小化到系统托盘：体力倒计时、闹钟提醒与特殊奇波监控继续驻留，点托盘图标恢复窗口"
-                      : "直接退出程序：后台监控、自动任务与画面识别会立即停止"}
+                    {settings.rememberCloseChoice ? "已记住关闭方式，可选择每次询问来恢复弹窗。" : "每次点叉时，可选择完全退出或最小化到托盘。"}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void updateSettings({ closeToTray: false })}
-                    className="h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor:
-                        !settings.closeToTray ? "var(--bg-active)" : "transparent",
-                      borderColor: !settings.closeToTray
-                        ? "var(--accent)"
-                        : "var(--border-subtle)",
-                      color: !settings.closeToTray
-                        ? "var(--accent)"
-                        : "var(--text-secondary)",
-                    }}
-                  >
-                    <Power className="w-3.5 h-3.5" />
-                    <span>直接退出</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void updateSettings({ closeToTray: true })}
-                    className="h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor: settings.closeToTray
-                        ? "var(--bg-active)"
-                        : "transparent",
-                      borderColor: settings.closeToTray
-                        ? "var(--accent)"
-                        : "var(--border-subtle)",
-                      color: settings.closeToTray
-                        ? "var(--accent)"
-                        : "var(--text-secondary)",
-                    }}
-                  >
-                    <Minimize2 className="w-3.5 h-3.5" />
-                    <span>最小化到托盘</span>
-                  </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {([["每次询问", null], ["完全退出", false], ["最小化到托盘", true]] as const).map(([label, tray]) => {
+                    const selected = tray === null ? !settings.rememberCloseChoice : settings.rememberCloseChoice && settings.closeToTray === tray;
+                    return <button key={label} type="button" aria-pressed={selected}
+                      onClick={() => void updateSettings(tray === null ? { rememberCloseChoice: false } : { rememberCloseChoice: true, closeToTray: tray })}
+                      className="h-8 px-3 rounded-md border text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                      style={{ backgroundColor: selected ? "var(--bg-active)" : "transparent", borderColor: selected ? "var(--accent)" : "var(--border-subtle)", color: selected ? "var(--accent)" : "var(--text-secondary)" }}>
+                      {tray === true ? <Minimize2 size={14}/> : tray === false ? <Power size={14}/> : null}{label}
+                    </button>;
+                  })}
                 </div>
                 <div className="text-[11.5px] text-[var(--text-muted)]">
                   最小化后程序仍在任务栏右下角的系统托盘里（可能收在 ^ 中）；托盘菜单的「完全退出」不受此设置影响，随时可以彻底结束程序。
@@ -339,7 +309,7 @@ export function SettingsView() {
                     全局告警音量
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    控制特殊奇波监控、体力满溢与定时闹钟的默认播放响度
+                    控制特殊奇波监控与定时闹钟的默认播放响度
                   </div>
                 </div>
                 <div className="flex items-center gap-3 w-52">
@@ -366,7 +336,7 @@ export function SettingsView() {
                     夜间免打扰时段
                   </div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    免打扰期间常规体力闹钟仅弹窗不响铃（特殊奇波监控不受影响）
+                    免打扰期间常规闹钟仅弹窗不响铃（特殊奇波监控不受影响）
                   </div>
                 </div>
                 <div className="flex items-center gap-2">

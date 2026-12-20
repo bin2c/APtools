@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "scan_height": 641,
+  "threshold": 0.84,
+  "min_threshold": 0.79,
+  "max_threshold": 0.84,
+  "immediate_score": 0.92,
+  "confirm_distance": 48.0,
+  "confirm_frames": 2,
+  "cooldown_sec": 15.0,
+  "scan_interval_sec": 0.07,
+  "detect_budget_ms": 300.0,
+  "icon_heights": [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 30, 33, 36, 40, 44, 49, 54, 60, 67, 75],
+  "hsv": {"lavender_low": [104, 36, 110], "lavender_high": [155, 255, 255], "gold_low": [11, 44, 128], "gold_high": [40, 255, 255]},
+  "sample_points": 96,
+  "marker_path": "engine/markers/rare-starcolor-lavender.png"
+}

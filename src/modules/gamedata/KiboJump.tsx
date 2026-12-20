@@ -1,23 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, MapPin } from "lucide-react";
 import { useAppStore } from "@/stores/useAppStore";
-import type { KiboCatalogFile, KiboCatalogItem } from "@/types/kibo";
+import type { KiboCatalogItem } from "@/types/kibo";
+import { loadKiboCatalog, useWikiData } from "@/services/wikiData";
 
-let catalogPromise: Promise<KiboCatalogItem[]> | null = null;
+let bundledCatalog: Promise<KiboCatalogItem[]> | undefined;
 
 function loadCatalogOnce(): Promise<KiboCatalogItem[]> {
-  if (!catalogPromise) {
-    catalogPromise = fetch("/kibo-assets/kibo-catalog.json")
-      .then((res) => res.json() as Promise<KiboCatalogFile>)
-      .then((file) => (Array.isArray(file.items) ? file.items : []))
-      .catch(() => []);
-  }
-  return catalogPromise;
+  bundledCatalog ??= loadKiboCatalog().then((catalog) => catalog.items).catch(() => []);
+  return bundledCatalog;
 }
 
 /** 奇波图鉴（名称 → 条目），家园/坐骑板块用它在表里放「地图 / 图鉴」跳转 */
 export function useKiboIndex(): Map<string, KiboCatalogItem> {
   const [items, setItems] = useState<KiboCatalogItem[]>([]);
+  const online = useWikiData().kiboCatalog;
   useEffect(() => {
     let active = true;
     void loadCatalogOnce().then((list) => {
@@ -27,7 +24,7 @@ export function useKiboIndex(): Map<string, KiboCatalogItem> {
       active = false;
     };
   }, []);
-  return useMemo(() => new Map(items.map((item) => [item.name, item])), [items]);
+  return useMemo(() => new Map((online?.items ?? items).map((item) => [item.name, item])), [online, items]);
 }
 
 /**

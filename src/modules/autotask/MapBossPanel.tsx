@@ -8,7 +8,6 @@ import {
   Play,
   RotateCcw,
   Swords,
-  Video,
 } from "lucide-react";
 import {
   autoTaskBridge,
@@ -30,7 +29,8 @@ import {
   type BossCatalogEntry,
   type BossQueueConfig,
 } from "@/utils/bossQueue";
-import { LogActionButton, SwitchRow, TaskLogPanel, TaskStatusBar } from "./autoTaskShared";
+import { LogActionButton, TaskLogPanel, TaskStatusBar } from "./autoTaskShared";
+import { loadKiboCatalog } from "@/services/wikiData";
 
 const ELEMENT_CHIP: Record<string, { bg: string; fg: string }> = {
   火: { bg: "rgba(239, 68, 68, 0.12)", fg: "#dc2626" },
@@ -51,6 +51,9 @@ const REGION_LABEL: Record<string, string> = {
 const BOSS_CLASSES_STORAGE_KEY = "aptools_boss_slot_classes_v1";
 const BOSS_CLASS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "auto", label: "自动识别角色" },
+  { value: "char:ruby", label: "红宝石（先重击→放技能→平A）" },
+  { value: "char:minamoto_chiyo", label: "源千代（放技能→重击→一直平A）" },
+  { value: "char:tushan_xiaoyu", label: "涂山小玉（折扇连招·移植OK-AP）" },
   { value: "onslaught", label: "猛攻（主C长站场）" },
   { value: "break", label: "破坏（重击破防）" },
   { value: "burst", label: "爆发（速切爆发）" },
@@ -82,7 +85,7 @@ interface MapBossPanelProps {
   emergencyHotkey: string;
 }
 
-/** 地图 Boss：独立页面（选怪队列 + 职业策略 + 标定清单 + 自己的日志） */
+/** 地图 Boss：独立页面（选怪队列、职业策略和任务日志） */
 export function MapBossPanel({
   status,
   onStatus,
@@ -118,8 +121,7 @@ export function MapBossPanel({
   // Load official Boss list from kibo-catalog.json and reconcile persisted order
   useEffect(() => {
     let cancelled = false;
-    fetch("/kibo-assets/kibo-catalog.json")
-      .then((res) => res.json())
+    void loadKiboCatalog()
       .then((data: { items?: unknown[] }) => {
         if (cancelled) return;
         const catalog = mapBossCatalog(Array.isArray(data.items) ? data.items : []);
@@ -179,7 +181,7 @@ export function MapBossPanel({
       return;
     }
     const queueSummary = activeQueue.map(s => `${s.order}.${s.boss.name}×${s.rounds}`).join(" → ");
-    const payload = `map_boss:${queueSummary}|classes=${slotClasses.join(",")}`;
+    const payload = `map_boss:${queueSummary}|classes=${slotClasses.join(",")}|loot=0`;
     try {
       const next = await autoTaskBridge.startTask(payload, startStep, false);
       onStatus(next);
@@ -251,12 +253,12 @@ export function MapBossPanel({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 grid-rows-2 lg:grid-rows-1 lg:grid-cols-12 gap-4 overflow-hidden">
         {/* 左：选怪与执行顺序 */}
-        <section className="lg:col-span-7 az-card p-5 flex flex-col gap-3.5 overflow-hidden">
+        <section className="lg:col-span-7 min-h-0 min-w-0 az-card p-4 flex flex-col gap-3 overflow-y-auto">
           <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
             <h3 className="text-[15.5px] font-bold text-[var(--text-primary)]">
-              Boss 刷取选择与执行顺序
+              可选首领 · {visibleEntries.length}
             </h3>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -322,21 +324,10 @@ export function MapBossPanel({
             </div>
           </div>
 
-          <div className="shrink-0 grid grid-cols-2 gap-3 px-3.5 py-2.5 az-subpanel">
-            <SwitchRow
-              label="击败后自动拾取"
-              checked={bossConfig.autoLoot}
-              onChange={(v) => updateBossConfig((prev) => ({ ...prev, autoLoot: v }))}
-            />
-            <SwitchRow
-              label="队列完成后循环"
-              checked={bossConfig.continuousLoop}
-              onChange={(v) => updateBossConfig((prev) => ({ ...prev, continuousLoop: v }))}
-            />
-          </div>
-
           {/* Scrollable Ordered Queue List */}
-          <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5">
+          <div role="region" aria-label="可选首领" tabIndex={0}
+            className="flex-1 min-h-40 overflow-y-scroll overscroll-contain pr-2 space-y-1.5 rounded-lg focus-visible:outline-[var(--accent)]"
+            style={{ scrollbarGutter: "stable" }}>
             {!catalogLoaded ? (
               <div className="py-10 text-center text-[13px] text-[var(--text-muted)]">
                 正在读取首领目录...
@@ -381,6 +372,7 @@ export function MapBossPanel({
                       <button
                         type="button"
                         role="checkbox"
+                        aria-label={boss.name}
                         aria-checked={entry.enabled}
                         onClick={() =>
                           updateBossConfig((prev) => ({
@@ -423,12 +415,10 @@ export function MapBossPanel({
                               {REGION_LABEL[r] ?? r}
                             </span>
                           ))}
-                          {boss.spawnCount > 0 ? (
+                          {boss.spawnCount > 0 && (
                             <span className="text-[11.5px] text-[var(--text-muted)] tabular">
                               {boss.spawnCount} 点位
                             </span>
-                          ) : (
-                            <span className="text-[11.5px] text-[var(--warning)]">待标定位置</span>
                           )}
                         </div>
                       </div>
@@ -508,6 +498,10 @@ export function MapBossPanel({
             )}
           </div>
 
+        </section>
+
+        {/* 右：本任务的日志 */}
+        <div className="lg:col-span-5 min-w-0 min-h-0 flex flex-col gap-3 overflow-y-auto [&>section]:flex-1 [&>section]:min-h-80">
           {/* 出战队伍职业策略（可选，默认全通用） */}
           <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2 text-[12px]">
@@ -553,6 +547,9 @@ export function MapBossPanel({
                 </label>
               ))}
             </div>
+            <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+              提示：主 C 请放 1 号位，辅助位放 2/3 号位（有技能就按；轮换顺序 3 → 2 → 1，1 号位站场平 A 时间为其他两位的 2 倍）。
+            </p>
           </div>
 
           {/* Execution Order Preview Strip */}
@@ -582,10 +579,7 @@ export function MapBossPanel({
               </div>
             )}
           </div>
-        </section>
 
-        {/* 右：本任务的日志 + 标定清单 */}
-        <div className="lg:col-span-5 min-h-0 flex flex-col">
           <TaskLogPanel
             status={status}
             headerExtra={
@@ -609,17 +603,7 @@ export function MapBossPanel({
                 />
               </>
             }
-          >
-            <div className="shrink-0 az-subpanel p-3.5 space-y-1.5 text-[12.5px]">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-                <Video className="w-4 h-4 text-[var(--accent)]" />
-                <span>自动识别与出场顺序</span>
-              </div>
-              <p className="text-[var(--text-secondary)] leading-relaxed">
-                请在大世界显示队伍头像后启动。赋予、增幅先放战技，再依次切破坏、爆发和猛攻。未识别的位置使用通用策略，可手动指定职业。
-              </p>
-            </div>
-          </TaskLogPanel>
+          />
         </div>
       </div>
     </div>

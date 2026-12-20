@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "required": ["version", "scan_height", "threshold", "min_threshold", "max_threshold", "immediate_score", "confirm_distance", "confirm_frames", "cooldown_sec", "scan_interval_sec", "detect_budget_ms", "icon_heights", "hsv", "sample_points", "marker_path"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "minimum": 1},
+    "scan_height": {"type": "integer", "minimum": 240, "maximum": 1440},
+    "threshold": {"type": "number", "minimum": 0, "maximum": 1},
+    "min_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+    "max_threshold": {"type": "number", "minimum": 0, "maximum": 1},
+    "immediate_score": {"type": "number", "minimum": 0, "maximum": 1},
+    "confirm_distance": {"type": "number", "minimum": 0},
+    "confirm_frames": {"type": "integer", "minimum": 1, "maximum": 5},
+    "cooldown_sec": {"type": "number", "minimum": 0},
+    "scan_interval_sec": {"type": "number", "minimum": 0.01, "maximum": 2},
+    "detect_budget_ms": {"type": "number", "minimum": 10, "maximum": 2000},
+    "icon_heights": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 4, "maximum": 256}},
+    "hsv": {"type": "object"},
+    "sample_points": {"type": "integer", "minimum": 8, "maximum": 512},
+    "marker_path": {"type": "string", "minLength": 3}
+  }
+}

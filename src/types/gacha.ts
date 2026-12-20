@@ -62,6 +62,12 @@ export interface LocalBackupFile {
   modifiedAt: string;
 }
 
+export interface GachaHelperInfo {
+  installed: boolean;
+  exePath: string;
+  backupDir: string;
+}
+
 export interface GachaOcrStatus {
   running: boolean;
   state: string;

@@ -14,6 +14,9 @@ import type { StarCalendarDayEntry } from "@/types/app";
 import { nativeBridge } from "@/services/nativeBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import { getGameDayBjt } from "@/utils/gameTime";
+import { StarCalendarSummaryCards } from "@/modules/kibo/StarCalendarSummaryCards";
+import { StarCalendarSnapshotGallery } from "@/modules/kibo/StarCalendarSnapshotGallery";
+import { useStarCalendarSnapshots } from "@/modules/kibo/useStarCalendarSnapshots";
 import {
   buildStarCalendarCsv,
   extractAvailableMonths,
@@ -51,6 +54,17 @@ export function StarCalendarView() {
   const [savingDay, setSavingDay] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<StarCalendarSortKey>("date_desc");
   const [monthFilter, setMonthFilter] = useState<string>("all");
+  const [selectedDay, setSelectedDay] = useState<string>(todayGameDay);
+  const { snapshots, refreshSnapshots } = useStarCalendarSnapshots(activeUid);
+  const snapshotCountByDay = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const snap of snapshots) counts[snap.gameDay] = (counts[snap.gameDay] ?? 0) + 1;
+    return counts;
+  }, [snapshots]);
+  const selectedSnapshots = useMemo(
+    () => snapshots.filter((snap) => snap.gameDay === selectedDay),
+    [snapshots, selectedDay],
+  );
 
   // 补录 / 快速修改栏状态（自动同步所选日期的当前已记次数，避免误点把已有次数覆写成 1）
   const [draftDate, setDraftDate] = useState<string>(todayGameDay);
@@ -72,16 +86,20 @@ export function StarCalendarView() {
     try {
       const list = await nativeBridge.listStarCalendarDays();
       setDays(list);
+      const todayCount = list.find((day) => day.gameDay === todayGameDay)?.count ?? 0;
+      useAppStore.setState((state) => ({
+        starMonitor: { ...state.starMonitor, todayCount },
+      }));
     } catch (error) {
       appendLog("monitor", `读取星彩日历失败：${String(error)}`, "error");
     } finally {
       setLoading(false);
     }
-  }, [appendLog]);
+  }, [appendLog, todayGameDay]);
 
   useEffect(() => {
     void loadDays();
-  }, [loadDays, starMonitor.todayCount, activeUid]);
+  }, [loadDays, starMonitor.todayCount, activeUid, snapshots]);
 
   const handleSaveDayCount = async (gameDay: string, nextCount: number) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(gameDay)) {
@@ -174,7 +192,10 @@ export function StarCalendarView() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void loadDays()}
+            onClick={() => {
+              void loadDays();
+              void refreshSnapshots();
+            }}
             disabled={loading}
             className="h-9 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
@@ -193,78 +214,13 @@ export function StarCalendarView() {
       </div>
 
       {/* 统计摘要卡片 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
-        <div className="rounded-xl border border-[var(--star-border)] bg-[var(--bg-panel)] px-4 py-3.5 shadow-[var(--shadow-card)] flex items-center justify-between">
-          <div>
-            <div className="text-[12px] text-[var(--text-secondary)]">
-              今日发现（{todayGameDay}）
-            </div>
-            <div className="text-[24px] font-bold text-[var(--star)] tabular-nums mt-0.5">
-              {todayEntry ? todayEntry.count : starMonitor.todayCount} 次
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              title="今日减 1"
-              onClick={() =>
-                void handleSaveDayCount(
-                  todayGameDay,
-                  Math.max(0, (todayEntry?.count ?? starMonitor.todayCount) - 1)
-                )
-              }
-              className="w-8 h-8 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)] flex items-center justify-center text-[var(--text-primary)] cursor-pointer"
-            >
-              <Minus size={14} />
-            </button>
-            <button
-              type="button"
-              title="今日加 1"
-              onClick={() =>
-                void handleSaveDayCount(
-                  todayGameDay,
-                  (todayEntry?.count ?? starMonitor.todayCount) + 1
-                )
-              }
-              className="w-8 h-8 rounded-lg border border-[var(--star-border)] bg-[var(--star-soft)] hover:brightness-95 flex items-center justify-center text-[var(--star)] cursor-pointer"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3.5 shadow-[var(--shadow-card)]">
-          <div className="text-[12px] text-[var(--text-secondary)]">近 7 天发现</div>
-          <div className="text-[24px] font-bold text-[var(--text-primary)] tabular-nums mt-0.5">
-            {summary.last7DaysCount} 次
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3.5 shadow-[var(--shadow-card)]">
-          <div className="text-[12px] text-[var(--text-secondary)]">
-            本月累计（{todayGameDay.slice(0, 7)}）
-          </div>
-          <div className="text-[24px] font-bold text-[var(--text-primary)] tabular-nums mt-0.5">
-            {summary.thisMonthCount} 次
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3.5 shadow-[var(--shadow-card)]">
-          <div className="text-[12px] text-[var(--text-secondary)]">
-            历史总计 / 单日峰值
-          </div>
-          <div className="flex items-baseline gap-2 mt-0.5">
-            <span className="text-[24px] font-bold text-[var(--text-primary)] tabular-nums">
-              {summary.totalCount} 次
-            </span>
-            <span className="text-[12px] text-[var(--text-muted)]">
-              {summary.bestDay
-                ? `最高 ${summary.bestDay.count} 次 (${summary.bestDay.gameDay.slice(5)})`
-                : `共 ${summary.recordedDays} 天`}
-            </span>
-          </div>
-        </div>
-      </div>
+      <StarCalendarSummaryCards
+        todayGameDay={todayGameDay}
+        todayCount={starMonitor.todayCount}
+        todayEntry={todayEntry}
+        summary={summary}
+        onSaveCount={(gameDay, count) => void handleSaveDayCount(gameDay, count)}
+      />
 
       {/* 排序筛选 + 手动补录工具栏 */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3 shadow-[var(--shadow-card)] flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -421,8 +377,9 @@ export function StarCalendarView() {
                   return (
                     <tr
                       key={entry.gameDay}
-                      className={`hover:bg-[var(--bg-hover)] transition-colors ${
-                        isToday ? "bg-[var(--star-soft)]/35" : ""
+                      onClick={() => setSelectedDay(entry.gameDay)}
+                      className={`cursor-pointer hover:bg-[var(--bg-hover)] transition-colors ${
+                        selectedDay === entry.gameDay ? "bg-[var(--star-soft)]/45" : isToday ? "bg-[var(--star-soft)]/20" : ""
                       }`}
                     >
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -436,6 +393,15 @@ export function StarCalendarView() {
                           {isToday && (
                             <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--star-soft)] text-[var(--star)] border border-[var(--star-border)]">
                               今日
+                            </span>
+                          )}
+                          {(snapshotCountByDay[entry.gameDay] ?? 0) > 0 && (
+                            <span
+                              title={`已保存 ${snapshotCountByDay[entry.gameDay]} 张星彩地图快照`}
+                              className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9] border border-[#C4B5FD] inline-flex items-center gap-1"
+                            >
+                              <Sparkles size={11} />
+                              含地图
                             </span>
                           )}
                         </div>
@@ -502,6 +468,12 @@ export function StarCalendarView() {
           </table>
         </div>
       </div>
+
+      <StarCalendarSnapshotGallery
+        gameDay={selectedDay}
+        snapshots={selectedSnapshots}
+        onRefresh={() => void refreshSnapshots()}
+      />
     </div>
   );
 }

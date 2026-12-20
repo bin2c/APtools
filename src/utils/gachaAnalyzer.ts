@@ -275,8 +275,12 @@ export function parseGachaImportJson(rawText: string, fallbackUid = "local-uid")
   throw new Error("无法识别该 JSON 格式（支持蓝色星原小助手观测记录 JSON 与 UIGF JSON）");
 }
 
-function compareChronological(a: GachaRecord, b: GachaRecord): number {
+export function compareChronological(a: GachaRecord, b: GachaRecord): number {
   if (a.pulledAtUnix !== b.pulledAtUnix) return a.pulledAtUnix - b.pulledAtUnix;
+  // OCR IDs encode items, not draw positions. Stable sort preserves scan order.
+  const aScan = a.source === "ocr-scan";
+  const bScan = b.source === "ocr-scan";
+  if (aScan || bScan) return Number(aScan) - Number(bScan);
   if (a.recordId !== b.recordId) {
     if (a.recordId.length !== b.recordId.length) return a.recordId.length - b.recordId.length;
     return a.recordId < b.recordId ? -1 : 1;

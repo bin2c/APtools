@@ -6,8 +6,8 @@ export type NavModuleId =
   | "star_calendar"
   | "character"
   | "equipment"
-  | "stamina"
   | "autotask"
+  | "optimizer"
   | "gamedata"
   | "logs"
   | "settings"
@@ -39,6 +39,30 @@ export interface StarCalendarDayEntry {
   manualCount: number;
   lastRegion: string | null;
   lastDetectedAt: string | null;
+}
+
+export interface StarMapMarker {
+  id: number;
+  uid: string;
+  gameDay: string;
+  region: string;
+  x: number;
+  y: number;
+  score: number;
+  routeId: string;
+  routeName: string;
+  detectedAt: string;
+}
+
+export interface StarCalendarSnapshot {
+  id: number;
+  uid: string;
+  gameDay: string;
+  region: string;
+  markerCount: number;
+  filePath: string;
+  routeName: string;
+  createdAt: string;
 }
 
 export type AppLogLevel = "info" | "warn" | "error";
@@ -89,6 +113,7 @@ export interface AppSettings {
   clickThrough: boolean;
   lowPowerMode: boolean;
   closeToTray: boolean;
+  rememberCloseChoice: boolean;
   /** 启动 APtools 时自动检查本体更新（静默，有新版本才提示） */
   autoCheckUpdate: boolean;
   updateChannel: "stable" | "beta";

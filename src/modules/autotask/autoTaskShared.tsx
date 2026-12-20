@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { OctagonAlert, RefreshCw, Terminal, Trash2 } from "lucide-react";
 import type { AutoTaskStatus } from "@/services/autoTaskBridge";
 
@@ -58,6 +58,12 @@ export function TaskLogPanel({
   headerExtra?: ReactNode;
   children?: ReactNode;
 }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const lastLine = status.logs[status.logs.length - 1] ?? "";
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [status.logs.length, lastLine]);
   return (
     <section className="min-h-0 az-card p-5 flex flex-col gap-3 overflow-hidden">
       <div className="shrink-0 flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
@@ -72,7 +78,7 @@ export function TaskLogPanel({
 
       <div className="shrink-0 text-[13px] text-[var(--text-secondary)]">{status.message}</div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 font-mono text-[12.5px] space-y-1.5 text-[var(--text-secondary)]">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 font-mono text-[12.5px] space-y-1.5 text-[var(--text-secondary)]">
         {status.logs.length === 0 ? (
           <div className="text-[var(--text-muted)]">等待启动...</div>
         ) : (

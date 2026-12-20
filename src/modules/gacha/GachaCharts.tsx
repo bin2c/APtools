@@ -4,6 +4,7 @@ import { PieChart } from "echarts/charts";
 import { LegendComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { ArrowDownUp, Crown, Sparkles } from "lucide-react";
+import { useWikiData, wikiAvatarUrl } from "@/services/wikiData";
 import {
   CATEGORY_NAME_MAP,
   type FiveStarPull,
@@ -37,6 +38,8 @@ export const NAME_TO_AVATAR_ID: Record<string, number> = {
   星临者: 199001,
   诺诺: 199003,
   枫糖: 199008,
+  源千代: 104001,
+  斩尽妖影: 10164,
   修行中: 10021,
   唤灵: 10032,
   厨房的秘密: 10037,
@@ -97,8 +100,11 @@ export function CharacterAvatar({
   itemType: number;
   size?: "sm" | "md";
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const avatarUrl = resolveAvatarUrl(itemId, itemName);
+  const wiki = useWikiData();
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const sharedAvatar = wikiAvatarUrl(wiki, itemType === 1 ? "hero" : "soulessence", itemId, itemName);
+  const avatarUrl = sharedAvatar && failedUrl !== sharedAvatar
+    ? sharedAvatar : resolveAvatarUrl(itemId, itemName);
   const dim = size === "sm" ? "w-7 h-7" : "w-12 h-12";
 
   return (
@@ -112,12 +118,12 @@ export function CharacterAvatar({
       }}
       title={`${itemName}（${itemType === 1 ? "角色" : "灵子"}）`}
     >
-      {avatarUrl && !imgFailed ? (
+      {avatarUrl && avatarUrl !== failedUrl ? (
         <img
           src={avatarUrl}
           alt={itemName}
           loading="lazy"
-          onError={() => setImgFailed(true)}
+          onError={() => setFailedUrl(avatarUrl)}
           className="w-full h-full rounded-full object-cover object-top bg-[#182032]"
         />
       ) : (

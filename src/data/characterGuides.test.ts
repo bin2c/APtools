@@ -3,9 +3,9 @@ import { ASCENSION_STAGES, CHARACTER_GUIDES } from "./characterGuides";
 
 const KNOWN_AVATAR_IDS = new Set([
   "10021", "10032", "10037", "10071", "10076", "10083", "10122", "10146", "10147",
-  "10154", "10196", "10218", "10219", "10220", "10221", "10237", "10238", "10239",
+  "10154", "10164", "10196", "10218", "10219", "10220", "10221", "10237", "10238", "10239",
   "10240", "10241", "10255", "101003", "101007", "101008", "101010", "101014",
-  "102001", "103002", "107001", "107002", "107003", "108001", "108002", "108003",
+  "102001", "103002", "104001", "107001", "107002", "107003", "108001", "108002", "108003",
   "108005", "109001", "109002", "111001", "112001", "112002", "199001", "199002",
   "199003", "199008",
 ]);
@@ -39,7 +39,7 @@ describe("characterGuides data integrity", () => {
 
   it("keeps sourced weapon and popularity data valid when provided", () => {
     const withWeapon = CHARACTER_GUIDES.filter((ch) => ch.weapon);
-    expect(withWeapon.length).toBe(22);
+    expect(withWeapon.length).toBe(23);
     for (const ch of withWeapon) {
       const weapon = ch.weapon!;
       expect(weapon.name.trim().length).toBeGreaterThan(0);

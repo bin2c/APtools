@@ -37,24 +37,34 @@ export function clampBossRounds(value: number, fallback = 5): number {
 }
 
 // The two special targets are not flagged isBoss in the general codex.
-export const MAP_BOSS_NAMES = ["柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"] as const;
+const priorityNames = ["柯瑞夏", "阿玛尔蒂亚", "怯影之翼", "森彩灵蝶", "铁鬃霸主"];
 
 export function mapBossCatalog(rawItems: unknown[]): BossCatalogEntry[] {
-  const entries = extractBossCatalog(rawItems.map(raw =>
-    raw && typeof raw === "object" ? { ...raw, isBoss: true } : raw,
-  ));
-  return MAP_BOSS_NAMES.flatMap(name => entries.find(item => item.name === name) ?? []);
+  const entries = extractBossCatalog(rawItems.map(raw => {
+    if (!raw || typeof raw !== "object") return raw;
+    const name = String((raw as Record<string, unknown>).name ?? "").trim();
+    return (priorityNames.includes(name) || name === "星鳐") ? { ...raw, isBoss: true } : raw;
+  }));
+  const byName = new Map(entries.map(item => [item.name, item]));
+  // This field boss has a route but no entry in the Kibo codex.
+  if (!byName.has("巨刺凶鸟")) {
+    byName.set("巨刺凶鸟", {
+      id: "map-boss:巨刺凶鸟", name: "巨刺凶鸟", elements: [],
+      regions: ["xysg"], spawnCount: 1, conditions: [],
+    });
+  }
+  return [
+    ...priorityNames.flatMap(name => byName.get(name) ?? []),
+    ...Array.from(byName.values()).filter(item => !priorityNames.includes(item.name)),
+  ];
 }
 
 export function mapBossQueue(catalog: BossCatalogEntry[], config: BossQueueConfig) {
-  const ids = new Set(catalog.map(item => item.id));
-  // Old region-based queues disabled every entry without spawn coordinates.
-  const legacy = config.queue.some(item => !ids.has(item.id));
-  const saved = config.queue.filter(item => ids.has(item.id));
-  const restoreDefaults = legacy && !saved.some(item => item.enabled);
-  return reconcileBossQueue(catalog, saved, config.defaultRounds).map(item => ({
+  const saved = new Map(config.queue.map(item => [item.id, item.enabled]));
+  const defaults = new Set(catalog.filter(b => priorityNames.includes(b.name)).map(b => b.id));
+  return reconcileBossQueue(catalog, config.queue, config.defaultRounds).map(item => ({
     ...item,
-    enabled: restoreDefaults || !saved.some(old => old.id === item.id) || item.enabled,
+    enabled: saved.get(item.id) ?? (saved.size === 0 && defaults.has(item.id)),
   }));
 }
 

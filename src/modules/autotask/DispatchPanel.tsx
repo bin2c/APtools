@@ -40,7 +40,7 @@ export function DispatchPanel({ status, onStatus }: {
       <header>
         <h2 className="text-lg font-bold">一键派驻最优家园奇波</h2>
         <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-          在游戏中打开家园中枢或劳作管理。任务会移动鼠标，逐只读取工种分数和天赋。按 {pauseKey} 急停。
+          停在游戏主菜单或家园中枢即可启动，任务会自动进入奇波管理；它会移动鼠标，逐只读取工种分数和天赋。按 {pauseKey} 急停。
         </p>
       </header>
       <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">

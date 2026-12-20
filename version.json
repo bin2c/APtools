@@ -1,25 +1,37 @@
 {
-  "version": "0.2.12",
+  "version": "0.2.13",
   "channel": "stable",
-  "notes": "- 奇波图鉴会回查漏扫卡位。技能和星结读数不确定时保留已有进度。\n- 抽卡每页使用不同缩放比例复核。补历史记录请选择「全池完整重扫补漏」，程序会从末页往回扫描，耗时较长。\n- 修复家园派驻启动时的 RapidOCR 接口报错，增强技能筛选和入场提示识别。刷技能前请先打开奇波候选列表。\n- 改进低分辨率、偏色和卡顿时的画面识别。原生超宽屏布局仍建议使用 16:9 窗口。\n\n已安装用户请在「设置 → 更新设置」检查更新。首次使用请下载 win64-lite.zip，完整解压后打开 APtools.exe。包内含 Python 和 OCR，界面使用系统 WebView2。请勿手动解压 apdelta.zip。",
-  "url": "https://github.com/bin2c/APtools/releases/download/v0.2.12/APtools-v0.2.12-win64-lite.zip",
-  "size": 164710985,
-  "sha256": "eb4ad851888c79a4fd13f26dabccb6c4736b37e78e796978127de1fd9926b9a5",
+  "notes": "新增 OK 管家命令行任务。请先在同一桌面打开游戏，使用自定义脚本选择 APtools.exe。刷闪示例 --task shiny --route xysg_butterfly_shiny --rounds 1，跑图使用 --task route --route 路线ID，地图首领使用 --task boss --queue \"火岩卫×1\"，家园派驻使用 --task homestead（会调整派驻）。成功退出码 0，任务失败返回非零。首次请有人值守，子会话全流程仍待实机验证。\n更新自动探索、地图首领队列、蝶族路线、图鉴及地图功能。已安装用户请在设置中检查更新。首次使用下载 win64-lite.zip 完整解压，勿手动解压差分包。",
+  "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-win64-lite.zip",
+  "size": 168136944,
+  "sha256": "07385d9d96d1b81fab8f929765f931c4dd0267b4831377a9a6418b0fbc61036d",
   "minVersion": "0.1.0",
-  "publishedAt": "2026-12-13T05:31:30+08:00",
-  "dataPackVersion": "2026.12.12",
+  "publishedAt": "2026-12-21T01:47:41.7474757+08:00",
+  "dataPackVersion": "2026.12.21",
   "patch": {
-    "fromVersion": "0.2.11",
-    "url": "https://github.com/bin2c/APtools/releases/download/v0.2.12/APtools-v0.2.12-patch-from-v0.2.11.zip",
-    "size": 32395438,
-    "sha256": "dc7c0fd241dd2b69b1642cb5845bfeee2d60c4643ab915440b160f7311b7b26b"
+    "fromVersion": "0.2.12",
+    "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-patch-from-v0.2.12.zip",
+    "size": 35848462,
+    "sha256": "fb56b2b2c55fcdc313d341e8df572747f6280076ee25f678e2207557cacc2701"
   },
   "deltas": [
     {
+      "fromVersion": "0.2.12",
+      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-from-v0.2.12.apdelta.zip",
+      "size": 4390648,
+      "sha256": "8295731e91e6f2525969135d1e768511e3303fd10539f76198620a09349c42cf"
+    },
+    {
       "fromVersion": "0.2.11",
-      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.12/APtools-v0.2.12-from-v0.2.11.apdelta.zip",
-      "size": 725441,
-      "sha256": "1d638c358799f05dadec1c594d626854cb925a0671764ee42495e58d85662bde"
+      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-from-v0.2.11.apdelta.zip",
+      "size": 4415768,
+      "sha256": "80807e2b93373146c1e061f453ea5378abb8c59641fdb07341e942beaa2e7f68"
+    },
+    {
+      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-from-v0.2.10.apdelta.zip",
+      "fromVersion": "0.2.10",
+      "size": 4428920,
+      "sha256": "5051203f7e238d1547a78be43d55ceada8604c537943aa6116ebe4151e01778e"
     }
   ]
 }

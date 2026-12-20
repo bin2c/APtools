@@ -300,7 +300,7 @@ class Inventory:
         return None
 
     def require(self, *anchors, timeout=6):
-        self.game.wait(anchors, [], timeout, "未识别到「" + "、".join(anchors) + "」")
+        self.game.wait(list(anchors), [], timeout, "未识别到「" + "、".join(anchors) + "」")
 
     def open(self):
         frame = self.desktop.capture()
@@ -320,17 +320,9 @@ class Inventory:
             self.game.perform("打开奇波候选栏", self.game.book.data["steps"]["open_candidates"])
         self.require("奇波候选栏")
 
-    def select_all_houses(self):
-        for _ in range(82):
-            if self.game.book.matches(self.desktop.capture(), "所有小屋"):
-                break
-            self.desktop.click(445, 298)
-            self.desktop.pause(0.25)
-        else:
-            raise RunStopped("未找到『所有小屋』")
-
     def select_rating(self, rating):
-        self.require("所有小屋", "奇波候选栏")
+        self.require("奇波候选栏")
+        self.report(f"打开左下角评分筛选，选择 {rating} 级")
         self.desktop.click(165, 1261)
         self.require("筛选弹窗")
         self.desktop.click(1525, 1166)
@@ -348,7 +340,7 @@ class Inventory:
             self.desktop.click(point[0] - 280, point[1])
             self.desktop.pause(0.55)
         self.desktop.click(1919, 1166)
-        self.require("所有小屋", "奇波候选栏")
+        self.require("奇波候选栏")
         self.scroll_to_top()
         self.report(f"已筛选 {rating} 级奇波")
 
@@ -358,7 +350,7 @@ class Inventory:
         self.desktop.pause(0.42)
 
     def cards(self):
-        self.require("奇波候选栏", "所有小屋")
+        self.require("奇波候选栏")
         frame = self.desktop.capture()
         return frame, read_roster(frame, self.markers, self.prefix)
 
@@ -415,7 +407,6 @@ class Inventory:
         self.desktop.click(*SLOTS[slot])
         self.desktop.pause(0.30)
         self.require("奇波候选栏")
-        self.select_all_houses()
         self.select_rating(rating)
         pending = self.checkpoint.pending_swap
         if pending is not None:

@@ -495,13 +495,8 @@ def run_boss_combat(
                     mouse_middle_click()
                 if elapsed_missing >= disengage_grace_sec:
                     if boss_seen_ever:
-                        emit_msg(f"Boss 血条已清空并确认脱战（耗时 {now - started:.1f}s），自动拾取掉落...")
+                        emit_msg(f"Boss 血条已清空并确认脱战（耗时 {now - started:.1f}s），本轮结束")
                         release_combat_keys()
-                        for _ in range(3):
-                            if stop_event.is_set():
-                                break
-                            tap_key("F", hold=0.05)
-                            time.sleep(0.28)
                         return {
                             "victory": True,
                             "reason": "boss_defeated",

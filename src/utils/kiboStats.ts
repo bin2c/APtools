@@ -68,6 +68,24 @@ export function mergeCatalogWithProgress(
   return [...extras, ...catalog];
 }
 
+export function isExclusiveKibo(
+  item: Pick<KiboCatalogItem, "partnerRole" | "conditions">,
+): boolean {
+  return (
+    Boolean(item.partnerRole) ||
+    (item.conditions ?? []).some((cond) => cond.includes("专属"))
+  );
+}
+
+export function getStarBondTarget(
+  item: Pick<KiboCatalogItem, "partnerRole" | "conditions">,
+  progressTarget?: number,
+): number {
+  return isExclusiveKibo(item)
+    ? 1
+    : Math.max(1, progressTarget ?? DEFAULT_STAR_BOND_TARGET);
+}
+
 export function computeKiboStats(
   catalog: KiboCatalogItem[],
   progressMap: Map<string, KiboProgressEntry>,
@@ -89,8 +107,8 @@ export function computeKiboStats(
     const p = progressMap.get(item.id);
     const target = Math.max(1, p?.targetCasts ?? defaultTarget);
     const casts = Math.max(0, p?.skillCasts ?? 0);
-    const bondTarget = Math.max(1, p?.starBondTarget ?? DEFAULT_STAR_BOND_TARGET);
-    const bondCount = Math.max(0, p?.starBondCount ?? 0);
+    const bondTarget = getStarBondTarget(item, p?.starBondTarget);
+    const bondCount = Math.min(bondTarget, Math.max(0, p?.starBondCount ?? 0));
 
     totalCastsTarget += target;
     totalCastsCompleted += Math.min(casts, target);

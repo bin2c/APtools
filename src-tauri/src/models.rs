@@ -39,6 +39,8 @@ pub struct AppSettings {
     pub click_through: bool,
     pub low_power_mode: bool,
     pub close_to_tray: bool,
+    #[serde(default)]
+    pub remember_close_choice: bool,
     #[serde(default = "default_true")]
     pub auto_check_update: bool,
     pub update_channel: String,
@@ -80,6 +82,7 @@ impl Default for AppSettings {
             click_through: false,
             low_power_mode: false,
             close_to_tray: true,
+            remember_close_choice: false,
             auto_check_update: true,
             update_channel: "stable".to_string(),
             update_mirror: "auto".to_string(),
@@ -213,6 +216,8 @@ pub struct LivePositionSnapshot {
     pub confidence: Option<f64>,
     pub sampled_at: Option<f64>,
     #[serde(default)]
+    pub hwnd: Option<isize>,
+    #[serde(default)]
     pub minimap: Option<MinimapCircleInfo>,
     #[serde(default)]
     pub big_map: Option<BigMapViewInfo>,
@@ -231,6 +236,7 @@ impl Default for LivePositionSnapshot {
             heading: None,
             confidence: None,
             sampled_at: None,
+            hwnd: None,
             minimap: None,
             big_map: None,
         }
@@ -325,6 +331,14 @@ pub struct LocalBackupFile {
     pub full_path: String,
     pub size_bytes: u64,
     pub modified_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GachaHelperInfo {
+    pub installed: bool,
+    pub exe_path: String,
+    pub backup_dir: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -593,4 +607,32 @@ pub struct StarCalendarDayEntry {
     pub manual_count: u32,
     pub last_region: Option<String>,
     pub last_detected_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarMapMarker {
+    pub id: i64,
+    pub uid: String,
+    pub game_day: String,
+    pub region: String,
+    pub x: f64,
+    pub y: f64,
+    pub score: f64,
+    pub route_id: String,
+    pub route_name: String,
+    pub detected_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarCalendarSnapshot {
+    pub id: i64,
+    pub uid: String,
+    pub game_day: String,
+    pub region: String,
+    pub marker_count: u32,
+    pub file_path: String,
+    pub route_name: String,
+    pub created_at: String,
 }

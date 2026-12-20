@@ -1,0 +1,415 @@
+"""Monotonic per-edge route progress, action barriers and effective-progress stall checks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any
+
+from .contracts import Progress, RouteAction, RouteLeg, RoutePlan, map_transform
+
+
+@dataclass
+class _LegMetrics:
+    cumulative: list[float]
+    total: float
+
+
+class RouteProgress:
+    def __init__(self, plan: RoutePlan, *, progress_epsilon: float = 0.55, stall_sec: float = 6.0,
+                 smooth_cos: float = 0.72, edge_advance_tol: float = 0.12,
+                 allow_leg_transition: bool = False):
+        self.plan = plan
+        self.tf = map_transform(plan.region)
+        self.progress_epsilon = float(progress_epsilon)
+        self.stall_sec = float(stall_sec)
+        self.smooth_cos = float(smooth_cos)
+        self.edge_advance_tol = float(edge_advance_tol)
+        # Navigation between separate legs is owned by the task after segment actions;
+        # generic direct-progress users may opt in to automatic continuous transitions.
+        self.allow_leg_transition = bool(allow_leg_transition)
+        self.metrics: list[_LegMetrics] = []
+        self.leg_start_s: list[float] = []
+        cursor = 0.0
+        for leg in plan.ordered_legs:
+            cumulative = [0.0]
+            for a, b in zip(leg.points_world, leg.points_world[1:]):
+                cumulative.append(cumulative[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+            self.metrics.append(_LegMetrics(cumulative, cumulative[-1]))
+            self.leg_start_s.append(cursor)
+            cursor += cumulative[-1]
+        self.total_s = cursor
+        self.actions_by_leg: list[list[RouteAction]] = []
+        for leg in plan.ordered_legs:
+            items = [a for a in plan.events if a.leg == leg.index]
+            self.actions_by_leg.append(sorted(items, key=lambda a: (a.arc_s, a.action_id)))
+        self.resolved: set[str] = set()
+        self.leg_pos = 0
+        self.local_edge = 0
+        self.s = 0.0
+        self.cross_track = 0.0
+        self.best_effective_s = 0.0
+        self.pending_event: str | None = None
+        self.lap = 0
+        self.stalled_sec = 0.0
+        self.edge_progress = 0.0
+        self._progress_at: float | None = None
+        self._last_ts: float | None = None
+        self._last_seq: int | None = None
+        self._last_pose: tuple[float, float] | None = None
+        self.last_reason = "init"
+
+    # -- geometry --------------------------------------------------------
+    def _leg(self, pos: int | None = None) -> RouteLeg:
+        return self.plan.ordered_legs[max(0, min(len(self.plan.ordered_legs) - 1, self.leg_pos if pos is None else pos))]
+
+    def _metrics(self, pos: int | None = None) -> _LegMetrics:
+        return self.metrics[max(0, min(len(self.metrics) - 1, self.leg_pos if pos is None else pos))]
+
+    def _global_start(self, pos: int | None = None) -> float:
+        return self.leg_start_s[max(0, min(len(self.leg_start_s) - 1, self.leg_pos if pos is None else pos))]
+
+    def _project_on_edge(self, point: tuple[float, float], leg: RouteLeg, edge: int) -> tuple[float, float, float, float]:
+        a, b = leg.points_world[edge], leg.points_world[edge + 1]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            return 0.0, 0.0, math.hypot(point[0] - a[0], point[1] - a[1]), 0.0
+        ux, uy = dx / length, dy / length
+        along = (point[0] - a[0]) * ux + (point[1] - a[1]) * uy
+        clamped = max(0.0, min(length, along))
+        px, py = a[0] + clamped * ux, a[1] + clamped * uy
+        cross = math.hypot(point[0] - px, point[1] - py)
+        return along, clamped, cross, length
+
+    def _edge_cos(self, leg: RouteLeg, edge: int, next_edge: int) -> float:
+        if next_edge < 0 or next_edge >= len(leg.points_world) - 1:
+            return -1.0
+        a, b, c = leg.points_world[edge], leg.points_world[edge + 1], leg.points_world[next_edge + 1]
+        v1 = (b[0] - a[0], b[1] - a[1])
+        v2 = (c[0] - b[0], c[1] - b[1])
+        n1, n2 = math.hypot(*v1), math.hypot(*v2)
+        if n1 < 1e-9 or n2 < 1e-9:
+            return 1.0
+        return max(-1.0, min(1.0, (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)))
+
+    def _first_barrier(self, leg_pos: int, s_min: float, s_max: float) -> RouteAction | None:
+        leg = self.plan.ordered_legs[leg_pos]
+        base = self.leg_start_s[leg_pos]
+        for action in self.actions_by_leg[leg_pos]:
+            if action.action_id in self.resolved:
+                continue
+            action_global = base + action.arc_s
+            if action_global <= s_max + 1e-6 and action_global >= s_min - 1e-6:
+                return action
+        return None
+
+    # -- lifecycle -------------------------------------------------------
+    def reset(self, point_world: tuple[float, float] | None = None, now: float = 0.0, *, lap: int | None = None) -> Progress:
+        self.leg_pos, self.local_edge = 0, 0
+        self.s = self.cross_track = self.best_effective_s = 0.0
+        self.pending_event = None
+        self.resolved.clear()
+        saved_lap = self.lap if lap is None else int(lap)
+        self.lap = saved_lap
+        self.stalled_sec = 0.0
+        self._progress_at = float(now)
+        self._last_ts = None
+        self._last_seq = None
+        self._last_pose = point_world
+        self.last_reason = "reset"
+        if point_world is not None:
+            # A new lap starts at the route start, never by nearest search across branches.
+            self.cross_track = self._distance_to_leg_start(point_world)
+            self._last_pose = point_world
+        return self.progress
+
+    def reset_lap(self, now: float, point_world: tuple[float, float] | None = None) -> Progress:
+        return self.reset(point_world, now, lap=self.lap + 1)
+
+    def _distance_to_leg_start(self, point_world: tuple[float, float]) -> float:
+        a = self.plan.ordered_legs[0].points_world[0]
+        return math.hypot(point_world[0] - a[0], point_world[1] - a[1])
+
+    def resolve_action(self, action_id: str) -> None:
+        self.resolved.add(action_id)
+        if self.pending_event == action_id:
+            self.pending_event = None
+            for action in self.actions_by_leg[self.leg_pos]:
+                if action.action_id not in self.resolved:
+                    self.pending_event = action.action_id if action.arc_s <= self._leg_metrics_arc + 1e-6 else self.pending_event
+                    break
+
+    @property
+    def _leg_metrics_arc(self) -> float:
+        return max(0.0, self.s - self._global_start())
+
+    @property
+    def progress(self) -> Progress:
+        return Progress(
+            leg=self._leg().index, edge=self.local_edge, s=round(self.s, 4),
+            cross_track=round(self.cross_track, 4), best_effective_s=round(self.best_effective_s, 4),
+            pending_event=self.pending_event, lap=self.lap, stalled_sec=round(self.stalled_sec, 3),
+            edge_progress=round(self.edge_progress, 4),
+            global_edge=self._leg().start_waypoint_index + self.local_edge,
+        )
+
+    @property
+    def global_edge(self) -> int:
+        return self._leg().start_waypoint_index + self.local_edge
+
+    @property
+    def current_s(self) -> float:
+        return self.s
+
+    @property
+    def leg_total_s(self) -> float:
+        return self._global_start() + self._metrics().total
+
+    @property
+    def leg_remaining_s(self) -> float:
+        return max(0.0, self.leg_total_s - self.s)
+
+    @property
+    def last_pose(self) -> tuple[float, float] | None:
+        return self._last_pose
+
+    def current_leg(self) -> RouteLeg:
+        return self._leg()
+
+    # -- update ----------------------------------------------------------
+    def _advance_edges_for_candidate(self, point: tuple[float, float]) -> tuple[float, float, float]:
+        """Return (candidate_global_s, cross_track, edge_progress) without skipping branches."""
+        leg = self._leg()
+        metrics = self._metrics()
+        base = self._global_start()
+        if len(leg.points_world) < 2:
+            self.local_edge = 0
+            a = leg.points_world[0]
+            return base + metrics.total, math.hypot(point[0] - a[0], point[1] - a[1]), 0.0
+        edge = min(self.local_edge, max(0, len(leg.points_world) - 2))
+        along, clamped, cross, length = self._project_on_edge(point, leg, edge)
+        # Advance only from the tail of the active edge through smooth adjacent edges within the same leg.
+        while edge < len(leg.points_world) - 2:
+            # Sub-metre noise around a hover can reverse the local tangent on
+            # consecutive samples. Only advance adjacent vertices, never search branches.
+            near = math.dist(point, leg.points_world[edge + 1]) <= .85
+            if not near and along < length - self.edge_advance_tol:
+                break
+            # Sharp corners/reversals advance only at the current vertex; lookahead is what
+            # truncates before a sharp turn.  Crossing branches elsewhere still cannot match
+            # because the pose is not at the active edge's tail.
+            next_along, next_clamped, next_cross, next_length = self._project_on_edge(point, leg, edge + 1)
+            if not near and next_along < -self.edge_advance_tol:
+                break
+            edge += 1
+            self.local_edge = edge
+            along, clamped, cross, length = next_along, next_clamped, next_cross, next_length
+        # When the current leg is exhausted, allow crossing to the next leg's first edge if spatially continuous.
+        if (self.allow_leg_transition and edge >= len(leg.points_world) - 2 and along >= length - self.edge_advance_tol
+                and self.leg_pos < len(self.plan.ordered_legs) - 1):
+            next_leg = self.plan.ordered_legs[self.leg_pos + 1]
+            v1 = (leg.points_world[-1][0] - leg.points_world[-2][0], leg.points_world[-1][1] - leg.points_world[-2][1])
+            v2 = (next_leg.points_world[1][0] - next_leg.points_world[0][0], next_leg.points_world[1][1] - next_leg.points_world[0][1])
+            n1, n2 = math.hypot(*v1), math.hypot(*v2)
+            cos_v = 1.0 if n1 < 1e-9 or n2 < 1e-9 else (v1[0] * v2[0] + v1[1] * v2[1]) / (n1 * n2)
+            joint_gap = math.hypot(next_leg.points_world[0][0] - leg.points_world[-1][0],
+                                   next_leg.points_world[0][1] - leg.points_world[-1][1])
+            if cos_v >= self.smooth_cos and joint_gap <= 4.0:
+                self.leg_pos += 1
+                self.local_edge = 0
+                leg = next_leg
+                base = self._global_start()
+                metrics = self._metrics()
+                along, clamped, cross, length = self._project_on_edge(point, leg, 0)
+        candidate = base + metrics.cumulative[min(edge, len(metrics.cumulative) - 1)] + clamped
+        # Crossing the end of the leg contributes the full leg length, not a fractional edge.
+        if self.local_edge >= len(leg.points_world) - 2 and along >= length:
+            candidate = base + metrics.total
+        return candidate, cross, clamped
+
+    def update(self, point_world: tuple[float, float], now: float, *,
+               requested_motion: bool = False, active: bool = True,
+               frame_seq: int | None = None) -> Progress:
+        now = float(now)
+        if frame_seq is not None and self._last_seq is not None and frame_seq <= self._last_seq:
+            self.last_reason = "duplicate_or_old_frame"
+            return self.progress
+        if self._last_ts is not None and now < self._last_ts:
+            self.last_reason = "non_monotonic_time"
+            return self.progress
+        if frame_seq is not None:
+            self._last_seq = frame_seq
+        self._last_ts = now
+        self._last_pose = point_world
+        if not active:
+            self._progress_at = now
+            self.stalled_sec = 0.0
+            self.last_reason = "waiting"
+            return self.progress
+        candidate, cross, edge_progress = self._advance_edges_for_candidate(point_world)
+        candidate = min(candidate, self.total_s)
+        # `s` is monotonic on the active lap, including repeated positions.
+        new_s = max(self.s, candidate)
+        # Pending action barriers are resolved only by their own acknowledgement.
+        barrier = None
+        if self.pending_event is not None:
+            barrier = next((a for a in self.actions_by_leg[self.leg_pos] if a.action_id == self.pending_event), None)
+            if barrier is None and self.pending_event in self.resolved:
+                self.pending_event = None
+        if barrier is None:
+            barrier = self._first_barrier(self.leg_pos, self.s, new_s)
+        if barrier is not None:
+            barrier_global = self._global_start() + barrier.arc_s
+            if new_s >= barrier_global - 1e-6:
+                new_s = max(self.s, barrier_global)
+                self.pending_event = barrier.action_id
+                self.last_reason = "action_barrier"
+            else:
+                self.last_reason = "moving"
+        else:
+            self.last_reason = "moving"
+        self.s = new_s
+        self.cross_track = cross
+        self.edge_progress = edge_progress
+        effective = self.s - self.cross_track
+        if effective > self.best_effective_s + self.progress_epsilon:
+            self.best_effective_s = effective
+            self._progress_at = now
+        elif self._progress_at is None:
+            self._progress_at = now
+        vertical_pending = self.pending_event is not None
+        if requested_motion and not vertical_pending:
+            self.stalled_sec = max(0.0, now - (self._progress_at if self._progress_at is not None else now))
+            if self.stalled_sec >= self.stall_sec:
+                self.last_reason = "no_progress"
+        else:
+            self._progress_at = now
+            self.stalled_sec = 0.0
+        return self.progress
+
+    def stalled(self) -> bool:
+        return self.pending_event is None and self.stalled_sec >= self.stall_sec
+
+    # -- target / completion ---------------------------------------------
+    def lookahead_world(self, distance: float) -> tuple[float, float]:
+        """Advance along the current leg only; clamp at sharp turns, leg end and pending barriers."""
+        leg = self._leg()
+        metrics = self._metrics()
+        if len(leg.points_world) < 2:
+            return leg.points_world[0]
+        edge = min(self.local_edge, max(0, len(leg.points_world) - 2))
+        arc = max(0.0, self.s - self._global_start())
+        remaining_budget = max(0.0, float(distance))
+        barrier_s = metrics.total
+        for action in self.actions_by_leg[self.leg_pos]:
+            if action.mode != "move" and action.action_id not in self.resolved and action.arc_s >= arc - 1e-6:
+                barrier_s = min(barrier_s, action.arc_s)
+                break
+        target_arc = min(barrier_s, arc + remaining_budget)
+        while edge < len(leg.points_world) - 2 and target_arc > metrics.cumulative[edge + 1] + 1e-9:
+            lengths = metrics.cumulative
+            shortest = min(lengths[edge+1] - lengths[edge], lengths[edge+2] - lengths[edge+1])
+            if shortest > .35 and self._edge_cos(leg, edge, edge + 1) < self.smooth_cos:
+                target_arc = min(target_arc, metrics.cumulative[edge + 1])
+                break
+            edge += 1
+        e0 = metrics.cumulative[edge]
+        e1 = metrics.cumulative[edge + 1]
+        a, b = leg.points_world[edge], leg.points_world[edge + 1]
+        if e1 - e0 < 1e-9:
+            return a
+        ratio = max(0.0, min(1.0, (target_arc - e0) / (e1 - e0)))
+        return a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio
+
+    def project_to_canvas(self, point_world: tuple[float, float]) -> tuple[float, float]:
+        return self.tf.world_to_canvas(point_world[0], point_world[1])
+
+    def canvas_to_world(self, point_canvas: tuple[float, float]) -> tuple[float, float]:
+        return self.tf.canvas_to_world(point_canvas[0], point_canvas[1])
+
+    def actions_for_leg(self) -> list[RouteAction]:
+        return list(self.actions_by_leg[self.leg_pos])
+
+    def pending_actions_for_current_leg(self) -> list[RouteAction]:
+        return [a for a in self.actions_by_leg[self.leg_pos] if a.action_id not in self.resolved]
+
+    def segment_complete(self, point_world: tuple[float, float], *, tail_tol: float = 0.8,
+                         cross_tol: float = 1.5, stopped: bool = False, speed: float = 0.0,
+                         stop_speed: float = 0.6) -> bool:
+        leg = self._leg()
+        metrics = self._metrics()
+        if self.local_edge < len(leg.points_world) - 2:
+            return False
+        if self.pending_event is not None:
+            return False
+        if any(a.action_id not in self.resolved for a in self.actions_by_leg[self.leg_pos] if a.required):
+            return False
+        if len(leg.points_world) < 2:
+            cross = math.hypot(point_world[0] - leg.points_world[0][0], point_world[1] - leg.points_world[0][1])
+            along, length = 0.0, 0.0
+        else:
+            along, clamped, cross, length = self._project_on_edge(point_world, leg, self.local_edge)
+        if length > 0 and along < length - tail_tol:
+            return False
+        if cross > cross_tol:
+            return False
+        if not stopped and speed > stop_speed:
+            return False
+        return self.leg_remaining_s <= tail_tol + 1e-6
+
+    def rejoin(self, point_world: tuple[float, float], *, max_cross: float = 2.5,
+               window_before: float = 6.0, window_after: float = 8.0,
+               allow_leg_change: bool = False) -> tuple[int, int] | None:
+        """Rejoin only on continuous edges near the current s; never jump to a distant branch."""
+        base = self._global_start()
+        candidates: list[tuple[float, int, float, float]] = []
+        leg_positions = [self.leg_pos]
+        if allow_leg_change:
+            leg_positions = [i for i in range(len(self.plan.ordered_legs)) if abs(i - self.leg_pos) <= 1]
+        for lp in leg_positions:
+            leg = self.plan.ordered_legs[lp]
+            base_l = self.leg_start_s[lp]
+            for edge in range(len(leg.points_world) - 1):
+                along, clamped, cross, length = self._project_on_edge(point_world, leg, edge)
+                arc = base_l + self.metrics[lp].cumulative[edge] + clamped
+                if cross > max_cross:
+                    continue
+                if not (self.s - window_before <= arc <= self.s + window_after):
+                    continue
+                # A branch edge is acceptable only if directly connected to the active leg / adjacency.
+                candidates.append((cross, edge, lp, arc))
+        if not candidates:
+            return None
+        cross, edge, lp, arc = min(candidates, key=lambda item: item[0])
+        self.leg_pos = lp
+        self.local_edge = edge
+        arc = max(0.0, min(self.total_s, arc))
+        # Rejoin may not jump over an unresolved altitude/action barrier.
+        for action in self.actions_by_leg[lp]:
+            if action.action_id in self.resolved:
+                continue
+            action_global = self.leg_start_s[lp] + action.arc_s
+            if action_global <= arc + 1e-6:
+                arc = action_global
+                self.pending_event = action.action_id
+                break
+        self.s = arc
+        self.cross_track = cross
+        self._progress_at = self._last_ts
+        self.stalled_sec = 0.0
+        return lp, edge
+
+    def set_global_edge(self, global_edge: int) -> None:
+        last_pos = len(self.plan.ordered_legs) - 1
+        for pos, leg in enumerate(self.plan.ordered_legs):
+            if leg.start_waypoint_index <= global_edge <= leg.end_waypoint_index or pos == last_pos:
+                edges = max(1, len(leg.points_world) - 1)
+                self.leg_pos = pos
+                self.local_edge = max(0, min(edges - 1, global_edge - leg.start_waypoint_index))
+                self.s = self.leg_start_s[pos] + self.metrics[pos].cumulative[min(self.local_edge, len(self.metrics[pos].cumulative) - 1)]
+                return
+
+    def can_rejoin_after_teleport(self, point_world: tuple[float, float], spawn_world: tuple[float, float],
+                                  tolerance: float = 3.0) -> bool:
+        return math.hypot(point_world[0] - spawn_world[0], point_world[1] - spawn_world[1]) <= tolerance

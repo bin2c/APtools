@@ -18,6 +18,8 @@ export interface KiboCatalogItem {
   spawnCount: number;
   spawns: KiboSpawnPoint[];
   maxStarLevel: number;
+  wikiImage?: string;
+  wikiUrl?: string;
 }
 
 export interface KiboCatalogFile {

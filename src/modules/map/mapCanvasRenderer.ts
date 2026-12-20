@@ -11,6 +11,7 @@ import {
   type RouteLine,
   type TeleportBeacon,
 } from "@/types/map";
+import type { StarMapMarker } from "@/types/app";
 
 export interface ViewportTransform {
   /** Map-space X coordinate centered in the canvas */
@@ -27,6 +28,8 @@ export interface TileCache {
   overlays: Map<string, HTMLImageElement>;
   pointerSprite: HTMLImageElement | "loading" | "missing" | null;
   kiboIcons: Map<string, HTMLImageElement | "loading" | "missing">;
+  eggMarkerIcon: HTMLImageElement | "loading" | "missing" | null;
+  starMarkerIcon: HTMLImageElement | "loading" | "missing" | null;
 }
 
 export function createTileCache(): TileCache {
@@ -36,7 +39,81 @@ export function createTileCache(): TileCache {
     overlays: new Map(),
     pointerSprite: null,
     kiboIcons: new Map(),
+    starMarkerIcon: null,
+    eggMarkerIcon: null,
   };
+}
+
+function ensureStarMarkerIcon(cache: TileCache, onLoad: () => void, egg = false): HTMLImageElement | null {
+  const key = egg ? "eggMarkerIcon" : "starMarkerIcon";
+  const existing = cache[key];
+  if (existing === "loading" || existing === "missing") return null;
+  if (existing) return existing.complete && existing.naturalWidth > 0 ? existing : null;
+  cache[key] = "loading";
+  const img = new Image();
+  img.decoding = "async";
+  img.onload = () => {
+    cache[key] = img;
+    onLoad();
+  };
+  img.onerror = () => {
+    cache[key] = "missing";
+  };
+  img.src = egg ? "/icons/egg-marker.png" : "/icons/starcolor-marker.png";
+  return null;
+}
+
+function drawStarMapMarker(
+  ctx: CanvasRenderingContext2D,
+  cache: TileCache,
+  onLoad: () => void,
+  sx: number,
+  sy: number,
+  highlighted: boolean,
+): void {
+  const radius = highlighted ? 23 : 19;
+  const halo = ctx.createRadialGradient(sx, sy, 2, sx, sy, radius * 2.1);
+  halo.addColorStop(0, "rgba(255, 224, 130, 0.72)");
+  halo.addColorStop(0.45, "rgba(183, 132, 255, 0.42)");
+  halo.addColorStop(1, "rgba(183, 132, 255, 0)");
+  ctx.save();
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(sx, sy, radius * 2.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(sx, sy, radius + 5, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(196, 164, 255, 0.9)";
+  ctx.lineWidth = highlighted ? 3 : 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(sx, sy, radius + 1, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(38, 22, 68, 0.94)";
+  ctx.fill();
+  ctx.strokeStyle = highlighted ? "#FFF3B0" : "#F5C451";
+  ctx.lineWidth = highlighted ? 3.4 : 2.4;
+  ctx.stroke();
+
+  const icon = ensureStarMarkerIcon(cache, onLoad);
+  if (icon) {
+    ctx.drawImage(icon, sx - radius, sy - radius, radius * 2, radius * 2);
+  } else {
+    ctx.translate(sx, sy);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i += 1) {
+      const r = i % 2 === 0 ? radius - 3 : (radius - 3) * 0.44;
+      const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = Math.cos(angle) * r;
+      const py = Math.sin(angle) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#FFE08A";
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function ensureKiboIcon(
@@ -136,6 +213,14 @@ export function mapToScreen(
   height: number,
 ): [number, number] {
   return [(mx - vp.cx) * vp.scale + width / 2, (my - vp.cy) * vp.scale + height / 2];
+}
+
+// Fan out simultaneous discoveries in screen pixels without altering stored map coordinates.
+export function markerToScreen(marker: StarMapMarker, vp: ViewportTransform, width: number, height: number): [number, number] {
+  const [x, y] = mapToScreen(marker.x, marker.y, vp, width, height);
+  if (!marker.routeId.startsWith("egg:")) return [x, y];
+  const slot = Number(/^egg:([2-9]):/.exec(marker.routeId)?.[1] ?? 1);
+  return [x + (slot % 2 ? -1 : 1) * 21, y - 40 - Math.floor((slot - 1) / 2) * 44];
 }
 
 export function screenToMap(
@@ -249,10 +334,12 @@ export interface RenderSceneParams {
   showBadges: boolean;
   showCoverage: boolean;
   coverageStrokes: CoverageStroke[];
-  mountRadiusM: number;
   livePos: LivePositionSnapshot | null;
   highlightedSpawns: KiboSpawnMarker[];
   coverageBuffer: HTMLCanvasElement;
+  starMarkers: StarMapMarker[];
+  showStarMarkers: boolean;
+  hoveredStarMarkerId?: number | null;
 }
 
 function drawCampIcon(
@@ -668,10 +755,12 @@ export function renderMapScene(params: RenderSceneParams): void {
     showBadges,
     showCoverage,
     coverageStrokes,
-    mountRadiusM,
     livePos,
     highlightedSpawns,
     coverageBuffer,
+    starMarkers,
+    showStarMarkers,
+    hoveredStarMarkerId,
   } = params;
 
   // Background fill
@@ -812,22 +901,42 @@ export function renderMapScene(params: RenderSceneParams): void {
     drawKiboSpawnMarker(ctx, cache, sp.kiboId, sx, sy, onAssetReady);
   }
 
-  // Layer 6: Live Player Pointer + Current Mount Radius Ring
+  // Layer 5C: Star-color discovery markers (dated, region-scoped).
+  if (showStarMarkers && starMarkers.length > 0) {
+    for (const marker of starMarkers) {
+      if (marker.region !== region) continue;
+      const [sx, sy] = markerToScreen(marker, vp, width, height);
+      if (sx < -54 || sy < -54 || sx > width + 54 || sy > height + 54) continue;
+      if (marker.routeId.startsWith("egg:")) {
+        const icon = ensureStarMarkerIcon(cache, onAssetReady, true);
+        const size = hoveredStarMarkerId === marker.id ? 46 : 38;
+        const [px, py] = mapToScreen(marker.x, marker.y, vp, width, height);
+        ctx.save();
+        ctx.strokeStyle = "#FFD572";
+        ctx.lineWidth = 2;
+        ctx.shadowColor = "#281C0F";
+        ctx.shadowBlur = 5;
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(sx, sy, size / 2 + 1, 0, 2 * Math.PI);
+        ctx.fillStyle = "#362716";
+        ctx.fill();
+        ctx.stroke();
+        if (icon) ctx.drawImage(icon, sx - size * 0.42, sy - size / 2, size * 0.84, size);
+        ctx.restore();
+      } else {
+        drawStarMapMarker(ctx, cache, onAssetReady, sx, sy, hoveredStarMarkerId === marker.id);
+      }
+    }
+  }
+
+  // Layer 6: Live Player Pointer
   if (livePos && livePos.region === region && livePos.x !== null && livePos.y !== null) {
     const [px, py] = mapToScreen(livePos.x, livePos.y, vp, width, height);
     const isFresh = livePos.state === "tracking";
-
-    if (showCoverage) {
-      const radiusPx = (mountRadiusM / MAP_SCALE[region]) * vp.scale;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(px, py, Math.max(4, radiusPx), 0, Math.PI * 2);
-      ctx.strokeStyle = isFresh ? "rgba(79, 230, 223, 0.9)" : "rgba(148, 163, 184, 0.55)";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.stroke();
-      ctx.restore();
-    }
 
     const hasHeading = livePos.heading !== null;
     const angleRad = ((livePos.heading ?? 0) * Math.PI) / 180;

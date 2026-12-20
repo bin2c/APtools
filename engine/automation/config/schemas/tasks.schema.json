@@ -1,0 +1,218 @@
+{
+  "type": "object",
+  "required": [
+    "version",
+    "checkpoint",
+    "route",
+    "boss",
+    "shiny",
+    "telemetry"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "checkpoint": {
+      "type": "object",
+      "required": [
+        "task_prefix",
+        "detail_max_chars"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task_prefix": {
+          "type": "string"
+        },
+        "detail_max_chars": {
+          "type": "integer",
+          "minimum": 100
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "required": [
+        "default_max_rounds",
+        "state_timeouts",
+        "progress_report_sec",
+        "round_pause_sec"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "default_max_rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "state_timeouts": {
+          "type": "object",
+          "required": [
+            "locate",
+            "follow",
+            "escape_jump",
+            "escape_strafe",
+            "escape_teleport",
+            "paused"
+          ],
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 3600
+          }
+        },
+        "progress_report_sec": {
+          "type": "number",
+          "minimum": 0.05
+        },
+        "round_pause_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "start_align_timeout_sec": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "segment_arrival_radius": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "altitude_trigger_radius": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "boss": {
+      "type": "object",
+      "required": [
+        "queue",
+        "known_bosses",
+        "marker_roi",
+        "max_marker_meters",
+        "disengage_grace_sec",
+        "max_combat_sec",
+        "loot",
+        "revive",
+        "state_timeouts",
+        "class_slots"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "queue": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "rounds"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rounds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              }
+            }
+          }
+        },
+        "known_bosses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "marker_roi": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "number"
+          }
+        },
+        "max_marker_meters": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "disengage_grace_sec": {
+          "type": "number",
+          "minimum": 1
+        },
+        "max_combat_sec": {
+          "type": "number",
+          "minimum": 1
+        },
+        "loot": {
+          "type": "object",
+          "required": [
+            "key",
+            "taps",
+            "gap_sec",
+            "hold_sec"
+          ]
+        },
+        "revive": {
+          "type": "object",
+          "required": [
+            "wait_sec",
+            "poll_sec"
+          ]
+        },
+        "state_timeouts": {
+          "type": "object",
+          "required": [
+            "approach",
+            "combat",
+            "loot",
+            "revive",
+            "queue_next",
+            "paused"
+          ]
+        },
+        "class_slots": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "shiny": {
+      "type": "object",
+      "required": [
+        "default_route_id",
+        "alert_sound",
+        "alert_repeat",
+        "takeover_wait_sec",
+        "heartbeat_sec"
+      ]
+    },
+    "star_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto_save": {
+          "type": "boolean"
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "required": [
+        "checkpoint_every_progress_sec",
+        "log_ring"
+      ]
+    }
+  }
+}

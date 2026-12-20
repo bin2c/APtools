@@ -10,6 +10,7 @@ Engineering Guarantees:
 from __future__ import annotations
 
 import argparse
+import os
 import ctypes as ct
 from ctypes import wintypes as wt
 import hashlib
@@ -18,6 +19,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from urllib.parse import unquote
 
 import cv2
 import numpy as np
@@ -62,6 +64,7 @@ TASK_PRESETS: dict[str, dict] = {
             {"label": "保存进度与断点", "kind": "bg_key", "vk": VK_ESCAPE},
         ],
     },
+    "homestead_capture": {"name": "抓取家园毕业奇波", "steps": ["核对目标", "星结", "确认结果"]},
     "homestead_dispatch": {"name": "一键派驻最优家园奇波", "steps": ["检查", "撤回", "扫描", "优化", "派驻"]},
     "homestead_preview": {"name": "预览家园奇波派驻", "steps": ["检查", "保留", "扫描", "优化", "预览"]},
 }
@@ -155,6 +158,7 @@ def main() -> None:
     parser.add_argument("--diag-dir", required=True)
     parser.add_argument("--codex-targets", default="")
     parser.add_argument("--homestead-catalog", default="")
+    parser.add_argument("--resume-checkpoint", default="")
     args = parser.parse_args()
 
     raw_task_id = args.task_id
@@ -163,8 +167,15 @@ def main() -> None:
     kibo_restart = False
     boss_queue_raw = ""
     boss_classes_raw = "auto,auto,auto"
+    boss_auto_loot = True
+    boss_account = "default"
+    boss_expected_signature = ""
     base_task_id = raw_task_id
-    if raw_task_id.startswith("silver_farm:"):
+    capture_target = ""
+    if raw_task_id.startswith("homestead_capture:"):
+        base_task_id = "homestead_capture"
+        capture_target = unquote(raw_task_id.split(":", 2)[1])
+    elif raw_task_id.startswith("silver_farm:"):
         parts = raw_task_id.split(":")
         base_task_id = "silver_farm"
         if len(parts) >= 2 and parts[1] in ("run", "restart", "probe", "trial", "swap"):
@@ -178,10 +189,18 @@ def main() -> None:
     elif raw_task_id.startswith("map_boss:"):
         base_task_id = "map_boss"
         rest = raw_task_id[len("map_boss:"):]
-        if "|classes=" in rest:
-            boss_queue_raw, boss_classes_raw = rest.split("|classes=", 1)
-        else:
-            boss_queue_raw = rest
+        # Preserve old "queue|classes=..." payloads while accepting loot/loop run options.
+        parts = rest.split("|")
+        boss_queue_raw = parts[0]
+        for part in parts[1:]:
+            if part.startswith("classes="):
+                boss_classes_raw = part.split("=", 1)[1] or boss_classes_raw
+            elif part.startswith("loot="):
+                boss_auto_loot = part.split("=", 1)[1].strip().lower() not in ("0", "false", "no", "off")
+            elif part.startswith("account="):
+                boss_account = part.split("=", 1)[1].strip() or "default"
+            elif part.startswith("sig="):
+                boss_expected_signature = part.split("=", 1)[1].strip()
 
     full_scan = raw_task_id in ("homestead_dispatch_full", "homestead_preview_full")
     if full_scan:
@@ -202,6 +221,7 @@ def main() -> None:
     task_name = preset["name"]
     steps = preset["steps"]
     total_steps = len(steps)
+    raw_start_step = int(args.start_step)
     start_step = max(0, min(args.start_step, total_steps - 1))
     diag_dir = Path(args.diag_dir)
     stop_event = threading.Event()
@@ -218,19 +238,56 @@ def main() -> None:
     recovery_count = 0
     last_frame: np.ndarray | None = None
 
-    def report(fsm_state: str, step_idx: int, msg: str, screenshot: str | None = None, checkpoint: bool = False):
-        emit({
+    def report(fsm_state: str, step_idx: int, msg: str, screenshot: str | None = None, checkpoint: bool = False,
+               total: int | None = None, detail: dict | None = None):
+        payload = {
             "type": "checkpoint" if checkpoint else "state",
             "fsmState": fsm_state,
-            "taskId": base_task_id,
+            "taskId": raw_task_id if base_task_id == "homestead_capture" else base_task_id,
             "taskName": task_name,
             "stepIndex": step_idx,
-            "totalSteps": total_steps,
+            "totalSteps": int(total) if total is not None else total_steps,
             "retryCount": retry_count,
             "recoveryCount": recovery_count,
             "message": msg,
             "screenshotPath": screenshot,
-        })
+        }
+        if detail is not None:
+            payload["checkpoint"] = detail
+        emit(payload)
+
+    if base_task_id == "homestead_capture":
+        if not 1 <= len(capture_target) <= 24 or not all("\u3400" <= ch <= "\u9fff" for ch in capture_target):
+            report("ERROR", 0, "请先选择有地图刷新点的家园奇波")
+            return
+        if args.dry_run:
+            report("DONE", 0, "目标配置有效，演练未执行星结")
+            return
+        try:
+            from automation.backends.input_backend import ForegroundInputBackend
+            from automation.tasks.homestead_capture import capture_one
+            from gacha_ocr_scanner import ContinuousWindowCapture
+            from kibo_codex_scanner import _bring_window_to_front
+            from resource_updater import BoxOcrWorker
+
+            if not args.hwnd or not _bring_window_to_front(args.hwnd):
+                report("SUSPENDED_CHECKPOINT", 0, "请绑定游戏窗口并靠近目标奇波")
+                return
+            backend = ForegroundInputBackend(keymap={"G": 0x47})
+            backend.set_target_hwnd(args.hwnd)
+            ocr = None
+            try:
+                ocr = BoxOcrWorker()
+                with ContinuousWindowCapture(args.hwnd, content_only=True) as cap:
+                    capture_one(target=capture_target, cap=cap, ocr=ocr, backend=backend,
+                                stop_event=stop_event, report=report)
+            finally:
+                backend.close()
+                if ocr is not None:
+                    ocr.close()
+        except Exception as exc:
+            report("ERROR", 0, f"星结已停止：{exc}")
+        return
 
     if base_task_id in ("homestead_dispatch", "homestead_preview"):
         try:
@@ -248,11 +305,18 @@ def main() -> None:
         from auto_boss_runner import run_boss_queue  # type: ignore
 
         run_boss_queue(
+            diag_dir=diag_dir,
             hwnd=args.hwnd,
             boss_queue_raw=boss_queue_raw,
             slot_classes_raw=boss_classes_raw,
             stop_event=stop_event,
-            emit_state=lambda fsm, s_idx, _tot, msg, cp: report(fsm, s_idx, msg, checkpoint=cp),
+            emit_state=lambda fsm, s_idx, tot, msg, cp, **extra: report(
+                fsm, s_idx, msg, checkpoint=cp, total=tot, detail=extra.get("checkpoint")),
+            start_step=raw_start_step,
+            auto_loot=boss_auto_loot,
+            account=os.environ.get("APTOOLS_BOSS_ACCOUNT") or boss_account,
+            checkpoint_detail=args.resume_checkpoint or None,
+            expected_signature=boss_expected_signature or None,
         )
         return
 

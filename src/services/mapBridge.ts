@@ -151,6 +151,18 @@ export const mapBridge = {
     return next;
   },
 
+  async subscribeCoverageDayChanged(handler: () => void): Promise<UnlistenFn> {
+    if (isTauriRuntime()) return listen("map-coverage-day-changed", () => handler());
+    let day = getGameDayBjt(Date.now());
+    const timer = window.setInterval(() => {
+      const current = getGameDayBjt(Date.now());
+      if (current === day) return;
+      day = current;
+      handler();
+    }, 2000);
+    return () => window.clearInterval(timer);
+  },
+
   async loadMapCoverage(region: RegionId): Promise<MapCoverageData> {
     if (isTauriRuntime()) {
       return invoke<MapCoverageData>("load_map_coverage", { region });
@@ -173,14 +185,16 @@ export const mapBridge = {
     region: RegionId,
     mountRadius: number,
     strokes: CoverageStroke[],
+    gameDay: string,
   ): Promise<void> {
     if (isTauriRuntime()) {
-      await invoke("save_map_coverage", { region, mountRadius, strokes });
+      await invoke("save_map_coverage", { region, mountRadius, strokes, gameDay });
       return;
     }
+    if (gameDay !== getGameDayBjt(Date.now())) return;
     const data: MapCoverageData = {
       region,
-      gameDay: getGameDayBjt(Date.now()),
+      gameDay,
       mountRadius,
       strokes,
     };
@@ -193,7 +207,7 @@ export const mapBridge = {
       return;
     }
     const current = await this.loadMapCoverage(region);
-    await this.saveMapCoverage(region, current.mountRadius, []);
+    await this.saveMapCoverage(region, current.mountRadius, [], current.gameDay);
   },
 
   async exportMapBundle(

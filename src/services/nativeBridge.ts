@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   clickThrough: false,
   lowPowerMode: false,
   closeToTray: true,
+  rememberCloseChoice: false,
   autoCheckUpdate: true,
   updateChannel: "stable",
   updateMirror: "auto",
@@ -612,6 +613,11 @@ export const nativeBridge = {
     window.open(trimmed, "_blank", "noopener,noreferrer");
   },
 
+  async subscribeStarMonitorCount(handler: (count: number) => void): Promise<UnlistenFn> {
+    if (!isTauriRuntime()) return () => {};
+    return listen<number>("star-monitor-count-updated", (e) => handler(e.payload));
+  },
+
   async subscribeStarAlert(handler: (state: StarMonitorState) => void): Promise<UnlistenFn> {
     if (isTauriRuntime()) {
       return listen<StarMonitorState>("star-alert-triggered", (e) => handler(e.payload));
@@ -647,6 +653,12 @@ export const nativeBridge = {
     if (isTauriRuntime()) {
       await getCurrentWindow().toggleMaximize();
     }
+  },
+
+  async chooseClose(toTray: boolean): Promise<void> {
+    if (!isTauriRuntime()) return;
+    if (toTray) await getCurrentWindow().hide();
+    else await invoke("quit_from_titlebar");
   },
 
   async closeWindow(): Promise<void> {

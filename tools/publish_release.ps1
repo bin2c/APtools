@@ -70,10 +70,20 @@ if (-not $DataPackVersion) { $DataPackVersion = (Get-Date -Format "yyyy.MM.dd") 
 $GitHubRepo = "bin2c/APtools"
 $CnbRepo = "ao1sora/APtools"
 $Tag = "v$Version"
-$ZipName = "APtools-v$Version-win64-portable.zip"
+$ZipName = "APtools-v$Version-win64-lite.zip"
 # 运行中的 APtools.exe 会锁住 release_portable\APtools，所以发布时复制到独立暂存目录再打包。
-$PortableSourceDir = Join-Path $RepoRoot "release_portable\APtools"
-$StagingRoot = Join-Path $RepoRoot "release_portable\_staging"
+$PortableSourceDir = Join-Path $RepoRoot "release_portable\_baseline_$PreviousVersion\APtools"
+if (-not $SkipPortable) {
+  $previousZip = Join-Path $RepoRoot "release_portable\APtools-v$PreviousVersion-win64-lite.zip"
+  $previousHash = (Get-Content $existingManifest -Raw -Encoding UTF8 | ConvertFrom-Json).sha256
+  if (!$PreviousVersion -or !$previousHash -or (Get-FileHash $previousZip).Hash -ne $previousHash) { throw "Missing or invalid previous lite release" }
+  if (!(Test-Path "$PortableSourceDir\python\python.exe")) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($previousZip, $PortableSourceDir)
+    Set-Content "$PortableSourceDir\..\version.txt" $PreviousVersion -Encoding ascii
+  }
+}
+$StagingRoot = Join-Path $RepoRoot "release_portable\_staging_$Version"
 $PortableDir = Join-Path $StagingRoot "APtools"
 $ZipPath = Join-Path $RepoRoot "release_portable\$ZipName"
 $ManifestPath = Join-Path $RepoRoot "version.json"
@@ -83,7 +93,7 @@ $DownloadUrl = "https://github.com/$GitHubRepo/releases/download/$Tag/$ZipName"
 $PatchName = if ($PreviousVersion) { "APtools-v$Version-patch-from-v$PreviousVersion.zip" } else { "" }
 $PatchPath = if ($PatchName) { Join-Path $RepoRoot "release_portable\$PatchName" } else { "" }
 $PatchUrl = if ($PatchName) { "https://github.com/$GitHubRepo/releases/download/$Tag/$PatchName" } else { "" }
-$BaselineRoot = Join-Path $RepoRoot "release_portable\_baseline"
+$BaselineRoot = Join-Path $RepoRoot "release_portable\_baseline_$PreviousVersion"
 $BaselineApp = Join-Path $BaselineRoot "APtools"
 $BaselineVersionFile = Join-Path $BaselineRoot "version.txt"
 
@@ -196,7 +206,7 @@ if (-not $SkipPortable) {
   $files = git -C $RepoRoot -c core.quotePath=false ls-files -- engine public/character-guides.json public/gacha-assets/avatars
   if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate release files" }
   foreach ($rel in $files) {
-    if ($rel -notmatch '\.(py|png|jpg|webp|npz|npy)$|/(requirements\.txt|日渡尘影\.json|character-guides\.json)$') { continue }
+    if ($rel -notmatch '^engine/(automation/config|boss_presets)/.+\.json$|\.(py|png|jpg|webp|npz|npy)$|/(requirements\.txt|日渡尘影\.json|character-guides\.json)$') { continue }
     $target = Join-Path $PortableDir $rel
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
     Copy-Item -LiteralPath (Join-Path $RepoRoot $rel) -Destination $target -Force
@@ -270,7 +280,7 @@ $patchSha = ""
 $patchBuilt = $false
 
 if ($PreviousVersion -and -not $SkipZip) {
-  $prevZip = Join-Path $RepoRoot "release_portable\APtools-v$PreviousVersion-win64-portable.zip"
+  $prevZip = Join-Path $RepoRoot "release_portable\APtools-v$PreviousVersion-win64-lite.zip"
   $baselineReady = (Test-Path $BaselineVersionFile) -and
     ((Get-Content $BaselineVersionFile -Raw).Trim() -eq $PreviousVersion) -and
     (Test-Path (Join-Path $BaselineApp 'APtools.exe'))
@@ -342,9 +352,9 @@ if ($PreviousVersion -and -not $SkipZip) {
 $deltas = @()
 $deltaPython = Join-Path $PortableDir 'python\python.exe'
 if (!$SkipManifest -and !$SkipZip -and (Test-Path -LiteralPath $deltaPython) -and $Version -match '^\d+\.\d+\.\d+$') {
-  $history = Get-ChildItem -LiteralPath (Split-Path $ZipPath) -Filter 'APtools-v*-win64-portable.zip' -File |
+  $history = Get-ChildItem -LiteralPath (Split-Path $ZipPath) -Filter 'APtools-v*-win64-lite.zip' -File |
     ForEach-Object {
-      if ($_.Name -match '^APtools-v(\d+\.\d+\.\d+)-win64-portable\.zip$' -and [version]$Matches[1] -lt [version]$Version) {
+      if ($_.Name -match '^APtools-v(\d+\.\d+\.\d+)-win64-lite\.zip$' -and [version]$Matches[1] -lt [version]$Version) {
         [pscustomobject]@{ Version = $Matches[1]; Path = $_.FullName }
       }
     } | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 3
@@ -406,7 +416,7 @@ if (-not $SkipManifest) {
 # ---------------------------------------------------------------------------
 if (-not $SkipPush) {
   Write-Step "Commit and tag"
-  git add -A
+  git add -- version.json package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json
   git diff --cached --quiet
   if ($LASTEXITCODE -eq 0) {
     Write-Host "    nothing to commit"

@@ -8,6 +8,7 @@ import {
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
   Pencil,
   Pin,
   PinOff,
@@ -53,6 +54,41 @@ export function GlobalTopBar() {
   const renameAccount = useAppStore((s) => s.renameAccount);
   const deleteAccount = useAppStore((s) => s.deleteAccount);
   const notify = useAppStore((s) => s.notify);
+  const pauseAllTasks = useAppStore((s) => s.pauseAllTasks);
+  const [pausingTasks, setPausingTasks] = useState(false);
+
+  const pauseTasks = async () => {
+    setPausingTasks(true);
+    try {
+      const paused = await pauseAllTasks();
+      if (paused.length === 0) notify("当前没有正在运行的自动任务");
+    } catch (error) {
+      notify(`暂停自动任务失败：${String(error)}`);
+    } finally {
+      setPausingTasks(false);
+    }
+  };
+  const closeDialog = useRef<HTMLDialogElement>(null);
+  const [rememberClose, setRememberClose] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const chooseClose = async (toTray: boolean, remember = false) => {
+    if (closing) return;
+    setClosing(true);
+    try {
+      if (remember) {
+        await updateSettings({ closeToTray: toTray, rememberCloseChoice: true });
+        const saved = useAppStore.getState().settings;
+        if (!saved.rememberCloseChoice || saved.closeToTray !== toTray) return;
+      }
+      closeDialog.current?.close();
+      await nativeBridge.chooseClose(toTray);
+    } catch (err) {
+      notify("关闭失败，" + String(err));
+    } finally {
+      setClosing(false);
+    }
+  };
+  const closeLabel = !settings.rememberCloseChoice ? "关闭应用" : settings.closeToTray ? "最小化到托盘" : "完全退出";
 
   const [windowMenuOpen, setWindowMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -265,6 +301,26 @@ export function GlobalTopBar() {
 
   return (
     <>
+      <dialog ref={closeDialog} aria-labelledby="close-title"
+        className="m-auto w-[380px] max-w-[92vw] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 text-[var(--text-primary)] shadow-2xl backdrop:bg-black/40"
+        onCancel={event => { if (closing) event.preventDefault(); }}>
+        <div className="flex items-center justify-between">
+          <h2 id="close-title" className="text-base font-semibold">关闭 APtools</h2>
+          <button type="button" aria-label="取消关闭" disabled={closing} onClick={() => closeDialog.current?.close()}
+            className="p-1 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer"><X size={16}/></button>
+        </div>
+        <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">最小化到托盘后，提醒和监控将继续运行。完全退出会停止后台任务。</p>
+        <label className="my-4 flex items-center gap-2 text-xs cursor-pointer">
+          <input type="checkbox" checked={rememberClose} disabled={closing} onChange={e => setRememberClose(e.target.checked)} />
+          以后不再提醒
+        </label>
+        <div className="flex gap-3 text-sm">
+          <button type="button" disabled={closing} onClick={() => void chooseClose(false, rememberClose)}
+            className="flex-1 h-10 cursor-pointer rounded-lg border border-[var(--border-strong)] hover:bg-[var(--danger-soft)] text-[var(--danger)]">完全退出</button>
+          <button type="button" disabled={closing} onClick={() => void chooseClose(true, rememberClose)}
+            className="flex-1 h-10 cursor-pointer rounded-lg bg-[var(--accent)] text-[var(--accent-fg)]">最小化到托盘</button>
+        </div>
+      </dialog>
       <header className="shrink-0 select-none">
         {/* Titlebar with sidebar and window controls */}
         <div
@@ -333,9 +389,15 @@ export function GlobalTopBar() {
             </button>
             <button
               type="button"
-              onClick={() => void nativeBridge.closeWindow()}
-              aria-label={settings.closeToTray ? "最小化到托盘" : "关闭应用"}
-              title={settings.closeToTray ? "最小化到托盘" : "关闭应用"}
+              onClick={() => {
+                if (settings.rememberCloseChoice) void chooseClose(settings.closeToTray);
+                else {
+                  setRememberClose(false);
+                  closeDialog.current?.showModal();
+                }
+              }}
+              aria-label={closeLabel}
+              title={closeLabel}
               className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -406,6 +468,16 @@ export function GlobalTopBar() {
 
           {/* Right: Special Kibo Monitor + Always-on-Top + Opacity */}
           <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void pauseTasks()}
+              disabled={pausingTasks}
+              title={`强制暂停自动任务（${settings.hotkeyEmergencyStop}）`}
+              className="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-[var(--shadow-card)] flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer disabled:cursor-wait disabled:opacity-60"
+            >
+              <Pause className="w-4 h-4" aria-hidden="true" />
+              {pausingTasks ? "正在暂停…" : "强制暂停自动任务"}
+            </button>
             <div className="flex items-center gap-1.5">
               <div
                 className={`h-9 rounded-xl border flex items-center ${
@@ -479,14 +551,14 @@ export function GlobalTopBar() {
                 <button
                   type="button"
                   onClick={() => void triggerStarTestAlert()}
-                  title="试报"
+                  title="提示音试报"
                   className="h-9 px-3 rounded-lg border text-[13.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
                   style={{
                     backgroundColor: "var(--bg-panel)",
                     borderColor: "var(--border-subtle)",
                   }}
                 >
-                  试报
+                  提示音试报
                 </button>
               )}
             </div>

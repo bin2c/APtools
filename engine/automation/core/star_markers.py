@@ -1,0 +1,252 @@
+"""Star-marker payload helpers, local SQLite mirror and per-run collection."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import math
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+GAME_TZ = timezone(timedelta(hours=8))
+DEDUP_DISTANCE = 120.0
+DEDUP_WINDOW_SEC = 60.0
+
+STAR_MARKERS_SQL = """
+CREATE TABLE IF NOT EXISTS star_map_markers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    uid TEXT NOT NULL DEFAULT 'default',
+    game_day TEXT NOT NULL,
+    region TEXT NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    score REAL NOT NULL DEFAULT 0,
+    route_id TEXT NOT NULL DEFAULT '',
+    route_name TEXT NOT NULL DEFAULT '',
+    detected_at TEXT NOT NULL
+)
+"""
+STAR_MARKERS_INDEX_SQL = (
+    "CREATE INDEX IF NOT EXISTS idx_star_map_markers_uid_day "
+    "ON star_map_markers(uid, game_day)"
+)
+
+
+def parse_wall_time(value: Any) -> datetime:
+    """Parse RFC3339 strings / epoch numbers into an aware UTC datetime."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        seconds = float(value)
+        if seconds > 1e12:
+            seconds /= 1000.0
+        dt = datetime.fromtimestamp(seconds, tz=timezone.utc)
+    elif isinstance(value, str) and value.strip():
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            dt = datetime.now(timezone.utc)
+    else:
+        dt = datetime.now(timezone.utc)
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def wall_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def wall_iso(when: datetime | None = None) -> str:
+    return (when or wall_now()).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def game_day_for(when: datetime | str | float | None = None) -> str:
+    dt = parse_wall_time(when if when is not None else wall_now())
+    return (dt.astimezone(GAME_TZ) - timedelta(hours=4)).strftime("%Y-%m-%d")
+
+
+def resolve_star_pose(ctx: Any = None, locator: Any = None, route_region: str = "") -> tuple[str, float, float] | None:
+    """Read the current 8192-space position from ctx.pose or locator.last_fix()."""
+    pose = getattr(ctx, "pose", None) if ctx is not None else None
+    fix = None
+    if locator is not None:
+        try:
+            fix = locator.last_fix()
+        except Exception:
+            fix = None
+    if pose is not None and getattr(pose, "x", None) is not None and getattr(pose, "y", None) is not None:
+        region = str(getattr(fix, "region", "") or route_region or "unknown")
+        x, y = float(pose.x), float(pose.y)
+    elif fix is not None and getattr(fix, "x", None) is not None and getattr(fix, "y", None) is not None:
+        region = str(getattr(fix, "region", "") or route_region or "unknown")
+        x, y = float(fix.x), float(fix.y)
+    else:
+        return None
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return None
+    return region, round(x, 1), round(y, 1)
+
+
+def enrich_star_payload(
+    payload: dict,
+    *,
+    pose: tuple[str, float, float] | None,
+    route_id: str = "",
+    route_name: str = "",
+    detected_at: Any = None,
+) -> dict:
+    out = dict(payload)
+    when = parse_wall_time(detected_at) if detected_at is not None else wall_now()
+    out["score"] = float(out.get("score") or 0.0)
+    out["routeId"] = str(route_id or out.get("routeId") or "")
+    out["routeName"] = str(route_name or out.get("routeName") or "")
+    out["detectedAt"] = wall_iso(when)
+    out["gameDay"] = game_day_for(when)
+    if pose is not None:
+        region, x, y = pose
+        out["region"] = str(region)
+        out["mapX"] = x
+        out["mapY"] = y
+    return out
+
+
+def _marker_from_payload(payload: dict) -> dict | None:
+    try:
+        x, y = float(payload.get("mapX")), float(payload.get("mapY"))
+    except (TypeError, ValueError):
+        return None
+    region = str(payload.get("region") or "").strip()
+    if not region or not (math.isfinite(x) and math.isfinite(y)):
+        return None
+    when = parse_wall_time(payload.get("detectedAt"))
+    return {
+        "uid": str(payload.get("uid") or "").strip() or None,
+        "gameDay": game_day_for(when),
+        "region": region,
+        "x": round(x, 1),
+        "y": round(y, 1),
+        "score": float(payload.get("score") or 0.0),
+        "routeId": str(payload.get("routeId") or ""),
+        "routeName": str(payload.get("routeName") or ""),
+        "detectedAt": wall_iso(when),
+        "_when": when,
+    }
+
+
+def _active_uid(conn: sqlite3.Connection) -> str:
+    try:
+        row = conn.execute("SELECT value_json FROM kv_settings WHERE key = 'app_settings'").fetchone()
+        if row:
+            raw = json.loads(row[0]).get("activeUid")
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+    except Exception:
+        pass
+    return "default"
+
+
+def _is_duplicate(existing: list[tuple], x: float, y: float, when: datetime) -> bool:
+    for ex, ey, raw_at in existing:
+        delta = abs((when - parse_wall_time(raw_at)).total_seconds())
+        if delta <= DEDUP_WINDOW_SEC and math.hypot(float(ex) - x, float(ey) - y) <= DEDUP_DISTANCE:
+            return True
+    return False
+
+
+def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str | None = None) -> bool:
+    """Mirror a marker into SQLite; nearby points within 60 s are ignored."""
+    if not db_path:
+        return False
+    marker = _marker_from_payload(payload)
+    if marker is None:
+        return False
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(STAR_MARKERS_SQL)
+        conn.execute(STAR_MARKERS_INDEX_SQL)
+        target_uid = uid or marker["uid"] or _active_uid(conn)
+        route = marker["routeId"]
+        group = "egg:" if route.startswith("egg:") else ""
+        if group and route[4:5] in tuple("23456789") and route[5:6] == ":":
+            group = route[:6]
+        rows = conn.execute(
+            """SELECT x, y, detected_at FROM star_map_markers
+               WHERE uid = ? AND region = ? AND game_day = ? AND CASE WHEN route_id GLOB 'egg:[2-9]:*' THEN substr(route_id,1,6) WHEN route_id LIKE 'egg:%' THEN 'egg:' ELSE '' END = ?""",
+            (target_uid, marker["region"], marker["gameDay"], group),
+        ).fetchall()
+        if _is_duplicate(rows, marker["x"], marker["y"], marker["_when"]):
+            return False
+        conn.execute(
+            """INSERT INTO star_map_markers
+               (uid, game_day, region, x, y, score, route_id, route_name, detected_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (target_uid, marker["gameDay"], marker["region"], marker["x"], marker["y"],
+             marker["score"], marker["routeId"], marker["routeName"], marker["detectedAt"]),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def prepare_star_payload(
+    base: dict,
+    *,
+    pose: tuple[str, float, float] | None,
+    route_id: str = "",
+    route_name: str = "",
+    db_path: Path | str | None = None,
+    session: "StarRunSession | None" = None,
+    detected_at: Any = None,
+) -> dict:
+    payload = enrich_star_payload(base, pose=pose, route_id=route_id, route_name=route_name, detected_at=detected_at)
+    if pose is not None and db_path:
+        try:
+            persist_star_marker(db_path, payload)
+        except Exception:
+            pass
+    if session is not None:
+        session.record(payload)
+    return payload
+
+
+def settle_route(db_path, session_id, markers):
+    """Commit the run receipt and calendar entries in one transaction."""
+    if not db_path or not session_id or not markers:
+        return 0
+    with sqlite3.connect(db_path) as conn:
+        uid = _active_uid(conn)
+        conn.execute("CREATE TABLE IF NOT EXISTS star_route_receipts(session_id TEXT PRIMARY KEY)")
+        if not conn.execute("INSERT OR IGNORE INTO star_route_receipts VALUES (?)", (session_id,)).rowcount:
+            return 0
+        conn.executemany("""INSERT INTO star_detections
+            (uid, region, pos_x, pos_y, confidence, game_day, detected_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            [(uid, m["region"], m["x"], m["y"], m["score"], m["gameDay"], m["detectedAt"])
+             for m in markers])
+    return len(markers)
+
+
+class StarRunSession:
+    """Collects deduplicated markers for the end-of-run dated map snapshot."""
+
+    def __init__(self) -> None:
+        self.markers: list[dict] = []
+        self.region = ""
+        self.route_name = ""
+
+    def record(self, payload: dict) -> bool:
+        marker = _marker_from_payload(payload)
+        if marker is None:
+            return False
+        when = marker.pop("_when")
+        marker.pop("uid", None)
+        if _is_duplicate([(m["x"], m["y"], m["detectedAt"]) for m in self.markers], marker["x"], marker["y"], when):
+            return False
+        self.markers.append(marker)
+        self.region = marker["region"] or self.region
+        self.route_name = marker["routeName"] or self.route_name
+        return True

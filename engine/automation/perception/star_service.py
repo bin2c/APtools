@@ -1,0 +1,288 @@
+"""Starcolor (星彩/闪) detector on the shared frame bus.
+
+Pure extraction of ``engine/star_watcher.py``'s 641p lavender+gold multi-scale
+algorithm with 96-point normalized colour correlation, 0.84/0.92 thresholds and
+two-frame confirmation.  It has no input code path and is always evaluated at
+the highest business interrupt priority by tasks.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import threading
+import time
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from ..core.config_schema import default_store
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@dataclass(frozen=True)
+class StarDetection:
+    triggered: bool
+    score: float | None
+    x: float | None
+    y: float | None
+    full_x: float | None
+    full_y: float | None
+    scan_width: int
+    scan_height: int
+    reason: str | None
+    latency_ms: float
+    ts: float
+
+
+class StarcolorMarker:
+    """Multi-scale purple-body + gold-rim colour mask correlation detector."""
+
+    def __init__(self, source_bgra: np.ndarray, *, icon_heights=None, sample_points: int = 96, hsv: dict | None = None):
+        if source_bgra is None or source_bgra.ndim != 3 or source_bgra.shape[2] < 4:
+            raise ValueError("星彩模板需要带透明通道的 RGBA PNG")
+        heights = tuple(icon_heights or (10, 14, 18, 24, 30, 36, 44, 54, 67, 75))
+        self.sample_points = int(sample_points)
+        hsv = hsv or {}
+        self.lavender_low = tuple(hsv.get("lavender_low", (104, 36, 110)))
+        self.lavender_high = tuple(hsv.get("lavender_high", (155, 255, 255)))
+        self.gold_low = tuple(hsv.get("gold_low", (11, 44, 128)))
+        self.gold_high = tuple(hsv.get("gold_high", (40, 255, 255)))
+        self.templates = []
+        height, width = source_bgra.shape[:2]
+        for size in heights:
+            scaled_width = max(1, round(width * size / height))
+            interp = cv2.INTER_AREA if size < height else cv2.INTER_LINEAR
+            image = cv2.resize(source_bgra, (scaled_width, size), interpolation=interp)
+            ys, xs = np.where(image[:, :, 3] >= 245)
+            if len(ys) < 12:
+                continue
+            indices = np.linspace(0, len(ys) - 1, min(self.sample_points, len(ys)), dtype=int)
+            ys, xs = ys[indices], xs[indices]
+            colors = image[ys, xs, :3].astype(np.float32)
+            colors -= colors.mean(axis=0)
+            norm = np.linalg.norm(colors)
+            if norm <= 1:
+                continue
+            colors /= norm
+            lavender = (round(scaled_width * 0.41), round(size * 0.51))
+            gold = (round(scaled_width * 0.57), round(size * 0.84))
+            self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
+
+    def best(self, frame_bgr: np.ndarray):
+        """Return ``(score, cx, cy)`` in the supplied frame or ``None``."""
+        if frame_bgr is None or frame_bgr.size == 0 or not self.templates:
+            return None
+        hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
+        lavender = cv2.inRange(hsv, self.lavender_low, self.lavender_high)
+        gold = cv2.inRange(hsv, self.gold_low, self.gold_high)
+        if not cv2.countNonZero(lavender) or not cv2.countNonZero(gold):
+            return None
+        gold = cv2.dilate(gold, None)
+        height, width = frame_bgr.shape[:2]
+        best = None
+        for h, w, (px, py), (gx, gy), ys, xs, colors in self.templates:
+            rows, cols = height - h + 1, width - w + 1
+            if rows <= 0 or cols <= 0:
+                continue
+            candidates = cv2.bitwise_and(
+                lavender[py:py + rows, px:px + cols],
+                gold[gy:gy + rows, gx:gx + cols],
+            )
+            coords = cv2.findNonZero(candidates)
+            if coords is None:
+                continue
+            coords = coords.reshape(-1, 2)
+            for start in range(0, len(coords), 4096):
+                x, y = coords[start:start + 4096].T
+                patches = frame_bgr[y[:, None] + ys, x[:, None] + xs, :3].astype(np.float32)
+                patches -= patches.mean(axis=1, keepdims=True)
+                norms = np.sqrt(np.sum(patches * patches, axis=(1, 2)))
+                scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
+                idx = int(np.argmax(scores))
+                score = float(scores[idx])
+                if best is None or score > best[0]:
+                    best = (score, float(x[idx]) + w / 2, float(y[idx]) + h / 2)
+        return best
+
+
+def load_marker(path: Path | str, config: dict) -> StarcolorMarker:
+    marker_path = Path(path)
+    if not marker_path.is_absolute():
+        marker_path = ROOT / marker_path
+    buffer = np.fromfile(str(marker_path), dtype=np.uint8)
+    template = cv2.imdecode(buffer, cv2.IMREAD_UNCHANGED)
+    if template is None or template.ndim != 3 or template.shape[2] < 4:
+        raise ValueError(f"无法读取星彩模板: {marker_path}")
+    return StarcolorMarker(template, icon_heights=config.get("icon_heights"), sample_points=config.get("sample_points", 96), hsv=config.get("hsv"))
+
+
+class StarService:
+    """Stateful two-frame confirmation + cooldown around StarcolorMarker."""
+
+    def __init__(
+        self,
+        config: dict | None = None,
+        *,
+        marker: StarcolorMarker | None = None,
+        marker_path: Path | str | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        cfg = config or default_store().load("star")
+        self.cfg = cfg
+        self.clock = clock
+        self.scan_height = int(cfg["scan_height"])
+        self.threshold = min(max(float(cfg["threshold"]), float(cfg["min_threshold"])), float(cfg["max_threshold"]))
+        self.immediate = max(self.threshold, float(cfg["immediate_score"]))
+        self.confirm_distance = float(cfg["confirm_distance"])
+        self.confirm_frames = max(1, int(cfg["confirm_frames"]))
+        self.cooldown = float(cfg["cooldown_sec"])
+        self.structure_review = bool(cfg.get("structure_review", False))
+        self.party_exclusion = bool(cfg.get("party_number_exclusion", False))
+        self.party_roi = tuple(cfg.get("party_roi", [0.0, 0.70, 0.26, 1.0]))
+        self._marker = marker
+        self._marker_path = marker_path or cfg.get("marker_path")
+        self._lock = threading.RLock()
+        self._previous: tuple[float, float, float] | None = None
+        self._streak = 0
+        self._last_alert_ts = float("-inf")
+        self._last_seq: int | None = None
+        self._last_frame_ts: float | None = None
+        self.last_latency_ms = 0.0
+        self._purple_low = tuple((cfg.get("hsv") or {}).get("lavender_low", (104, 36, 110)))
+        self._purple_high = tuple((cfg.get("hsv") or {}).get("lavender_high", (155, 255, 255)))
+        self._gold_low = tuple((cfg.get("hsv") or {}).get("gold_low", (11, 44, 128)))
+        self._gold_high = tuple((cfg.get("hsv") or {}).get("gold_high", (40, 255, 255)))
+
+    def _ensure_marker(self) -> StarcolorMarker:
+        if self._marker is None:
+            self._marker = load_marker(self._marker_path, self.cfg)
+        return self._marker
+
+    @property
+    def ready(self) -> bool:
+        try:
+            self._ensure_marker()
+            return True
+        except Exception:
+            return False
+
+    def _review_candidate(self, frame: np.ndarray, full_x: float, full_y: float) -> tuple[bool, str | None]:
+        """Structural re-check and party-number exclusion for a score candidate."""
+        fh, fw = frame.shape[:2]
+        nx, ny = full_x / max(1.0, fw), full_y / max(1.0, fh)
+        if self.party_exclusion and self.party_roi[0] <= nx <= self.party_roi[2] and self.party_roi[1] <= ny <= self.party_roi[3]:
+            return False, "team_number_excluded"
+        if not self.structure_review:
+            return True, None
+        radius = max(8, min(34, int(round(min(fw, fh) * 0.028))))
+        cx, cy = int(round(full_x)), int(round(full_y))
+        patch = frame[max(0, cy - radius):cy + radius, max(0, cx - radius):cx + radius]
+        if patch.size == 0:
+            return False, "structure_review_rejected"
+        hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+        purple = cv2.inRange(hsv, self._purple_low, self._purple_high)
+        gold = cv2.inRange(hsv, self._gold_low, self._gold_high)
+        purple_pixels = int(cv2.countNonZero(purple))
+        gold_pixels = int(cv2.countNonZero(gold))
+        if purple_pixels < 4 or gold_pixels < 3:
+            return False, "structure_review_rejected"
+        contours, _ = cv2.findContours(purple, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            return False, "structure_review_rejected"
+        largest = max(cv2.contourArea(c) for c in contours)
+        area = float(purple_pixels)
+        # A visible badge is a compact connected body with a gold base, not a screen-sized flash.
+        if largest < area * 0.35 or area > patch.shape[0] * patch.shape[1] * 0.55:
+            return False, "structure_review_rejected"
+        return True, None
+
+    def reset(self) -> None:
+        with self._lock:
+            self._previous = None
+            self._streak = 0
+            self._last_seq = None
+            self._last_frame_ts = None
+
+    def clear_alert(self) -> None:
+        with self._lock:
+            self._previous = None
+            self._streak = 0
+
+    def scan(self, frame: np.ndarray, *, ts: float | None = None, seq: int | None = None, frame_ts: float | None = None) -> StarDetection:
+        """Scan one shared frame; returns trigger decision and end-to-end latency."""
+        started = time.perf_counter()
+        now = self.clock() if ts is None else float(ts)
+        if frame is None or frame.size == 0:
+            return StarDetection(False, None, None, None, None, None, 0, 0, None, 0.0, now)
+        fh, fw = frame.shape[:2]
+        if fh > self.scan_height:
+            sw = max(1, round(self.scan_height * fw / fh))
+            scan = cv2.resize(frame, (sw, self.scan_height), interpolation=cv2.INTER_AREA)
+        else:
+            scan = frame
+        sh, sw = scan.shape[:2]
+        marker = self._ensure_marker()
+        hit = marker.best(scan)
+        detect_done = time.perf_counter()
+        with self._lock:
+            if seq is not None and seq == self._last_seq:
+                # A stalled capture must never confirm a weak candidate with the same frame.
+                return StarDetection(False, float(hit[0]) if hit else None, float(hit[1]) if hit else None, float(hit[2]) if hit else None,
+                                     float(hit[1] * fw / sw) if hit else None, float(hit[2] * fh / sh) if hit else None, sw, sh, "duplicate_frame", 0.0, now)
+            self._last_seq = seq if seq is not None else self._last_seq
+            triggered = False
+            reason: str | None = None
+            candidate_ok = True
+            if hit is not None and hit[0] >= self.threshold:
+                score, cx, cy = hit
+                full_x_review, full_y_review = cx * fw / sw, cy * fh / sh
+                candidate_ok, reject_reason = self._review_candidate(frame, full_x_review, full_y_review)
+                if not candidate_ok:
+                    self._previous = None
+                    self._streak = 0
+                    reason = reject_reason
+            if hit is not None and hit[0] >= self.threshold and candidate_ok:
+                score, cx, cy = hit
+                close = False
+                if self._previous is not None:
+                    dx = cx - self._previous[1]
+                    dy = cy - self._previous[2]
+                    close = (dx * dx + dy * dy) ** 0.5 <= self.confirm_distance
+                self._streak = self._streak + 1 if close else 1
+                if score >= self.immediate:
+                    triggered, reason = True, "immediate"
+                elif self._streak >= self.confirm_frames:
+                    triggered, reason = True, "two_frame"
+                self._previous = (score, cx, cy)
+            else:
+                self._previous = None
+                self._streak = 0
+            if triggered and now - self._last_alert_ts >= self.cooldown:
+                self._last_alert_ts = now
+            elif triggered:
+                triggered, reason = False, "cooldown"
+        if frame_ts is not None:
+            # Frame.ts and ``now`` share CaptureHub's monotonic clock: end-to-end trigger latency.
+            latency_ms = max(0.0, now - float(frame_ts)) * 1000.0
+        else:
+            latency_ms = (detect_done - started) * 1000.0
+        if hit is None:
+            return StarDetection(False, None, None, None, None, None, sw, sh, reason, round(latency_ms, 2), now)
+        score, cx, cy = hit
+        self.last_latency_ms = latency_ms
+        return StarDetection(
+            triggered=triggered,
+            score=round(float(score), 4),
+            x=round(float(cx), 1),
+            y=round(float(cy), 1),
+            full_x=round(float(cx * fw / sw), 1),
+            full_y=round(float(cy * fh / sh), 1),
+            scan_width=sw,
+            scan_height=sh,
+            reason=reason,
+            latency_ms=round(latency_ms, 2),
+            ts=now,
+        )

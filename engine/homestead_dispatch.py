@@ -69,6 +69,7 @@ class Reader:
         self.rec = getattr(engine, "text_rec", None) or getattr(engine, "text_recognizer", None)
         if not callable(self.rec):
             raise RuntimeError("当前 RapidOCR 缺少批量文字识别接口，请检查运行包")
+        self.engine = engine
         self.catalog = data["kibos"]
 
     def texts(self, f, boxes):
@@ -77,6 +78,33 @@ class Reader:
 
     def title(self, f):
         return self.texts(f, [(117,39,151,47)])[0]
+
+    def lines(self, f, box):
+        """OCR one region and return lines with frame-global coordinates."""
+        x, y, w, h = box
+        crop = np.ascontiguousarray(f[y:y+h, x:x+w])
+        rows, _ = self.engine(crop)
+        found = []
+        for points, text, score in rows or []:
+            if not text.strip():
+                continue
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            found.append({
+                "text": text.strip(),
+                "score": float(score),
+                "x": x + min(xs),
+                "y": y + min(ys),
+                "w": max(xs) - min(xs),
+                "h": max(ys) - min(ys),
+            })
+        return found
+
+    def find_text(self, f, target, box, min_score=.55):
+        for line in self.lines(f, box):
+            if target in line["text"] and line["score"] >= min_score:
+                return line
+        return None
 
     def count(self, f):
         # The numerator is right aligned. A fixed crop loses the narrow 1
@@ -329,7 +357,13 @@ class Session:
 
     def verify(self,f):
         count=self.reader.count(f)
-        if count is None or (self.expected is not None and count!=self.expected):
+        if count is None:
+            current=self.reader.title(f) or "未识别"
+            raise CountUnconfirmed(
+                f"没有读到劳作管理人数（当前界面：{current}）。"
+                "请先回到家园中枢并打开奇波管理后重试"
+            )
+        if self.expected is not None and count!=self.expected:
             raise CountUnconfirmed(f"劳作管理人数校验失败（预期 {self.expected}，读到 {count}）")
         return count
 
@@ -357,15 +391,48 @@ class Session:
 
     def enter(self):
         f=self.frame(.5)
-        if self.reader.title(f)=="家园中枢":
-            if "奇波管理" not in self.reader.texts(f, [(2340,1314,144,50)])[0]:
-                raise RuntimeError("找不到奇波管理入口")
-            self.input(2400,1282)
-            f=self.frame(2)
-        for _ in range(4):
+        def find_entry(img):
+            hit=self.reader.find_text(img,"奇波管理",(2100,1180,460,260))
+            if hit is None:
+                # UI 改版时入口可能不在右下角，退回全屏查找一次。
+                hit=self.reader.find_text(img,"奇波管理",(0,0,2560,1440))
+            return hit
+        # 用「奇波管理」入口本身判断是否已在家园中枢，避免只靠左上角标题 OCR。
+        entry=find_entry(f)
+        if entry is None:
+            # 允许从 Esc 主菜单直接启动：先点底部「家园中枢」，再等入口出现。
+            for attempt in range(2):
+                nav=self.reader.find_text(f,"家园中枢",(0,1230,2560,210))
+                if nav is None:
+                    break
+                if attempt==0:
+                    self.report("RUNNING",0,"从主菜单进入家园中枢")
+                self.input(int(nav["x"]+nav["w"]/2), max(0,int(nav["y"]-32)))
+                f=self.frame(1.0)
+                for _ in range(15):
+                    entry=find_entry(f)
+                    if entry is not None:
+                        break
+                    f=self.frame(.3)
+                if entry is not None:
+                    break
+        if entry is None:
+            raise RuntimeError(
+                f"当前不在家园中枢（当前界面：{self.reader.title(f) or '未识别'}），"
+                "或找不到「奇波管理」入口。请先回到游戏主界面或手动打开家园中枢再启动"
+            )
+        self.input(int(entry["x"]+entry["w"]/2), max(0,int(entry["y"]-32)))
+        f=self.frame(1.5)
+        # 承认页面加载时间：最多再等约 3 秒，超时给出可读的当前界面。
+        for _ in range(10):
             if self.reader.count(f) is not None:
                 break
             f=self.frame(.3)
+        if self.reader.count(f) is None:
+            raise RuntimeError(
+                f"未进入「劳作管理」（当前界面：{self.reader.title(f) or '未识别'}）。"
+                "请从家园中枢进入奇波管理后重试"
+            )
         self.expected=self.verify(f)
         if self.expected[1]<len(self.slots):
             raise RuntimeError(f"小屋总容量不足 {len(self.slots)}")

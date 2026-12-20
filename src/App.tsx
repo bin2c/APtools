@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Loader2, Square } from "lucide-react";
 import { GlobalTopBar } from "@/components/GlobalTopBar";
 import { Sidebar } from "@/components/Sidebar";
@@ -10,13 +10,14 @@ import { gachaBridge } from "@/services/gachaBridge";
 import { kiboBridge } from "@/services/kiboBridge";
 import { mapBridge } from "@/services/mapBridge";
 import { nativeBridge } from "@/services/nativeBridge";
-import { staminaBridge } from "@/services/staminaBridge";
 import { matchesKey } from "@/utils/hotkeys";
 import { useAppStore } from "@/stores/useAppStore";
-import { isWithinQuietHours, projectStamina } from "@/utils/gameTime";
 
 const AutoTaskView = lazy(() =>
   import("@/modules/autotask/AutoTaskView").then((m) => ({ default: m.AutoTaskView })),
+);
+const PerfOptimizerView = lazy(() =>
+  import("@/modules/optimizer/PerfOptimizerView").then((m) => ({ default: m.PerfOptimizerView })),
 );
 const AboutView = lazy(() =>
   import("@/modules/AboutView").then((m) => ({ default: m.AboutView })),
@@ -45,9 +46,6 @@ const MapAssistantView = lazy(() =>
 const SettingsView = lazy(() =>
   import("@/modules/SettingsView").then((m) => ({ default: m.SettingsView })),
 );
-const StaminaScheduleView = lazy(() =>
-  import("@/modules/stamina/StaminaScheduleView").then((m) => ({ default: m.StaminaScheduleView })),
-);
 const GachaAnalyzerView = lazy(() =>
   import("@/modules/gacha/GachaAnalyzerView").then((m) => ({ default: m.GachaAnalyzerView })),
 );
@@ -61,7 +59,6 @@ export function App() {
   const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const pauseAllTasks = useAppStore((s) => s.pauseAllTasks);
   const [compactFloatingMap, setCompactFloatingMap] = useState(false);
-  const staminaAlertFiredAnchorRef = useRef<number | null>(null);
 
   useEffect(() => {
     void initialize();
@@ -89,6 +86,12 @@ export function App() {
     const lastMapState = { value: "" };
 
     void nativeBridge
+      .subscribeStarMonitorCount((todayCount) => {
+        useAppStore.setState(({ starMonitor }) => ({ starMonitor: { ...starMonitor, todayCount } }));
+      })
+      .then(registerUnlisten);
+
+    void nativeBridge
       .subscribeStarAlert((starState) => {
         useAppStore.setState({ starMonitor: starState });
         if (!starState.alertActive) {
@@ -109,37 +112,6 @@ export function App() {
           rule?.volume ?? settings.alarmVolume,
           rule?.repeatCount ?? 3,
         );
-      })
-      .then(registerUnlisten);
-
-    void staminaBridge
-      .subscribeSyncStatus((sync) => {
-        const store = useAppStore.getState();
-        store.setStaminaSync(sync);
-        if (sync.message) {
-          store.appendLog(
-            "stamina",
-            sync.message,
-            sync.state === "error" ? "error" : "info",
-          );
-        }
-      })
-      .then(registerUnlisten);
-
-    void staminaBridge
-      .subscribeProfileUpdated((profile) => {
-        const store = useAppStore.getState();
-        store.setStaminaProfile(profile);
-        store.appendLog("stamina", `体力已自动校准：${profile.currentValue} / ${profile.maxValue}`, "info");
-        store.notify(`已自动校准当前体力：${profile.currentValue} / ${profile.maxValue}`);
-      })
-      .then(registerUnlisten);
-
-    void staminaBridge
-      .subscribeResourceUpdateProgress((p) => {
-        useAppStore
-          .getState()
-          .appendLog("stamina", `更新数据 [${p.step}/${p.total}] ${p.message}`, "info");
       })
       .then(registerUnlisten);
 
@@ -246,44 +218,6 @@ export function App() {
     };
   }, []);
 
-  // Background stamina threshold alarm checker (runs every 60s across all tabs)
-  useEffect(() => {
-    const checkStaminaAlarm = async () => {
-      const { settings, alarmRules, notify } = useAppStore.getState();
-      const profile = await staminaBridge.loadProfile();
-      if (!profile.alertEnabled) return;
-      const proj = projectStamina(
-        profile.currentValue,
-        profile.maxValue,
-        profile.regenSeconds,
-        profile.anchorUtcMs,
-        Date.now(),
-      );
-      if (
-        proj.current >= profile.alertThreshold &&
-        staminaAlertFiredAnchorRef.current !== profile.anchorUtcMs
-      ) {
-        staminaAlertFiredAnchorRef.current = profile.anchorUtcMs;
-        const quiet =
-          settings.quietHoursEnabled &&
-          isWithinQuietHours(new Date(), settings.quietHoursStart, settings.quietHoursEnd);
-        if (!quiet) {
-          const rule = alarmRules.find((r) => r.category === "stamina");
-          if (!rule || rule.enabled) {
-            playBuiltinSound(
-              rule?.soundFile ?? "builtin:chime",
-              rule?.volume ?? settings.alarmVolume,
-              rule?.repeatCount ?? 2,
-            );
-          }
-        }
-        notify(`体力提醒：当前推算体力已达 ${proj.current} / ${profile.maxValue}`);
-      }
-    };
-    const id = window.setInterval(() => void checkStaminaAlarm(), 60_000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const hideShellChrome = compactFloatingMap && activeModule === "map";
 
   return (
@@ -350,10 +284,10 @@ export function App() {
               <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5">
                 <EquipmentCodexView />
               </div>
-            ) : activeModule === "stamina" ? (
-              <StaminaScheduleView />
             ) : activeModule === "autotask" ? (
               <AutoTaskView />
+            ) : activeModule === "optimizer" ? (
+              <PerfOptimizerView />
             ) : activeModule === "gamedata" ? (
               <GameDataView />
             ) : activeModule === "logs" ? (

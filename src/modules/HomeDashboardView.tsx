@@ -4,21 +4,14 @@ import {
   ArrowRight,
   BookOpen,
   Bot,
-  CheckCircle2,
-  DatabaseZap,
   Gamepad2,
-  Gem,
   Heart,
-  Loader2,
   Map as MapIcon,
   RefreshCw,
   ScrollText,
   Sparkles,
-  Square,
   Users,
-  Zap,
 } from "lucide-react";
-import { AccountLevelBanner } from "@/components/AccountLevelBanner";
 import { autoTaskBridge, DEFAULT_AUTO_TASK_STATUS, type AutoTaskStatus } from "@/services/autoTaskBridge";
 import { gachaBridge } from "@/services/gachaBridge";
 import { kiboBridge } from "@/services/kiboBridge";
@@ -26,11 +19,11 @@ import { DEFAULT_VERSION_SCHEDULE, staminaBridge } from "@/services/staminaBridg
 import { useAppStore } from "@/stores/useAppStore";
 import type { NavModuleId } from "@/types/app";
 import type { GachaOverviewAnalysis } from "@/types/gacha";
-import type { KiboCatalogFile, KiboCatalogItem, KiboProgressEntry } from "@/types/kibo";
-import type { VersionScheduleData, WeeklyResourceSnapshot } from "@/types/stamina";
+import type { KiboCatalogItem, KiboProgressEntry } from "@/types/kibo";
+import { loadKiboCatalog } from "@/services/wikiData";
+import type { VersionScheduleData } from "@/types/stamina";
 import { analyzeGachaRecords } from "@/utils/gachaAnalyzer";
-import { formatDurationHms, projectStamina } from "@/utils/gameTime";
-import { computeKiboStats, mergeCatalogWithProgress } from "@/utils/kiboStats";
+import { computeKiboStats, getStarBondTarget, mergeCatalogWithProgress } from "@/utils/kiboStats";
 import { resolveEventArtwork } from "@/utils/artworkResolver";
 
 function CardBackdropArt({
@@ -99,22 +92,16 @@ function formatRemainDays(ms: number): string {
 }
 
 export function HomeDashboardView() {
-  const pauseKey = useAppStore(s => s.settings.hotkeyEmergencyStop);
   const boundWindow = useAppStore((s) => s.boundWindow);
   const starMonitor = useAppStore((s) => s.starMonitor);
-  const staminaProfile = useAppStore((s) => s.staminaProfile);
   const activeUid = useAppStore((s) => s.settings.activeUid) || "default";
   const accounts = useAppStore((s) => s.accounts);
-  const accountSync = useAppStore((s) => s.accountSync);
-  const runFullAccountSync = useAppStore((s) => s.runFullAccountSync);
-  const cancelFullAccountSync = useAppStore((s) => s.cancelFullAccountSync);
   const setActiveModule = useAppStore((s) => s.setActiveModule);
   const appLogs = useAppStore((s) => s.appLogs);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
 
-  const [weekly, setWeekly] = useState<WeeklyResourceSnapshot | null>(null);
   const [versionSchedule, setVersionSchedule] = useState<VersionScheduleData>(
     DEFAULT_VERSION_SCHEDULE,
   );
@@ -127,18 +114,14 @@ export function HomeDashboardView() {
   const loadDashboardData = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [weeklyRes, catalogRes, kiboRes, gachaAccounts, taskStatus] =
+      const [catalogRes, kiboRes, gachaAccounts, taskStatus] =
         await Promise.all([
-          staminaBridge.loadWeeklyResources().catch(() => null),
-          fetch("/kibo-assets/kibo-catalog.json")
-            .then((r) => r.json() as Promise<KiboCatalogFile>)
-            .catch(() => null),
+          loadKiboCatalog().catch(() => null),
           kiboBridge.listProgress().catch(() => [] as KiboProgressEntry[]),
           gachaBridge.listAccounts().catch(() => []),
           autoTaskBridge.getStatus().catch(() => DEFAULT_AUTO_TASK_STATUS),
         ]);
 
-      if (weeklyRes) setWeekly(weeklyRes);
       setVersionSchedule(staminaBridge.loadVersionSchedule());
       if (catalogRes?.items) setCatalog(catalogRes.items);
       setKiboProgress(kiboRes);
@@ -163,34 +146,11 @@ export function HomeDashboardView() {
     void loadDashboardData();
   }, [loadDashboardData, activeUid]);
 
-  // Reload snapshot automatically whenever one-click sync finishes
-  useEffect(() => {
-    if (!accountSync.running && accountSync.finishedAtMs) {
-      void loadDashboardData();
-    }
-  }, [accountSync.running, accountSync.finishedAtMs, loadDashboardData]);
-
-  // Live 15s tick for stamina projection & countdown
+  // Live 15s tick for event countdowns
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
     return () => window.clearInterval(id);
   }, []);
-
-  const staminaProj = useMemo(
-    () =>
-      projectStamina(
-        staminaProfile.currentValue,
-        staminaProfile.maxValue,
-        staminaProfile.regenSeconds,
-        staminaProfile.anchorUtcMs,
-        nowMs,
-      ),
-    [staminaProfile, nowMs],
-  );
-  const staminaPct = Math.min(
-    100,
-    Math.round((staminaProj.current / Math.max(1, staminaProj.max)) * 100),
-  );
 
   const mergedKiboCatalog = useMemo(
     () => mergeCatalogWithProgress(catalog, kiboProgress),
@@ -222,7 +182,7 @@ export function HomeDashboardView() {
         if (!p) return false;
         const done =
           (p.skillCasts ?? 0) >= (p.targetCasts ?? 50) &&
-          (p.starBondCount ?? 0) >= (p.starBondTarget ?? 5);
+          (p.starBondCount ?? 0) >= getStarBondTarget(item, p.starBondTarget);
         return !done && (p.pinned || (p.skillCasts ?? 0) > 0 || (p.starBondCount ?? 0) > 0);
       })
       .sort((a, b) => Number(Boolean(kiboMap.get(b.id)?.pinned)) - Number(Boolean(kiboMap.get(a.id)?.pinned)))
@@ -230,10 +190,6 @@ export function HomeDashboardView() {
   }, [mergedKiboCatalog, kiboMap]);
 
   const versionEndMs = parseIsoMs(versionSchedule.currentVersionEndIso);
-  const syncElapsedSec =
-    accountSync.startedAtMs && accountSync.running
-      ? Math.max(0, Math.floor((nowMs - accountSync.startedAtMs) / 1000))
-      : null;
 
   const QUICK_MODULES: Array<{
     id: NavModuleId;
@@ -244,7 +200,7 @@ export function HomeDashboardView() {
     { id: "map", title: "外置地图助手", desc: "坐标同步与路线导出", icon: MapIcon },
     { id: "kibo", title: "奇波图鉴助手", desc: "星结 5 次与技能 50 次", icon: BookOpen },
     { id: "character", title: "角色养成", desc: "套装副本与毕业奇波", icon: Users },
-    { id: "autotask", title: "自动任务", desc: "自动刷地图Boss 与刷奇波技能次数", icon: Bot },
+    { id: "autotask", title: "自动任务", desc: "自动探索、家园派驻与奇波任务", icon: Bot },
   ];
 
   const recentLogs = appLogs.slice(-3).reverse();
@@ -311,162 +267,12 @@ export function HomeDashboardView() {
             <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
             <span>刷新面板</span>
           </button>
-
-          {accountSync.running ? (
-            <button
-              type="button"
-              onClick={() => void cancelFullAccountSync()}
-              className="h-10 px-4 rounded-xl text-[13.5px] font-semibold inline-flex items-center gap-2 cursor-pointer"
-              style={{ backgroundColor: "var(--danger)", color: "#FFFFFF" }}
-            >
-              <Square className="w-3.5 h-3.5" />
-              <span>暂停录入 ({pauseKey})</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void runFullAccountSync()}
-              className="h-10 px-4.5 rounded-xl text-[14px] font-semibold inline-flex items-center gap-2 cursor-pointer"
-              style={{
-                backgroundColor: "var(--accent)",
-                color: "var(--accent-fg)",
-                boxShadow: "var(--shadow-card)",
-              }}
-            >
-              <DatabaseZap className="w-4 h-4" />
-              <span>一键录入账号数据</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/15 text-[11px] font-semibold">
-                {pauseKey} 暂停
-              </span>
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Prominent Waiting Prompt Banner During or Right After Account Sync */}
-      {(accountSync.running || accountSync.phase === "done" || accountSync.phase === "error") && (
-        <div
-          className="rounded-xl border px-4 py-3.5 flex flex-wrap items-center justify-between gap-4"
-          style={{
-            backgroundColor: accountSync.running
-              ? "var(--bg-active)"
-              : accountSync.phase === "done"
-                ? "var(--success-soft)"
-                : "var(--warning-soft)",
-            borderColor: accountSync.running
-              ? "var(--accent)"
-              : accountSync.phase === "done"
-                ? "rgba(21, 128, 61, 0.3)"
-                : "var(--warning)",
-          }}
-        >
-          <div className="flex items-start gap-3 min-w-0">
-            {accountSync.running ? (
-              <Loader2 className="w-5 h-5 text-[var(--accent)] animate-spin shrink-0 mt-0.5" />
-            ) : (
-              <CheckCircle2
-                className="w-5 h-5 shrink-0 mt-0.5"
-                style={{
-                  color: accountSync.phase === "done" ? "var(--success)" : "var(--warning)",
-                }}
-              />
-            )}
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-[14.5px] font-bold text-[var(--text-primary)] flex items-center gap-2">
-                <span>{accountSync.message}</span>
-                {syncElapsedSec !== null && (
-                  <span className="text-[12px] font-medium text-[var(--text-secondary)] tabular">
-                    已耗时 {syncElapsedSec} 秒
-                  </span>
-                )}
-              </div>
-              <div className="text-[13px] text-[var(--text-secondary)]">
-                {accountSync.detail}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-[12px] font-medium shrink-0">
-            <span
-              className="px-2.5 py-1 rounded-lg border"
-              style={{
-                backgroundColor:
-                  accountSync.phase === "resources" ? "var(--accent)" : "var(--bg-panel)",
-                borderColor: "var(--border-subtle)",
-                color:
-                  accountSync.phase === "resources"
-                    ? "var(--accent-fg)"
-                    : "var(--text-secondary)",
-              }}
-            >
-              等级经验 · 体力与周常
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* 玩家名片风格：账号等级 / 经验 / 家园等级 */}
-      <AccountLevelBanner
-        weekly={weekly}
-        uid={activeUid}
-        onClick={() => setActiveModule("stamina")}
-      />
-
-      {/* Row 1: 4 Real Data Summary Cards */}
-      <div className="shrink-0 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {/* Card 1: Stamina + Weekly Resources */}
-        <button
-          type="button"
-          onClick={() => setActiveModule("stamina")}
-          className="az-card p-5 text-left hover:border-[var(--border-strong)] cursor-pointer flex flex-col justify-between gap-3.5"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[14.5px] font-semibold text-[var(--text-secondary)] flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-[var(--accent)]" />
-              <span>体力与周常情况</span>
-            </span>
-            <ArrowRight className="w-4 h-4 text-[var(--text-muted)]" />
-          </div>
-
-          <div className="space-y-2.5">
-            <div className="flex items-baseline justify-between tabular">
-              <span className="text-[28px] font-bold text-[var(--text-primary)] leading-none">
-                {staminaProj.current}
-                <span className="text-[15px] font-normal text-[var(--text-muted)]">
-                  {" "}
-                  / {staminaProj.max}
-                </span>
-              </span>
-              <span className="text-[13px] text-[var(--text-secondary)]">
-                {staminaProj.isFull
-                  ? "体力已满"
-                  : `${formatDurationHms(staminaProj.secondsToFull)} 后回满`}
-              </span>
-            </div>
-
-            <div className="h-2 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${staminaPct}%`,
-                  backgroundColor: staminaProj.isFull ? "var(--danger)" : "var(--accent)",
-                }}
-              />
-            </div>
-
-            <div className="pt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-secondary)] tabular">
-              <span className="px-2.5 py-0.5 rounded-md bg-[var(--bg-elevated)]">
-                往厄残影还差 {weekly?.remnantRemaining ?? "--"}/{weekly?.remnantTotal ?? 3}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-md bg-[var(--bg-elevated)] flex items-center gap-1">
-                <Gem className="w-3.5 h-3.5 text-[var(--accent)]" />
-                蓝 {weekly?.blueKeystones ?? "--"} · 金 {weekly?.goldKeystones ?? "--"}
-              </span>
-            </div>
-          </div>
-        </button>
-
-        {/* Card 2: Kibo Codex Progress */}
+      {/* Row 1: 3 Real Data Summary Cards */}
+      <div className="shrink-0 grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {/* Card 1: Kibo Codex Progress */}
         <button
           type="button"
           onClick={() => setActiveModule("kibo")}
@@ -629,15 +435,8 @@ export function HomeDashboardView() {
         <section className="lg:col-span-7 az-card p-5 flex flex-col gap-4">
           <div className="shrink-0 flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
             <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
-              当前周常与版本活动动态
+              版本活动与图鉴待办
             </h2>
-            <button
-              type="button"
-              onClick={() => setActiveModule("stamina")}
-              className="text-[13.5px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
-            >
-              查看完整日程 →
-            </button>
           </div>
 
           <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -689,7 +488,7 @@ export function HomeDashboardView() {
             <div className="az-subpanel p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-[15px] font-bold text-[var(--text-primary)]">
-                  本周周常与图鉴待办
+                  奇波图鉴待办
                 </span>
                 <button
                   type="button"
@@ -701,15 +500,6 @@ export function HomeDashboardView() {
               </div>
 
               <div className="flex-1 flex flex-col justify-between gap-2.5">
-                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3 flex items-center justify-between gap-3">
-                  <span className="text-[14.5px] font-semibold text-[var(--text-primary)]">
-                    往厄残影周常
-                  </span>
-                  <span className="text-[13.5px] font-semibold text-[var(--accent)] tabular">
-                    还差 {weekly?.remnantRemaining ?? "--"} / {weekly?.remnantTotal ?? 3} 次
-                  </span>
-                </div>
-
                 {pinnedOrActiveKibos.length === 0 ? (
                   <div className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-4 flex flex-col justify-center gap-1.5">
                     <div className="text-[14.5px] font-semibold text-[var(--text-primary)]">

@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "canvas": 8192,
+  "follow": {
+    "lookahead": 120.0,
+    "arrival_radius": 48.0,
+    "waypoint_accept_radius": 45.0,
+    "yaw_deadband_deg": 5.0,
+    "forward_angle_deg": 42.0,
+    "slow_angle_deg": 45.0,
+    "forward_key": "W",
+    "sprint_key": "SHIFT",
+    "sprint_beyond": 260.0,
+    "mouse_scale": 4.5,
+    "max_mouse_delta": 180,
+    "tick_sec": 0.05,
+    "max_steps_per_segment": 4000,
+    "heading_zero_deg": 0.0
+  },
+  "pid": {
+    "kp": 1.0,
+    "ki": 0.0,
+    "kd": 0.06,
+    "integral_limit": 40.0,
+    "output_limit": 180.0
+  },
+  "stuck": {
+    "progress_epsilon": 22.0,
+    "progress_window_sec": 4.0,
+    "escape_levels": 3,
+    "jump_key": "SPACE",
+    "jump_hold_sec": 0.06,
+    "jump_cooldown_sec": 1.6,
+    "strafe_keys": [
+      "A",
+      "D"
+    ],
+    "strafe_hold_sec": 0.55,
+    "strafe_cooldown_sec": 1.8,
+    "relocate_settle_sec": 1.2,
+    "optical_flow_min": 0.4
+  },
+  "teleport": {
+    "map_key": "M",
+    "scan_timeout_sec": 4.0,
+    "beacon_select_timeout_sec": 3.0,
+    "confirm_timeout_sec": 3.0,
+    "arrival_timeout_sec": 16.0,
+    "arrival_settle_sec": 0.8,
+    "nearest_beacon_max_distance": 2600.0
+  },
+  "locator": {
+    "maps_dir": "engine/maps_cache",
+    "track_period_sec": 0.05,
+    "search_retry_sec": 0.15,
+    "hold_grace_sec": 1.2,
+    "lock_loss_timeout_sec": 3.0,
+    "relock_timeout_sec": 3.0,
+    "cutscene_wait_timeout_sec": 45.0,
+    "recover_delay_sec": 0.1
+  },
+  "interact": {
+    "roi": [
+      0.32,
+      0.4,
+      0.68,
+      0.78
+    ],
+    "white_s_max": 60,
+    "white_v_min": 200,
+    "min_white_ratio": 0.015,
+    "template": null
+  },
+  "mount": {
+    "key": "T",
+    "ascend_key": "SPACE",
+    "descend_key": "CTRL",
+    "key_hold_sec": 0.06,
+    "ascend_hold_sec": 1.0,
+    "descend_hold_sec": 0.55,
+    "state_timeout_sec": 2.5,
+    "retries": 3,
+    "poll_sec": 0.08,
+    "settle_sec": 0.25,
+    "rois": {
+      "flying_hint": [
+        0.87,
+        0.55,
+        0.985,
+        0.585
+      ],
+      "exit_text": [
+        0.895,
+        0.588,
+        0.923,
+        0.616
+      ],
+      "walk_attack_icon": [
+        0.725,
+        0.86,
+        0.78,
+        0.965
+      ],
+      "ground_mount_icon": [
+        0.835,
+        0.86,
+        0.888,
+        0.965
+      ]
+    },
+    "thresholds": {
+      "flying_hint_ratio": 0.05,
+      "flying_hint_ratio_max": 0.3,
+      "exit_text_ratio": 0.02,
+      "exit_text_ratio_max": 0.15,
+      "walk_attack_ratio": 0.015,
+      "walk_attack_ratio_max": 0.15,
+      "ground_mount_ratio": 0.015,
+      "white_s_max": 75,
+      "white_v_min": 190
+    }
+  },
+  "encounter": {
+    "lock_marker": {
+      "roi": [
+        0.32,
+        0.2,
+        0.68,
+        0.8
+      ],
+      "hsv_low_a": [
+        0,
+        120,
+        120
+      ],
+      "hsv_high_a": [
+        10,
+        255,
+        255
+      ],
+      "hsv_low_b": [
+        170,
+        120,
+        120
+      ],
+      "hsv_high_b": [
+        180,
+        255,
+        255
+      ],
+      "min_ratio": 0.002,
+      "min_pixels": 8
+    },
+    "skip_button": {
+      "roi": [
+        0.78,
+        0.8,
+        0.99,
+        0.98
+      ],
+      "s_max": 70,
+      "v_min": 205,
+      "min_ratio": 0.08,
+      "max_ratio": 0.5
+    }
+  },
+  "recorder": {
+    "min_distance": 50.0,
+    "corner_angle_deg": 35.0,
+    "corner_min_distance": 28.0,
+    "sample_epsilon": 2.0,
+    "default_timeout_sec": 120.0,
+    "default_scan_dirs": 4,
+    "beacons_path": "public/map-assets/teleports.json",
+    "altitude_kinds": [
+      "takeoff",
+      "climb",
+      "descend",
+      "land"
+    ]
+  },
+  "round005": {
+    "algorithm": "round005-v2.0",
+    "frame_max_age_sec": 0.35,
+    "progress_epsilon": 0.55,
+    "no_progress_sec": 12.0,
+    "start_landing_tolerance_world": 3.0,
+    "segment_tail_tol_world": 1.2,
+    "segment_cross_tol_world": 1.8,
+    "steering": {
+      "walking_delay_sec": 0.17,
+      "flying_delay_sec": 0.50,
+      "nominal_gain_deg_per_count": 0.08,
+      "min_gain": 0.015,
+      "max_gain": 0.4,
+      "deadband_deg": 2.0,
+      "forward_angle_deg": 38.0,
+      "slow_angle_deg": 45.0,
+      "response_rate": 3.8,
+      "max_turn_rate_deg_s": 155.0,
+      "max_mouse_counts_per_tick": 460,
+      "calibration_window_sec": 0.55,
+      "no_response_grace_sec": 0.25,
+      "max_no_response": 3,
+      "max_probes": 2,
+      "probe_window_sec": 3.0
+    },
+    "flight": {
+      "max_hover_gap_world": 0.45,
+      "scene_cache_bytes": 33554432
+    },
+    "sweep": {
+      "step_deg": 40.0,
+      "max_gap_deg": 48.0,
+      "gain_deg_per_count": 0.08,
+      "max_counts": 720,
+      "max_steps": 14,
+      "time_budget_sec": 45.0
+    }
+  },
+  "collect": {
+    "key": "F",
+    "hold_sec": 0.05,
+    "interval_sec": 0.32,
+    "timeout_sec": 12.0,
+    "stop_when_prompt_gone": true,
+    "min_taps": 2,
+    "prompt_roi": [
+      0.588,
+      0.495,
+      0.752,
+      0.552
+    ],
+    "key_roi": [
+      0.558,
+      0.498,
+      0.588,
+      0.543
+    ],
+    "white_s_max": 60,
+    "white_v_min": 185,
+    "min_white_ratio": 0.25,
+    "max_white_ratio": 1.0,
+    "key_white_min": 0.005,
+    "key_white_max": 0.1
+  }
+}

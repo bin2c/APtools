@@ -107,6 +107,8 @@ GAME_EXES = ("azurpromilia.exe", "azurpromilia_win64.exe", "azurpromilia-win64-s
 EXCLUDED_EXE_KEYWORDS = ("aptools", "azprtools", "apbettermap", "launcher", "updater", "crash", "helper")
 REGIONS = ("xysg", "fls", "xll")
 TRACK_PERIOD = 0.05
+# 大地图（M）打开时用更快的采样：缩放/拖动发生在两帧之间，20Hz 会让线条明显落后。
+BIGMAP_TRACK_PERIOD = 0.033
 
 
 def is_game_exe_name(exe_name: str) -> bool:
@@ -277,6 +279,7 @@ class BigMapAligner:
         self.ref_features: dict[str, tuple[list, np.ndarray, float]] = {}
         self.ref_grays: dict[str, np.ndarray] = {}
         self.prev_gray_roi: np.ndarray | None = None
+        self._prev_motion_gray: np.ndarray | None = None
         for region, bgr in maps.items():
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             self.ref_grays[region] = gray
@@ -291,6 +294,100 @@ class BigMapAligner:
 
     def reset_motion(self) -> None:
         self.prev_gray_roi = None
+        self._prev_motion_gray = None
+
+    def track_motion(self, frame: np.ndarray, current_state: dict) -> dict | None:
+        """连续 3-DOF（缩放+平移）跟踪，供大地图每帧调用。
+
+        与 ``track_pan_delta`` 的区别：先对上一帧/当前帧的中央地图区做稀疏 LK，
+        用 ``estimateAffinePartial2D`` 求相似变换，因此滚轮缩放不会被漏掉，
+        也不会像模板倍率那样只能跳档。特征点不足或拟合不合理时返回 None，
+        调用方继续走原来的平移/模板兜底。
+        """
+        prep = self._prepare_gray(frame)
+        if prep is None:
+            return None
+        gray, w, h = prep
+        prev = self._prev_motion_gray
+        self._prev_motion_gray = gray
+        if prev is None or prev.shape != gray.shape:
+            return None
+
+        x0, y0 = int(w * 0.14), int(h * 0.12)
+        x1, y1 = int(w * 0.78), int(h * 0.86)
+        roi_prev, roi_cur = prev[y0:y1, x0:x1], gray[y0:y1, x0:x1]
+        if min(roi_prev.shape) < 40:
+            return None
+
+        pts = cv2.goodFeaturesToTrack(
+            roi_prev, maxCorners=180, qualityLevel=0.01, minDistance=10, blockSize=7
+        )
+        if pts is None or len(pts) < 18:
+            return None
+        p0 = pts.reshape(-1, 1, 2).astype(np.float32)
+        p1, st1, _ = cv2.calcOpticalFlowPyrLK(
+            roi_prev, roi_cur, p0, None, winSize=(21, 21), maxLevel=3,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
+        )
+        if p1 is None:
+            return None
+        p0b, st2, _ = cv2.calcOpticalFlowPyrLK(
+            roi_cur, roi_prev, p1, None, winSize=(21, 21), maxLevel=3,
+            criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01),
+        )
+        if p0b is None:
+            return None
+        fb = np.linalg.norm(p0b.reshape(-1, 2) - p0.reshape(-1, 2), axis=1)
+        keep = ((st1.ravel() == 1) & (st2.ravel() == 1) & (fb < 0.6))
+        if int(keep.sum()) < 16:
+            return None
+
+        src = p0[keep].reshape(-1, 2)
+        dst = p1[keep].reshape(-1, 2)
+        matrix, inliers = cv2.estimateAffinePartial2D(
+            src, dst, method=cv2.RANSAC, ransacReprojThreshold=2.5, maxIters=1500
+        )
+        if matrix is None or inliers is None:
+            return None
+        inlier_mask = inliers.ravel().astype(bool)
+        if int(inlier_mask.sum()) < 14:
+            return None
+
+        a = float(np.hypot(matrix[0, 0], matrix[1, 0]))
+        rot = abs(math.atan2(float(matrix[1, 0]), float(matrix[0, 0])))
+        if not (0.80 <= a <= 1.25) or rot > 0.0175:
+            return None
+        residual = float(np.median(np.linalg.norm(
+            (src[inlier_mask] @ matrix[:, :2].T + matrix[:, 2]) - dst[inlier_mask], axis=1)))
+        if residual > 1.0:
+            return None
+
+        # 让纯平移兜底与当前帧保持同一基准，避免 LK 成功期间它的历史 ROI 变旧。
+        self.prev_gray_roi = gray[int(h * 0.16):int(h * 0.82), int(w * 0.16):int(w * 0.72)].copy()
+
+        k_old = float(current_state["worldSpanX"]) / max(1.0, float(w))
+        k_new = k_old / a
+        if not (250.0 <= k_new * w <= 24000.0):
+            return None
+        span_x = k_new * w
+        span_y = k_new * h
+        center_x = (float(current_state["centerX"])
+                    - float(matrix[0, 2]) * k_new
+                    + (w * 0.5) * (k_new - k_old))
+        center_y = (float(current_state["centerY"])
+                    - float(matrix[1, 2]) * k_new
+                    + (h * 0.5) * (k_new - k_old))
+        if not (-2000.0 <= center_x <= 10192.0 and -2000.0 <= center_y <= 10192.0):
+            return None
+        return {
+            **current_state,
+            "centerX": round(center_x, 1),
+            "centerY": round(center_y, 1),
+            "worldSpanX": round(span_x, 1),
+            "worldSpanY": round(span_y, 1),
+            "inliers": int(inlier_mask.sum()),
+        }
+
 
     def _prepare_gray(self, frame: np.ndarray) -> tuple[np.ndarray, int, int] | None:
         orig_h, orig_w = frame.shape[:2]
@@ -482,6 +579,118 @@ class BigMapAligner:
             # Only the consumer may commit motion history for an accepted frame.
             best["_pan_roi"] = roi_slice.copy()
         return best
+
+
+class BigMapStabilizer:
+    """大地图位姿稳定器：静止时锁死（零抖动），真实拖动/缩放时 1:1 直通（零拖尾）。
+
+    只调 ``centerX / centerY / worldSpanX / worldSpanY``，不改变 open/region。
+    阈值按屏幕像素算，参考 StarAtlas 的 deadzone + relatch 思路。
+    """
+
+    LOCK_PX = 1.2               # 低于此漂移认为画面没动（兼顾 LK/ORB 的亚像素噪声）
+    UNLOCK_TREND_PX = 0.9       # 连续同向微动从这里提前解锁，避免“粘住”
+    LOCK_SCALE_REL = 0.003      # 缩放相对变化小于此值不打破锁定
+    RELATCH_STEP_PX = 0.16      # 连续帧位移都小于此值 → 视为停手
+    RELATCH_SPAN_PX = 0.30
+    RELATCH_FRAMES = 9
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._lock: dict | None = None
+        self._locked = True
+        self._region: str | None = None
+        self._hist: list[dict] = []
+        self._over = 0
+
+    @staticmethod
+    def _k(state: dict, w: float) -> float:
+        return max(1e-3, float(state["worldSpanX"]) / max(1.0, float(w)))
+
+    @classmethod
+    def corner_delta(cls, raw: dict, lock: dict, w: float, h: float) -> float:
+        """同一世界点在两套位姿下的最大屏幕位移（像素）。"""
+        kr, kl = cls._k(raw, w), cls._k(lock, w)
+        worst = 0.0
+        for u, v in ((0.0, 0.0), (w, 0.0), (0.0, h), (w, h), (w * 0.5, h * 0.5)):
+            wx = float(raw["centerX"]) + (u - w * 0.5) * kr
+            wy = float(raw["centerY"]) + (v - h * 0.5) * kr
+            lu = w * 0.5 + (wx - float(lock["centerX"])) / kl
+            lv = h * 0.5 + (wy - float(lock["centerY"])) / kl
+            worst = max(worst, math.hypot(lu - u, lv - v))
+        return worst
+
+    @staticmethod
+    def _locked_view(raw: dict, lock: dict) -> dict:
+        return {
+            **raw,
+            "centerX": lock["centerX"],
+            "centerY": lock["centerY"],
+            "worldSpanX": lock["worldSpanX"],
+            "worldSpanY": lock["worldSpanY"],
+        }
+
+    def update(self, raw: dict | None, w: int, h: int) -> dict | None:
+        if not raw or float(raw.get("worldSpanX", 0) or 0) <= 0:
+            self.reset()
+            return raw
+        w_f, h_f = float(max(1, w)), float(max(1, h))
+        if self._lock is None or raw.get("region") != self._region:
+            self._region = raw.get("region")
+            self._lock = dict(raw)
+            self._locked = True
+            self._hist = [raw]
+            return raw
+
+        scale_rel = abs(math.log(self._k(raw, w_f) / self._k(self._lock, w_f)))
+        drift = self.corner_delta(raw, self._lock, w_f, h_f)
+        self._hist.append(raw)
+        if len(self._hist) > 12:
+            self._hist.pop(0)
+
+        if self._locked:
+            trend_unlock = False
+            if drift >= self.UNLOCK_TREND_PX and len(self._hist) >= 3:
+                pts = []
+                for old in self._hist[-3:]:
+                    pts.append((
+                        (float(old["centerX"]) - float(self._lock["centerX"])) / self._k(self._lock, w_f),
+                        (float(old["centerY"]) - float(self._lock["centerY"])) / self._k(self._lock, w_f),
+                    ))
+                (ax, ay), (bx, by), (cx, cy) = pts
+                u1, v1 = bx - ax, by - ay
+                u2, v2 = cx - bx, cy - by
+                n1, n2 = math.hypot(u1, v1), math.hypot(u2, v2)
+                if (n1 >= 0.14 and n2 >= 0.14
+                        and (u1 * u2 + v1 * v2) / (n1 * n2) >= 0.82):
+                    trend_unlock = True
+            if drift < self.LOCK_PX and scale_rel < self.LOCK_SCALE_REL and not trend_unlock:
+                self._over = 0
+                return self._locked_view(raw, self._lock)
+            # 单帧噪声不打破锁定：连续两帧超阈值（或已确认同向趋势）才真正解锁。
+            self._over += 1
+            if self._over < 2 and drift < self.LOCK_PX * 2.0 and not trend_unlock:
+                return self._locked_view(raw, self._lock)
+            self._locked = False
+            self._over = 0
+            return raw
+
+        # 移动中：直通，不做低通。用最近若干帧判断“停手”后重新锁定。
+        if len(self._hist) >= self.RELATCH_FRAMES:
+            recent = self._hist[-self.RELATCH_FRAMES:]
+            steps = [
+                self.corner_delta(recent[i], recent[i - 1], w_f, h_f)
+                for i in range(1, len(recent))
+            ]
+            span = self.corner_delta(recent[-1], recent[0], w_f, h_f)
+            if max(steps) < self.RELATCH_STEP_PX and span < self.RELATCH_SPAN_PX:
+                self._lock = dict(recent[-1])
+                self._locked = True
+                self._hist = [recent[-1]]
+                return self._locked_view(raw, self._lock)
+        return raw
 
 
 class TerrainLocation:
@@ -845,6 +1054,7 @@ def main() -> None:
         locked_circle: tuple[int, int, int] | None = None
         MINIMAP_HOLD_GRACE_SEC = 5.0
         big_map_state: dict | None = None
+        big_map_stabilizer = BigMapStabilizer()
         big_map_next_check = 0.0
         big_map_miss_streak = 0
         big_map_future = None
@@ -875,8 +1085,9 @@ def main() -> None:
                 sample = (grabber.hwnd, sampled_at)
                 if sample == last_sample:
                     elapsed = time.perf_counter() - loop_start
-                    if elapsed < TRACK_PERIOD:
-                        time.sleep(TRACK_PERIOD - elapsed)
+                    period = BIGMAP_TRACK_PERIOD if big_map_state is not None else TRACK_PERIOD
+                    if elapsed < period:
+                        time.sleep(period - elapsed)
                     continue
                 if last_sample is not None and last_sample[0] != grabber.hwnd:
                     last_valid_fix = None
@@ -998,20 +1209,28 @@ def main() -> None:
 
                 # Check whether the in-game M big map ('冒险地图') is open without blocking minimap tracking
                 if big_map_aligner is not None:
-                    # Instant 1.5ms pan update on every frame while M big map is open (eliminates drag lag!)
+                    motion_ok = False
+                    # 连续 3-DOF 跟踪：缩放也走逐帧估计，不再只靠模板倍率兜底。
                     if big_map_state is not None and position is None:
-                        shifted_now, is_cut = big_map_aligner.track_pan_delta(frame, big_map_state)
-                        if shifted_now is not None:
-                            big_map_state = shifted_now
+                        moved = big_map_aligner.track_motion(frame, big_map_state)
+                        if moved is not None:
+                            big_map_state = moved
                             big_map_miss_streak = 0
-                        elif is_cut:
-                            if big_map_future is not None:
-                                big_map_future.cancel()
-                                big_map_future = None
-                            big_map_next_check = tick + 0.25
-                            big_map_state = None
-                            big_map_miss_streak = 0
-                            big_map_aligner.reset_motion()
+                            motion_ok = True
+                        else:
+                            # 兜底：纯平移相位相关 + 场景切换判定
+                            shifted_now, is_cut = big_map_aligner.track_pan_delta(frame, big_map_state)
+                            if shifted_now is not None:
+                                big_map_state = shifted_now
+                                big_map_miss_streak = 0
+                            elif is_cut:
+                                if big_map_future is not None:
+                                    big_map_future.cancel()
+                                    big_map_future = None
+                                big_map_next_check = tick + 0.25
+                                big_map_state = None
+                                big_map_miss_streak = 0
+                                big_map_aligner.reset_motion()
 
                     if big_map_future is not None and big_map_future.done():
                         try:
@@ -1019,7 +1238,7 @@ def main() -> None:
                         except Exception:
                             aligned = None
                         big_map_future = None
-                        if aligned is None and big_map_state is not None:
+                        if aligned is None and big_map_state is not None and not motion_ok:
                             # Zoom fallback: wheel zoom changes scale faster than ORB; match locally in ~10ms
                             aligned = big_map_aligner.track_zoom_local(frame, big_map_state)
 
@@ -1062,6 +1281,7 @@ def main() -> None:
                 if position is not None and big_map_state is not None:
                     big_map_state = None
                     big_map_miss_streak = 0
+                    big_map_stabilizer.reset()
                     if big_map_aligner is not None:
                         big_map_aligner.reset_motion()
 
@@ -1077,6 +1297,7 @@ def main() -> None:
                         if native is not None:
                             native.context = None
                         bsm_window = None
+                        big_map_stabilizer.reset()
                     emit({
                         "type": "fix",
                         "state": "tracking",
@@ -1089,7 +1310,9 @@ def main() -> None:
                         "heading": None,
                         "confidence": 1.0,
                         "sampledAt": time.time(),
-                        "bigMap": big_map_state,
+                        "bigMap": big_map_stabilizer.update(
+                            big_map_state, frame.shape[1], frame.shape[0]
+                        ),
                     })
                     last_state = "bigmap"
                     last_emit_at = tick
@@ -1235,7 +1458,7 @@ def main() -> None:
                     and tick - last_valid_fix_tick <= MINIMAP_HOLD_GRACE_SEC
                 ):
                     # Hold last valid minimap fix briefly across 1-2s combat flashes / UI drops to stop flicker
-                    held = {**last_valid_fix, "sampledAt": time.time(), "bigMap": {"open": False}}
+                    held = {**last_valid_fix, "bigMap": {"open": False}}
                     emit(held)
                     last_state = "tracking"
                     last_emit_at = tick
@@ -1254,8 +1477,9 @@ def main() -> None:
                         last_emit_at = tick
 
                 elapsed = time.perf_counter() - loop_start
-                if elapsed < TRACK_PERIOD:
-                    time.sleep(TRACK_PERIOD - elapsed)
+                period = BIGMAP_TRACK_PERIOD if big_map_state is not None else TRACK_PERIOD
+                if elapsed < period:
+                    time.sleep(period - elapsed)
         finally:
             grabber.close()
             pool.shutdown(wait=False)
