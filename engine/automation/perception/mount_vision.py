@@ -53,6 +53,18 @@ class MountVision:
         crop = crop_norm(frame, self.rois.get(key, default))
         return self._white_ratio(crop, float(self.th["white_s_max"]), float(self.th["white_v_min"]))
 
+    @staticmethod
+    def _flight_keycaps(frame):
+        # Separate stacked Space/Ctrl badges from bright scenery in the text ROIs.
+        h, w = frame.shape[:2]
+        if w < 640 or h < 360 or abs(w / h - 16 / 9) > .04:
+            return False
+        def bright(x, y, bottom):
+            roi = frame[round(y*h/540):round(bottom*h/540), round(x*w/960):round(929*w/960)]
+            return float((roi[:, :, :3].min(axis=2) > 200).mean())
+        return (.50 <= bright(897, 302, 312) <= .94 and .50 <= bright(906, 320, 330) <= .94
+                and bright(897, 313, 319) < .20 and bright(906, 332, 338) < .20)
+
     def inspect(self, frame: np.ndarray | None) -> MountSnapshot:
         if frame is None or frame.size == 0:
             return MountSnapshot(False, False, False, False, False, "unknown", False, False)
@@ -79,6 +91,9 @@ class MountVision:
         boss_hp = bool(combat.get("hp_bar"))
         combat_target = bool(combat.get("present"))
         combat_screen = combat_target
+        if (not flying_hint and not combat_target and walk_ratio < .015
+                and fly_ratio >= .05 and self._flight_keycaps(frame)):
+            flying_hint, mounted_hint = True, False
         if flying_hint:
             state = "fly"
         elif mounted_hint:

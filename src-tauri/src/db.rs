@@ -189,7 +189,8 @@ impl Database {
                 score REAL NOT NULL DEFAULT 0,
                 route_id TEXT NOT NULL DEFAULT '',
                 route_name TEXT NOT NULL DEFAULT '',
-                detected_at TEXT NOT NULL
+                detected_at TEXT NOT NULL,
+                evidence_path TEXT NOT NULL DEFAULT ''
             );
 
             CREATE INDEX IF NOT EXISTS idx_star_map_markers_uid_day
@@ -1023,6 +1024,23 @@ impl Database {
         route_name: &str,
         detected_at: &str,
     ) -> Result<Option<StarMapMarker>, DbError> {
+        self.insert_star_map_marker_with_evidence(
+            raw_uid, region, x, y, score, route_id, route_name, detected_at, "",
+        )
+    }
+
+    pub fn insert_star_map_marker_with_evidence(
+        &self,
+        raw_uid: &str,
+        region: &str,
+        x: f64,
+        y: f64,
+        score: f64,
+        route_id: &str,
+        route_name: &str,
+        detected_at: &str,
+        evidence_path: &str,
+    ) -> Result<Option<StarMapMarker>, DbError> {
         let uid = normalize_uid(raw_uid);
         let region = region.trim();
         if region.is_empty() || !x.is_finite() || !y.is_finite() {
@@ -1031,6 +1049,10 @@ impl Database {
         let (detected_at, when) = normalize_rfc3339_or_now(detected_at);
         let game_day = game_day_for_utc(when);
         let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let _ = conn.execute(
+            "ALTER TABLE star_map_markers ADD COLUMN evidence_path TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         let existing = {
             let mut stmt = conn.prepare(
                 "SELECT x, y, detected_at FROM star_map_markers WHERE uid = ?1 AND region = ?2
@@ -1060,11 +1082,12 @@ impl Database {
                 }
             }
         }
+        let evidence_clean = evidence_path.trim().to_string();
         conn.execute(
             "INSERT INTO star_map_markers
-             (uid, game_day, region, x, y, score, route_id, route_name, detected_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![uid, game_day, region, x, y, score, route_id, route_name, detected_at],
+             (uid, game_day, region, x, y, score, route_id, route_name, detected_at, evidence_path)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![uid, game_day, region, x, y, score, route_id, route_name, detected_at, evidence_clean],
         )?;
         Ok(Some(StarMapMarker {
             id: conn.last_insert_rowid(),
@@ -1077,6 +1100,7 @@ impl Database {
             route_id: route_id.to_string(),
             route_name: route_name.to_string(),
             detected_at,
+            evidence_path: evidence_clean,
         }))
     }
 
@@ -1087,8 +1111,12 @@ impl Database {
     ) -> Result<Vec<StarMapMarker>, DbError> {
         let uid = normalize_uid(raw_uid);
         let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let _ = conn.execute(
+            "ALTER TABLE star_map_markers ADD COLUMN evidence_path TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         let mut stmt = conn.prepare(
-            "SELECT id, uid, game_day, region, x, y, score, route_id, route_name, detected_at
+            "SELECT id, uid, game_day, region, x, y, score, route_id, route_name, detected_at, COALESCE(evidence_path, '')
              FROM star_map_markers
              WHERE uid = ?1 AND (?2 IS NULL OR game_day = ?2)
              ORDER BY detected_at DESC, id DESC",
@@ -1105,6 +1133,7 @@ impl Database {
                 route_id: row.get(7)?,
                 route_name: row.get(8)?,
                 detected_at: row.get(9)?,
+                evidence_path: row.get(10)?,
             })
         })?;
         let mut out = Vec::new();
@@ -1112,6 +1141,45 @@ impl Database {
             out.push(row?);
         }
         Ok(out)
+    }
+
+    pub fn get_star_snapshot_dir(&self) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        let raw: String = conn
+            .query_row(
+                "SELECT value_json FROM kv_settings WHERE key = 'star_snapshot_dir'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()?;
+        let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        let path = val
+            .get("path")
+            .and_then(|v| v.as_str())
+            .or_else(|| val.as_str())
+            .unwrap_or("")
+            .trim();
+        if path.is_empty() { None } else { Some(path.to_string()) }
+    }
+
+    pub fn set_star_snapshot_dir(&self, dir_path: Option<&str>) -> Result<Option<String>, DbError> {
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let cleaned = dir_path.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        match &cleaned {
+            Some(p) => {
+                let json = serde_json::json!({ "path": p }).to_string();
+                conn.execute(
+                    "INSERT INTO kv_settings (key, value_json, updated_at)
+                     VALUES ('star_snapshot_dir', ?1, datetime('now'))
+                     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+                    params![json],
+                )?;
+            }
+            None => {
+                conn.execute("DELETE FROM kv_settings WHERE key = 'star_snapshot_dir'", [])?;
+            }
+        }
+        Ok(cleaned)
     }
 
     pub fn purge_expired_star_map_markers(&self, first_active_day: &str) -> Result<usize, DbError> {

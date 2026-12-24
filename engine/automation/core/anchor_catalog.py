@@ -87,8 +87,12 @@ class AnchorCatalog:
                 local_id = str(item.get("id"))
                 icon_canvas = (float(item.get("x", 0.0)), float(item.get("y", 0.0)))
                 icon_world = tf.canvas_to_world(*icon_canvas)
+                # Icon selects the map marker; landing and post-load localization use spawn.
+                spawn_world = icon_world
+                if item.get("spawnX") is not None and item.get("spawnY") is not None:
+                    spawn_world = tf.canvas_to_world(float(item["spawnX"]), float(item["spawnY"]))
                 anchor = Anchor(region=region, local_id=local_id, source_id="", category=str(item.get("category", "传送设施")),
-                                icon_xy=icon_world, spawn_xy=icon_world, name=str(item.get("name", "")))
+                                icon_xy=icon_world, spawn_xy=spawn_world, name=str(item.get("name", "")))
                 # Preset anchors sharing the same icon provide the calibrated spawn without replacing identity.
                 for preset in presets:
                     if preset["region"] != region:

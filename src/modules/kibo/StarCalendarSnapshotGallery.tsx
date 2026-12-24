@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, Images, Maximize2, RefreshCw, X } from "lucide-react";
+import { FolderCog, FolderOpen, Images, Maximize2, RefreshCw, RotateCcw, X } from "lucide-react";
 import { starSnapshotBridge } from "@/services/starSnapshotBridge";
 import { useAppStore } from "@/stores/useAppStore";
-import type { StarCalendarSnapshot } from "@/types/app";
+import type { StarCalendarSnapshot, StarSnapshotDirInfo } from "@/types/app";
 import { REGION_LABELS, type RegionId } from "@/types/map";
 
 interface StarCalendarSnapshotGalleryProps {
@@ -29,6 +29,14 @@ export function StarCalendarSnapshotGallery({
   const [failed, setFailed] = useState<Record<number, boolean>>({});
   const [loading, setLoading] = useState(false);
   const [modal, setModal] = useState<StarCalendarSnapshot | null>(null);
+  const [dirInfo, setDirInfo] = useState<StarSnapshotDirInfo | null>(null);
+  const [pickingDir, setPickingDir] = useState(false);
+
+  useEffect(() => {
+    void starSnapshotBridge.getStarSnapshotDir().then((info) => {
+      if (info) setDirInfo(info);
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -76,6 +84,35 @@ export function StarCalendarSnapshotGallery({
     }
   };
 
+  const handlePickFolder = async () => {
+    setPickingDir(true);
+    try {
+      const next = await starSnapshotBridge.pickStarSnapshotDir();
+      if (next) {
+        setDirInfo(next);
+        notify(`快照存放目录已更新为：${next.path}`);
+        onRefresh();
+      }
+    } catch (err) {
+      notify(`设置快照存放目录失败：${String(err)}`);
+    } finally {
+      setPickingDir(false);
+    }
+  };
+
+  const handleResetFolder = async () => {
+    try {
+      const next = await starSnapshotBridge.setStarSnapshotDir(null);
+      if (next) {
+        setDirInfo(next);
+        notify("已恢复默认快照存放目录");
+        onRefresh();
+      }
+    } catch (err) {
+      notify(`恢复默认目录失败：${String(err)}`);
+    }
+  };
+
   return (
     <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-[var(--shadow-card)] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -99,6 +136,27 @@ export function StarCalendarSnapshotGallery({
           </button>
           <button
             type="button"
+            disabled={pickingDir}
+            onClick={() => void handlePickFolder()}
+            className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title={dirInfo ? `当前存放路径：${dirInfo.path}` : "选择自定义快照存放目录"}
+          >
+            <FolderCog size={13} />
+            自定义目录
+          </button>
+          {dirInfo?.isCustom && (
+            <button
+              type="button"
+              onClick={() => void handleResetFolder()}
+              className="h-8 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+              title="恢复默认快照存放目录"
+            >
+              <RotateCcw size={12} />
+              默认
+            </button>
+          )}
+          <button
+            type="button"
             onClick={() => void handleOpenFolder()}
             className="h-8 px-3 rounded-lg border border-[var(--star-border)] bg-[var(--star-soft)] text-[12px] font-medium text-[var(--star)] hover:brightness-95 inline-flex items-center gap-1.5 cursor-pointer"
           >
@@ -107,6 +165,11 @@ export function StarCalendarSnapshotGallery({
           </button>
         </div>
       </div>
+      {dirInfo && (
+        <div className="mt-1.5 text-[11px] text-[var(--text-muted)] truncate" title={dirInfo.path}>
+          存放路径：{dirInfo.path}
+        </div>
+      )}
 
       {snapshots.length === 0 ? (
         <div className="mt-2 text-[12px] text-[var(--text-muted)]">

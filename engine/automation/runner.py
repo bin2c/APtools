@@ -38,7 +38,7 @@ from engine.automation.core.anchor_catalog import default_anchor_catalog  # noqa
 from engine.automation.core.mount_controller import MountController  # noqa: E402
 from engine.automation.core.navigator import Route  # noqa: E402
 from engine.automation.core.star_markers import settle_route, StarRunSession, prepare_star_payload, resolve_star_pose  # noqa: E402
-from engine.automation.core.star_snapshot import default_snapshot_dir, save_run_snapshot  # noqa: E402
+from engine.automation.core.star_snapshot import default_snapshot_dir, save_run_snapshot, save_shiny_capture_screenshot  # noqa: E402
 from engine.automation.core.teleport_macro import replay_teleport_steps  # noqa: E402
 from engine.automation.runner_record import run_record_session  # noqa: E402
 from engine.automation.runner_support import find_game_window  # noqa: E402,F401
@@ -143,7 +143,8 @@ def _mount_star_hook(star, interrupts, clock, notify, *, locator=None, route_ref
             ref = route_ref or {}
             pose = resolve_star_pose(None, locator, ref.get("region", ""))
             payload = prepare_star_payload(_star_payload(detection, frame, clock), pose=pose,
-                                           route_id=ref.get("id", ""), route_name=ref.get("name", ""), db_path=db_path)
+                                           route_id=ref.get("id", ""), route_name=ref.get("name", ""),
+                                           db_path=db_path, frame=getattr(frame, "image", None))
             if not ref.get("silent"):
                 interrupts.request(InterruptPriority.SHINY_FOUND, "星彩出现", payload)
             notify(payload)
@@ -191,14 +192,23 @@ def _star_hook(hub, star, interrupts, clock, notify, *, locator=None, route_ref=
         if detection.triggered and interrupts.triggering_now() is None:
             ref = route_ref or {}
             pose = resolve_star_pose(ctx, locator, ref.get("region", ""))
-            payload = prepare_star_payload(_star_payload(detection, frame, clock), pose=pose,
-                                           route_id=ref.get("id", ""), route_name=ref.get("name", ""), db_path=db_path)
-            if not ref.get("silent"):
-                interrupts.request(InterruptPriority.SHINY_FOUND, "星彩出现", payload)
-            try:
-                notify(payload)
-            except Exception:
-                pass
+            peaks = list(getattr(detection, "peaks", ()) or ()) or [(detection.score or 0.0, detection.full_x, detection.full_y)]
+            for slot_i, (p_score, px, py) in enumerate(peaks, 1):
+                rid = ref.get("id", "") if slot_i == 1 else f"shiny:{slot_i}:{ref.get('id', '')}"
+                base = _star_payload(detection, frame, clock)
+                base.update(score=p_score, x=px, y=py, screenCount=len(peaks))
+                payload = prepare_star_payload(
+                    base, pose=pose, route_id=rid, route_name=ref.get("name", ""),
+                    db_path=db_path, frame=getattr(frame, "image", None),
+                )
+                if payload.get("duplicate"):
+                    continue
+                if slot_i == 1 and not ref.get("silent"):
+                    interrupts.request(InterruptPriority.SHINY_FOUND, "星彩出现", payload)
+                try:
+                    notify(payload)
+                except Exception:
+                    pass
     return hook
 
 def main(argv: list[str] | None = None) -> int:
@@ -253,7 +263,24 @@ def main(argv: list[str] | None = None) -> int:
         if payload.get("kind") == "egg":
             log("info", "已记录奇波蛋发现位置", ev="map_marker", marker=payload)
             return
+        if payload.get("duplicate"):
+            return
         recorded = star_run.record(payload)
+        if args.task in ("route", "shiny") and payload.get("evidencePath"):
+            try:
+                cap = {
+                    "filePath": payload["evidencePath"],
+                    "gameDay": payload.get("gameDay") or "",
+                    "region": str(payload.get("region") or route_ref.get("region") or "xysg"),
+                    "markerCount": 1,
+                    "routeName": f"{payload.get('routeName') or route_ref.get('name') or '自动任务'} · 星彩证据截图",
+                    "createdAt": payload.get("detectedAt") or "",
+                }
+                log("info", "已截取星彩局部证据小图并写入星彩日历", snapshot=cap)
+                if bridge is not None:
+                    bridge.send({"type": "star_snapshot", **cap})
+            except Exception as exc:
+                log("warn", f"星彩证据事件发送失败 {exc}")
         if args.task == "route":
             if recorded:
                 log("info", f"发现星彩并已标记 ({payload['mapX']:.0f}, {payload['mapY']:.0f})，继续跑图", ev="map_marker", marker=payload)
@@ -491,8 +518,16 @@ def main(argv: list[str] | None = None) -> int:
                         log("info", "录制传送已回放，正在核对实际落点")
                     return outcome
             else:
-                start_handler = (make_beacon_handler(route.region, route.start_teleport_id, route.start_choice)
-                                 if route.start_teleport_id and start_choice != "none" else None)
+                from engine.automation.core.teleport_support import pick_region_entry_beacon
+                fallback_id = None
+                if teleport_service is not None and route.region:
+                    first_xy = (route.waypoints[0].x, route.waypoints[0].y) if route.waypoints else None
+                    fallback_id = pick_region_entry_beacon(route.region, first_xy)
+                start_handler = (
+                    make_beacon_handler(route.region, fallback_id, fallback_id)
+                    if fallback_id
+                    else None
+                )
             def segment_beacon_handler(beacon_id: str, pose):
                 if teleport_service is None:
                     log("info", "演练模式：跳过分段传送", region=route.region, beaconId=beacon_id)
@@ -508,33 +543,49 @@ def main(argv: list[str] | None = None) -> int:
                 log("warn", f"奇波蛋标记检测暂不可用：{exc}")
             egg_hook = _star_hook(hub, None, interrupts, clock, notify, locator=locator,
                                   route_ref=route_ref, db_path=args.db_path or None, egg=egg)
+            bg_marker_hooks: list = [egg_hook]
             if args.task == "shiny":
+                def shiny_refresh_handler() -> bool:
+                    if (args.shiny_mode == "clear" or any(getattr(s, "action", "") == "scan_and_fight" for s in (route.segments or ()))) and start_handler is not None:
+                        log("info", "本轮清图完成，正在传送回起点信标刷新怪物并开始下一轮", beaconId=route.start_teleport_id)
+                        outcome = start_handler(None)
+                        return bool(getattr(outcome, "ok", outcome))
+                    return refresh_handler()
+
                 task_ref.append(AutoShinyTask(hub=hub, locator=locator, backend=backend, route=route, star=star,
                                               notify=notify, config=tasks_cfg, nav_config=nav_cfg,
-                                              pre_tick_hook=egg_hook,
+                                              pre_tick_hook=None,
                                               checkpoints=checkpoints, bridge=bridge, interrupts=interrupts,
                                               clock=clock, sleep=time.sleep, teleport_handler=beacon_handler,
                                               start_teleport_handler=start_handler,
                                               beacon_teleport_handler=segment_beacon_handler,
                                               mount_controller=mount_controller,
-                                              refresh_handler=refresh_handler, mode=args.shiny_mode or None,
+                                              refresh_handler=shiny_refresh_handler, mode=args.shiny_mode or None,
+                                              finish_on_shiny=bool(tasks_cfg["shiny"].get("finish_on_shiny", True)),
+                                              class_slots_raw=args.class_slots or "auto,auto,auto",
+                                              ocr=ocr, session=session,
                                               control_v2=use_round005,
-                                              on_event=lambda ev, fields: log("info", f"刷闪:{ev}", ev=ev, **fields)))
+                                              on_event=lambda ev, fields: log("info", str(fields.get("message") or f"刷闪:{ev}"), ev=ev, **fields)))
             else:
+                from engine.automation.core.route_combat import RouteCombatHandler
                 star_hook = _star_hook(hub, star, interrupts, clock, notify, locator=locator,
                                        route_ref=route_ref, db_path=args.db_path or None)
-
-                def hook(ctx):
-                    egg_hook(ctx)
-                    star_hook(ctx)
+                bg_marker_hooks.append(star_hook)
+                route_combat = RouteCombatHandler(
+                    hub=hub, backend=backend, ocr=ocr,
+                    class_slots_raw=args.class_slots or "auto,auto,auto",
+                    clock=clock, sleep=time.sleep, session=session,
+                    on_event=lambda ev, fields: log("info", f"跑图战斗:{ev}", ev=ev, **fields),
+                )
 
                 task_ref.append(AutoRouteTask(hub=hub, locator=locator, backend=backend, route=route, config=tasks_cfg,
                                               nav_config=nav_cfg, checkpoints=checkpoints, bridge=bridge,
                                               interrupts=interrupts, clock=clock, sleep=time.sleep,
-                                              hold_on_interrupt=True, pre_tick_hook=hook,
+                                              hold_on_interrupt=True, pre_tick_hook=None,
                                               teleport_handler=beacon_handler, start_teleport_handler=start_handler,
                                               beacon_teleport_handler=segment_beacon_handler,
                                               mount_controller=mount_controller, control_v2=use_round005,
+                                              route_combat_handler=route_combat,
                                               on_event=lambda ev, fields: log("info", f"跑图:{ev}", ev=ev, **fields),
                                               task_name="自动跑图" if args.task == "route" else "自动刷闪"))
             mount_star_hook = mount_controller.frame_hook
@@ -638,6 +689,18 @@ def main(argv: list[str] | None = None) -> int:
         if bridge is not None:
             bridge.send_status("starting", task=args.task, sessionId=args.session_id, routeId=route_id, queue=getattr(task, "queue", None))
         team_stop = threading.Event()
+        if args.task in ("route", "shiny"):
+            def _bg_marker_loop() -> None:
+                while not team_stop.wait(0.08):
+                    if stop_event.is_set():
+                        break
+                    ctx_now = getattr(task, "_current_ctx", None)
+                    for fn in bg_marker_hooks:
+                        try:
+                            fn(ctx_now)
+                        except Exception:
+                            pass
+            threading.Thread(target=_bg_marker_loop, name="bg-marker-scan", daemon=True).start()
         if args.auto_switch_team and backend is not None:
             log("info", "已开启自动切人（每秒按 1→2→3 循环）")
             def _team_switch_loop() -> None:
@@ -664,7 +727,7 @@ def main(argv: list[str] | None = None) -> int:
                 result = task.run(max_rounds=args.max_rounds or None, timeout_sec=(args.timeout or None), stop_event=stop_event)
         finally:
             team_stop.set()
-        if args.task == "route" and star_run.markers:
+        if args.task in ("route", "shiny") and star_run.markers:
             try:
                 count = settle_route(args.db_path, args.session_id or result.task_id, star_run.markers)
                 if count:

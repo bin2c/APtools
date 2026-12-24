@@ -73,11 +73,23 @@ function parseAltitudeEvent(raw: unknown, label: string, position: number): { ev
   const point = parsePoint(record);
   if (!point) return { error: `${label}的高度事件 ${position} 坐标超出 8192 画布` };
   const event: AltitudeEvent = { kind: kind as AltitudeKind, x: point.x, y: point.y };
+  if (record.endScene !== undefined) {
+    if (typeof record.endScene !== "string" || !/^[a-f0-9]{64}$/.test(record.endScene)) {
+      return { error: "升降场景编号无效" };
+    }
+    event.endScene = record.endScene;
+  }
   if (record.atWaypoint !== undefined) {
     if (typeof record.atWaypoint !== "number" || !Number.isInteger(record.atWaypoint) || record.atWaypoint < 0) {
       return { error: `${label}的高度事件 ${position} 路点序号不合法` };
     }
     event.atWaypoint = record.atWaypoint;
+    if (record.endWaypoint !== undefined) {
+      if (typeof record.endWaypoint !== "number" || !Number.isInteger(record.endWaypoint) || record.endWaypoint < record.atWaypoint) {
+        return { error: "升降结束航点不能早于起点" };
+      }
+      event.endWaypoint = record.endWaypoint;
+    }
   }
   if (record.duration !== undefined) {
     if (typeof record.duration !== "number" || !Number.isFinite(record.duration) || record.duration <= 0 || record.duration > 10) {
@@ -247,6 +259,8 @@ export function toStandardRoute(route: AutomationRoute): Record<string, unknown>
       altitudeEvents: (segment.altitudeEvents ?? []).map((event) => ({
         kind: event.kind, x: round2(event.x), y: round2(event.y),
         ...(event.atWaypoint !== undefined ? { atWaypoint: event.atWaypoint } : {}),
+        ...(event.endScene ? { endScene: event.endScene } : {}),
+        ...(event.endWaypoint !== undefined ? { endWaypoint: event.endWaypoint } : {}),
         ...(event.duration !== undefined && event.duration > 0 ? { duration: round2(event.duration) } : {}),
       })),
       scanDirs: Math.max(1, Math.min(12, Math.round(segment.scanDirs ?? 4))),

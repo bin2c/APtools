@@ -133,3 +133,76 @@ def release_held(backend: Any, held: set[str], keys: tuple[str, ...] | None = No
         except Exception:
             pass
         held.discard(key)
+
+
+def is_backend_foreground(backend: Any) -> bool:
+    """Return True when the bound game window is foreground (or backend has no focus guard)."""
+    fn = getattr(backend, "_is_foreground", None)
+    if not callable(fn):
+        raw = getattr(backend, "raw", None)
+        fn = getattr(raw, "_is_foreground", None)
+    if callable(fn):
+        try:
+            return bool(fn())
+        except Exception:
+            return True
+    return True
+
+
+def wait_for_focus(
+    backend: Any,
+    *,
+    stop_event: Any = None,
+    session: Any = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    on_pause: Callable[[], None] | None = None,
+    on_resume: Callable[[float], None] | None = None,
+    release_fn: Callable[[], None] | None = None,
+) -> float:
+    """If the game window lost focus, release keys and pause silently until foreground returns.
+
+    Returns the number of seconds spent paused so callers can extend deadlines/timers.
+    """
+    if is_backend_foreground(backend):
+        return 0.0
+    if release_fn is not None:
+        try:
+            release_fn()
+        except Exception:
+            pass
+    try:
+        backend.emergency_stop()
+    except Exception:
+        try:
+            backend.keyguard.release_all()
+        except Exception:
+            pass
+    if on_pause is not None:
+        try:
+            on_pause()
+        except Exception:
+            pass
+    lost_at = clock()
+    while not is_backend_foreground(backend):
+        if stop_event is not None and stop_event.is_set():
+            break
+        if session is not None and getattr(session, "cancelled", False):
+            break
+        sleep(0.1)
+    paused_sec = max(0.0, clock() - lost_at)
+    stopped = (stop_event is not None and stop_event.is_set()) or (
+        session is not None and getattr(session, "cancelled", False)
+    )
+    if not stopped:
+        if session is not None:
+            try:
+                session.touch()
+            except Exception:
+                pass
+        if on_resume is not None:
+            try:
+                on_resume(paused_sec)
+            except Exception:
+                pass
+    return paused_sec

@@ -94,20 +94,41 @@ def simplify_waypoints(
     raw = [(float(p.x), float(p.y)) if isinstance(p, Waypoint) else (float(p[0]), float(p[1])) for p in points]
     if not raw:
         return []
-    kept: list[tuple[float, float]] = [raw[0]]
+    kept = [0]
     for i in range(1, len(raw) - 1):
-        cur = raw[i]
-        distance = _dist(kept[-1], cur)
-        is_corner = False
-        if i + 1 < len(raw):
-            angle = _turn_angle_deg(raw[i - 1], cur, raw[i + 1])
-            is_corner = angle >= corner_angle_deg and distance >= corner_min_distance
-        if is_corner or distance >= min_distance:
-            kept.append(cur)
-    endpoint = raw[-1]
-    if _dist(kept[-1], endpoint) > 0.01:
-        kept.append(endpoint)  # exact stopped endpoint even if closer than min_distance
-    return [Waypoint(round(x, 2), round(y, 2)) for x, y in kept]
+        distance = _dist(raw[kept[-1]], raw[i])
+        if distance >= min_distance or (
+            distance >= corner_min_distance
+            and _turn_angle_deg(raw[i - 1], raw[i], raw[i + 1]) >= corner_angle_deg
+        ):
+            kept.append(i)
+    if len(raw) > 1:
+        kept.append(len(raw) - 1)
+
+    # Check each decimated chord against the original trace, including bends
+    # made of many small turns. Clamp the projection to catch short reversals.
+    pending = list(zip(kept, kept[1:]))
+    tolerance = max(0.01, corner_min_distance / 2)
+    while pending:
+        left, right = pending.pop()
+        x, y = raw[left]
+        dx, dy = raw[right][0] - x, raw[right][1] - y
+        length2 = dx * dx + dy * dy
+        worst, split = tolerance, None
+        for i in range(left + 1, right):
+            u, v = raw[i][0] - x, raw[i][1] - y
+            t = min(1., max(0., (u * dx + v * dy) / length2)) if length2 else 0.
+            error = math.hypot(u - t * dx, v - t * dy)
+            if error > worst:
+                worst, split = error, i
+        if split is not None:
+            kept.append(split)
+            pending.extend(((left, split), (split, right)))
+    result = []
+    for i in sorted(kept):
+        if not result or _dist((result[-1].x, result[-1].y), raw[i]) > 0.01:
+            result.append(Waypoint(round(raw[i][0], 2), round(raw[i][1], 2)))
+    return result
 
 
 def load_beacons_with_ids(path_text: str = "public/map-assets/teleports.json") -> dict[str, list[dict]]:
@@ -150,6 +171,7 @@ class RouteRecorder:
         beacons: dict[str, list[dict]] | None = None,
         use_thread: bool = True,
         on_event: Callable[[str, dict], None] | None = None,
+        pitch_delta_provider: Callable[[], float] | None = None,
     ):
         nav = nav_config or default_store().load("navigation")
         self.cfg = config or nav.get("recorder", {})
@@ -166,6 +188,7 @@ class RouteRecorder:
         self.start_teleport_steps: list[dict] = []
         self.use_thread = bool(use_thread)
         self.on_event = on_event
+        self.pitch_delta_provider = pitch_delta_provider
         self.min_distance = float(self.cfg.get("min_distance", 50.0))
         self.corner_angle_deg = float(self.cfg.get("corner_angle_deg", 25.0))
         self.corner_min_distance = float(self.cfg.get("corner_min_distance", 12.5))
@@ -227,6 +250,9 @@ class RouteRecorder:
         self._active["last_fix_at"] = now
         self._active["last_pose"] = last_pose
         raw: list[tuple[float, float]] = self._active["raw"]
+        held = self._active.get("held")
+        if held and held[2] is None and now - held[1] <= 0.25:
+            self._active["held"] = (held[0], held[1], self._anchor(self._active))
         if not raw or _dist(raw[-1], last_pose) >= self.sample_epsilon:
             if raw:
                 self._active["distance"] = float(self._active.get("distance", 0.0)) + _dist(raw[-1], last_pose)
@@ -299,28 +325,131 @@ class RouteRecorder:
             ctrl_down = bool(user32.GetAsyncKeyState(0x11) & 0x8000)
         except Exception:
             return
-        now = self.clock()
-        for key, down, kind in (("space", space_down, "climb"), ("ctrl", ctrl_down, "descend")):
-            pressed_at = state.get(f"{key}_down_at")
-            last_emit = float(state.get(f"{key}_last_emit", -999.0))
-            if down and pressed_at is None:
-                state[f"{key}_down_at"] = now
-                with self._lock:
-                    if self._active is not None and self._active.get("mode") == "fly":
-                        self._capture_scene_locked(state.get("last_frame"))
-            elif not down and pressed_at is not None:
-                state[f"{key}_down_at"] = None
-                hold_sec = now - float(pressed_at)
-                if hold_sec >= 0.15 and (now - last_emit) >= 0.45:
-                    state[f"{key}_last_emit"] = now
-                    try:
-                        evt = self.record_altitude_event(kind, duration=min(10.0, round(hold_sec, 2)))
-                        with self._lock:
-                            if self._active is not None and self._active.get("mode") == "fly":
-                                self._capture_scene_locked(state.get("last_frame"))
-                        _ = evt
-                    except Exception:
-                        pass
+        self._observe_lift(space_down, ctrl_down, state.get("last_frame"))
+        if self.pitch_delta_provider is not None:
+            try:
+                dy = float(self.pitch_delta_provider())
+            except Exception:
+                dy = 0.0
+            if abs(dy) >= 1e-3:
+                self.record_pitch_delta(dy)
+
+    def record_pitch_delta(self, dy: float) -> dict | None:
+        """Record vertical camera pitch input during fly segments (positive = pitch down)."""
+        with self._lock:
+            active = self._active
+            if not active or active["mode"] != "fly":
+                return None
+            if abs(float(dy)) < 15.0:
+                return None
+            index = self._anchor(active)
+            if index is None:
+                return None
+            now = self.clock()
+            events: list[tuple[int, dict[str, Any]]] = active.setdefault("pitch_events", [])
+            if events and now - float(events[-1][1].get("_ts", 0.0)) <= 0.35 and (events[-1][1]["dy"] * dy > 0):
+                events[-1][1]["dy"] = round(float(events[-1][1]["dy"]) + float(dy), 1)
+                events[-1][1]["_ts"] = now
+                return dict(events[-1][1])
+            active.setdefault("protected", set()).add(index)
+            ev = {"dy": round(float(dy), 1), "_ts": now}
+            events.append((index, ev))
+            self._emit("pitch_recorded", dy=ev["dy"])
+            return dict(ev)
+
+    def _anchor(self, active):
+        # Preserve the occurrence, not just the coordinates: routes can cross themselves.
+        pose = active["last_pose"]
+        raw = active["raw"]
+        if pose is None:
+            return None
+        if not raw or _dist(raw[-1], pose) > 0.01:
+            raw.append(pose)
+            active["raw_headings"].append(None)
+        return len(raw) - 1
+
+    def _observe_lift(self, up, down, frame=None, *, finishing=False):
+        with self._lock:
+            active = self._active
+            if not active or active["mode"] != "fly":
+                return
+            now = self.clock()
+            # Opposing inputs cancel. Close the old interval before starting a new one.
+            direction = None if up == down else ("climb" if up else "descend")
+            held = active.get("held")
+            if held and held[0] == direction:
+                return
+            if held:
+                kind, start, index = active.pop("held")
+                elapsed = now - start
+                if elapsed >= 0.15 and index is not None:
+                    end = self._anchor(active)
+                    active.setdefault("protected", set()).update((index, end))
+                    self._store_event(active, kind, index, elapsed, end=end)
+                    if not finishing and frame is not None:
+                        encoded = self._capture_scene_locked(frame)
+                        if encoded and elapsed >= .8:
+                            from .route_anchor import store_anchor
+                            key = store_anchor(encoded)
+                            if key:
+                                active["altitudes"][-1][1]["endScene"] = key
+            if direction:
+                fresh = active["last_fix_at"] is not None and now - active["last_fix_at"] <= 1.2
+                active["held"] = (direction, now, self._anchor(active) if fresh else None)
+                if frame is not None:
+                    self._capture_scene_locked(frame)
+
+    def _live_sample(self, fix, frame):
+        """Reject stale, foreign and physically implausible fixes before simplification."""
+        from .contracts import map_transform
+        with self._lock:
+            active = self._active
+            if active is None:
+                return False
+            region = getattr(fix, "region", None) or self._region
+            score = getattr(fix, "confidence", None)
+            stamp = float(frame.ts)
+            previous = active.get("accepted_ts")
+            reason = None
+            if region not in ("fls", "xysg", "xll") or (self._region and region != self._region):
+                reason = "region"
+            elif score is None or not .4 <= float(score) <= 1 or not (0 <= fix.x <= CANVAS and 0 <= fix.y <= CANVAS):
+                reason = "confidence"
+            elif self.clock() - stamp > .5 or (previous is not None and stamp <= previous):
+                reason = "stale"
+            elif previous is not None:
+                tf = map_transform(region)
+                distance = math.dist(tf.canvas_to_world(*active["last_pose"]), tf.canvas_to_world(fix.x, fix.y))
+                if distance > 3 + 35 * min(1.2, stamp - previous):
+                    reason = "jump"
+            if reason:
+                active["rejected"] = active.get("rejected", 0) + 1
+                self._emit("sample_rejected", reason=reason, seq=frame.seq)
+                return False
+            if previous is not None and stamp - previous > 1.2:
+                active.setdefault("protected", set()).add(self._anchor(active))
+            self.sample_pose(float(fix.x), float(fix.y), getattr(fix, "heading", None), region)
+            if previous is not None and stamp - previous > 1.2:
+                active["protected"].add(self._anchor(active))
+            if (active["mode"] == "fly" and getattr(frame, "image", None) is not None
+                    and stamp - active.get("view_ts", -1e9) >= 1.0
+                    and len(active.get("views", {})) < 512):
+                from .route_anchor import store_anchor
+                active["view_ts"] = stamp
+                encoded = encode_masked_scene(frame.image)
+                key = store_anchor(encoded) if encoded else None
+                if key:
+                    index = self._anchor(active)
+                    active.setdefault("protected", set()).add(index)
+                    active.setdefault("views", {})[index] = key
+            active["accepted_ts"] = stamp
+            active["accepted"] = active.get("accepted", 0) + 1
+            self._emit("observation", seq=frame.seq, ts=stamp, x=float(fix.x), y=float(fix.y),
+                       heading=getattr(fix, "heading", None), confidence=float(score))
+            return True
+
+    def segment_quality(self, index):
+        return dict(self._quality_by_segment.get(index, {}))
 
     def _thread_loop(self) -> None:
         key_state: dict[str, Any] = {}
@@ -340,7 +469,7 @@ class RouteRecorder:
             except Exception:
                 fix = None
             if fix is not None:
-                self.sample_pose(float(fix.x), float(fix.y), getattr(fix, "heading", None), getattr(fix, "region", None))
+                self._live_sample(fix, frame)
 
     def _stop_sampling(self) -> None:
         self._stop_event.set()
@@ -403,16 +532,19 @@ class RouteRecorder:
         with self._lock:
             if self._active is None:
                 raise RuntimeError("当前没有正在录制的分段")
-            pose = self._active.get("last_pose")
-            if pose is None:
-                raw = self._active.get("raw") or []
-                pose = raw[-1] if raw else (0.0, 0.0)
-            event = {"kind": kind, "x": round(float(pose[0]), 2), "y": round(float(pose[1]), 2)}
-            if duration is not None and float(duration) > 0:
-                event["duration"] = round(min(10.0, float(duration)), 2)
-            self._active["altitudes"].append(event)
-            self._emit("altitude_recorded", **event)
-            return dict(event)
+            index = self._anchor(self._active)
+            if index is None:
+                raise ValueError("请等待定位后再记录高度动作")
+            return self._store_event(self._active, kind, index, duration)
+
+    def _store_event(self, active, kind, index, duration, *, end=None):
+        x, y = active["raw"][index]
+        event = {"kind": kind, "x": round(x, 2), "y": round(y, 2)}
+        if duration is not None and float(duration) > 0:
+            event["duration"] = round(min(10.0, float(duration)), 2)
+        active["altitudes"].append((index, event, end))
+        self._emit("altitude_recorded", **event)
+        return dict(event)
 
     def finish_segment(self) -> dict:
         if self._active is None:
@@ -421,6 +553,7 @@ class RouteRecorder:
         with self._lock:
             if self._active is None:
                 raise RuntimeError("当前没有正在录制的分段")
+            self._observe_lift(False, False, finishing=True)
             active = self._active
             raw = list(active["raw"])
             last_pose = active.get("last_pose")
@@ -430,26 +563,58 @@ class RouteRecorder:
                 self._active = None
                 self._replace_index = None
                 raise ValueError("本段没有采样到位置，请确认定位正常后重试")
-            waypoints = simplify_waypoints(raw, min_distance=self.min_distance, corner_angle_deg=self.corner_angle_deg, corner_min_distance=self.corner_min_distance)
+            # Simplify between protected samples so an action cannot migrate to another lap.
+            cuts = {0, len(raw) - 1, *active.get("protected", ())}
+            cuts.update(i for i, _, _ in active["altitudes"])
+            waypoints = [Waypoint(round(raw[0][0], 2), round(raw[0][1], 2))]
+            anchors = {0: 0}
+            start = 0
+            for end in sorted(cuts - {0}):
+                part = simplify_waypoints(raw[start:end + 1], min_distance=self.min_distance,
+                                          corner_angle_deg=self.corner_angle_deg,
+                                          corner_min_distance=self.corner_min_distance)
+                waypoints.extend(part[1:])
+                anchors[end] = len(waypoints) - 1
+                start = end
             altitudes = []
-            for event in active["altitudes"]:
-                item = dict(event)
-                if waypoints:
-                    nearest = min(range(len(waypoints)), key=lambda i: _dist((waypoints[i].x, waypoints[i].y), (float(item["x"]), float(item["y"]))))
-                    item["atWaypoint"] = int(nearest)
+            for i, event, end in sorted(active["altitudes"], key=lambda pair: pair[0]):
+                item = dict(event, atWaypoint=anchors[i])
+                if end is not None:
+                    item["endWaypoint"] = anchors[end]
                 altitudes.append(item)
             replace_index = self._replace_index
             if replace_index is not None:
                 index = int(replace_index)
             else:
                 index = max([int(seg.get("index", -1)) for seg in self._segments] + [-1]) + 1
+            if self.use_thread and active.get("last_fix_at") is not None:
+                tail = self.clock() - active["last_fix_at"]
+                if tail > 1.2:
+                    active["lost_count"] += 1
+                    active["max_lost_sec"] = max(active["max_lost_sec"], tail)
             quality = {
+                "accepted": active.get("accepted", 0),
+                "rejected": active.get("rejected", 0),
                 "distance": round(float(active.get("distance", 0.0)), 1),
                 "lostCount": int(active.get("lost_count", 0)),
                 "maxLostSec": round(float(active.get("max_lost_sec", 0.0)), 2),
                 "lostDistance": round(float(active.get("lost_distance", 0.0)), 2),
                 "sceneCount": len(active.get("scenes", [])),
+                "pitchEvents": len(active.get("pitch_events", [])),
             }
+            pitch_out = [
+                {"atWaypoint": anchors[i], "dy": float(ev["dy"])}
+                for i, ev in active.get("pitch_events", [])
+                if i in anchors
+            ]
+            if active.get("views") or pitch_out:
+                from .view_track import save_views
+                quality["viewCount"] = save_views(
+                    self._region,
+                    [(p.x, p.y) for p in waypoints],
+                    [(anchors[i], key) for i, key in active.get("views", {}).items()],
+                    pitch_events=pitch_out or None,
+                )
             self._quality_by_segment[index] = quality
             if active.get("scenes"):
                 self._scenes_by_segment[index] = copy.deepcopy(active["scenes"])
@@ -481,7 +646,8 @@ class RouteRecorder:
         candidates = self._beacons.get(region, []) if self._beacons else []
         if not candidates:
             return None
-        best = min(candidates, key=lambda item: _dist((float(item.get("x", 0)), float(item.get("y", 0))), point))
+        best = min(candidates, key=lambda item: _dist(
+            (float(item.get("spawnX", item.get("x", 0))), float(item.get("spawnY", item.get("y", 0)))), point))
         return str(best.get("id") or f"tp_{region}_{candidates.index(best) + 1:02d}")
 
     def build_route(self) -> dict:

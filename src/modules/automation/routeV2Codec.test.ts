@@ -21,7 +21,7 @@ const V2_ROUTE = {
   segments: [
     {
       index: 0, mode: "fly", action: "move", waypoints: [[3120, 4050], [3280, 4120]],
-      altitudeEvents: [{ kind: "takeoff", x: 3120, y: 4050 }, { kind: "climb", x: 3280, y: 4120, atWaypoint: 1 }],
+      altitudeEvents: [{ kind: "takeoff", x: 3120, y: 4050 }, { kind: "climb", x: 3280, y: 4120, atWaypoint: 1, endWaypoint: 1, endScene: "a".repeat(64) }],
       scanDirs: 4, timeoutSec: 45,
     },
     { index: 1, mode: "walk", action: "scan_and_fight", waypoints: [{ x: 3350, y: 4180 }], scanDirs: 6, timeoutSec: 90 },
@@ -68,6 +68,8 @@ describe("route import / export", () => {
     expect(full.routes?.[0].segments).toHaveLength(2);
     expect(full.routes?.[0].waypoints).toHaveLength(3);
     expect(full.routes?.[0].segments?.[0].altitudeEvents[1].atWaypoint).toBe(1);
+    expect(full.routes?.[0].segments?.[0].altitudeEvents[1].endScene).toBe("a".repeat(64));
+    expect(full.routes?.[0].segments?.[0].altitudeEvents[1].endWaypoint).toBe(1);
     expect(validateRoute(full.routes![0])).toBeNull();
 
     const single = parseRouteImport(JSON.stringify(V2_ROUTE));

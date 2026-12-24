@@ -4,8 +4,11 @@ import { useTaskPanel } from "./useTaskPanel";
 import { AutomationView } from "../automation/AutomationView";
 import { SilverFarmPanel } from "./SilverFarmPanel";
 import { HomesteadCapturePanel } from "./HomesteadCapturePanel";
+import { AutoCombatPanel } from "./AutoCombatPanel";
+import { TaskQueuePanel } from "./TaskQueuePanel";
 
 const TASK_NAV = [
+  { id: "queue", label: "任务队列", hint: "串联多模块依次执行与完结操作" },
   { id: "route", label: "自动跑图", hint: "沿路线循环探索" },
   { id: "boss", label: "刷地图 Boss", hint: "选择首领、顺序和挑战次数" },
   { id: "shiny", label: "自动刷闪", hint: "发现星彩立即停下提醒你接管" },
@@ -13,6 +16,7 @@ const TASK_NAV = [
   { id: "dispatch", label: "家园奇波派驻", hint: "按建筑分配 · 最多 15 只" },
   { id: "capture", label: "抓取家园毕业奇波", hint: "按家族各抓一只" },
   { id: "silver", label: "刷奇波技能次数", hint: "日渡尘影 · 三人队伍" },
+  { id: "combat", label: "自动战斗", hint: "全局总开关、全角色手法与配队" },
 ] as const;
 
 function activeSection(taskId: string | null) {
@@ -67,7 +71,11 @@ export function AutoTaskView() {
         })}
       </aside>
 
-      {navSection === "dispatch" ? (
+      {navSection === "queue" ? (
+        <TaskQueuePanel onNavigateModule={(target) => setNavSection(target)} />
+      ) : navSection === "combat" ? (
+        <AutoCombatPanel />
+      ) : navSection === "dispatch" ? (
         <DispatchPanel status={panel.status} onStatus={panel.onStatus} />
       ) : navSection === "capture" ? (
         <HomesteadCapturePanel {...panel} />

@@ -63,17 +63,48 @@ EDGE_CANDIDATES = [
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
 ]
 
-# 板块顺序 = 官网列表顺序（观测 → 星链 → 能力值 → 蛋孵化 → 回声）
-SECTION_IDS = ["gacha", "starlink", "stats", "egg", "echo"]
+# 板块顺序 = 官网列表顺序（新增板块按标题关键词映射，不再硬编码截断前 5 个）
+SECTION_IDS = ["equip", "gacha", "starlink", "stats", "egg", "echo"]
+
+
+def resolve_section_id(title: str, idx: int) -> str:
+    if "장비" in title:
+        return "equip"
+    if "관측" in title:
+        return "gacha"
+    if "스타링크" in title:
+        return "starlink"
+    if "능력치" in title:
+        return "stats"
+    if "알 부화" in title:
+        return "egg"
+    if "에코" in title:
+        return "echo"
+    return SECTION_IDS[idx] if idx < len(SECTION_IDS) else f"section{idx}"
+
 
 # 韩文 → 中文术语表（只翻确定的标签/标题，角色与物品名保留韩文原文）
 TERMS: dict[str, str] = {
     # 板块标题
+    "장비 제작 확률 정보 안내": "装备制作概率",
     "관측(픽업) 확률 정보 안내": "观测（UP）概率",
     "스타링크 포획 확률 정보 안내": "星链捕获概率",
     "키보 능력치 확률 정보 안내": "奇波能力值概率",
     "알 부화 키보 획득 확률 정보 안내": "蛋孵化奇波获取概率",
     "키보 획득 시 에코 획득 확률 정보 안내": "获取奇波时回声获取概率",
+    # 新增明细页标题
+    "[월하가인] 운명 관측 확률": "【月下佳人】命运观测概率",
+    "[발도의 여운] 인연 관측 확률": "【拔刀的余韵】因缘观测概率",
+    "환상의 스타링크 카드 확률": "幻想星链卡概率",
+    "키보 알 옵션 부여 확률": "奇波蛋词条赋予概率",
+    "장비 제작": "装备制作",
+    "장비": "装备",
+    "제작": "制作",
+    "옵션": "词条",
+    "부여": "赋予",
+    "환상": "幻想",
+    "운명": "命运",
+    "인연": "因缘",
     # 表头 / 单元格
     "기본 확률": "基础概率",
     "4 성 이상 보장 회차": "四星以上保底",
@@ -1017,25 +1048,25 @@ def main() -> int:
     print("① 读取板块列表 …")
     board = json.loads(http_get(BOARD_API))
     threads = board.get("threads", [])
-    if len(threads) != 5:
-        print(f"⚠ 预期 5 个板块，实际 {len(threads)} 个")
-    thread_list = [(str(t["threadId"]), norm(t["title"])) for t in threads[:5]]
+    thread_list = [(str(t["threadId"]), norm(t["title"])) for t in threads]
+    total_threads = len(thread_list)
+    print(f"   共发现 {total_threads} 个板块")
 
     rendered_path = CACHE / "threads_rendered.json"
     if args.no_browser and rendered_path.exists():
         rendered = json.loads(rendered_path.read_text(encoding="utf-8"))
         print(f"   复用已渲染缓存：{rendered_path.name}")
     else:
-        print("② 用 headless Edge 渲染 5 个板块页（约 40 秒）…")
+        print(f"② 用 headless Edge 渲染 {total_threads} 个板块页（约 45 秒）…")
         rendered = asyncio.run(render_threads([tid for tid, _ in thread_list]))
         rendered_path.write_text(json.dumps(rendered, ensure_ascii=False), encoding="utf-8")
 
     sections = []
     for idx, (thread_id, title) in enumerate(thread_list):
         payload = rendered.get(thread_id, {})
-        print(f"③ 组装板块 {idx + 1}/5：{title}")
+        print(f"③ 组装板块 {idx + 1}/{total_threads}：{title}")
         section = extract_thread(thread_id, title, payload)
-        section["id"] = SECTION_IDS[idx] if idx < len(SECTION_IDS) else f"section{idx}"
+        section["id"] = resolve_section_id(title, idx)
         section["threadId"] = thread_id
         section["titleZh"] = translate_title(title)
         section["threadUrl"] = THREAD_URL.format(thread_id=thread_id)

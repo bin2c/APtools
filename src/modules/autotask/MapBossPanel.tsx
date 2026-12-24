@@ -48,33 +48,11 @@ const REGION_LABEL: Record<string, string> = {
   fls: "弗利斯城邦",
 };
 
-const BOSS_CLASSES_STORAGE_KEY = "aptools_boss_slot_classes_v1";
-const BOSS_CLASS_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "auto", label: "自动识别角色" },
-  { value: "char:ruby", label: "红宝石（先重击→放技能→平A）" },
-  { value: "char:minamoto_chiyo", label: "源千代（放技能→重击→一直平A）" },
-  { value: "char:tushan_xiaoyu", label: "涂山小玉（折扇连招·移植OK-AP）" },
-  { value: "onslaught", label: "猛攻（主C长站场）" },
-  { value: "break", label: "破坏（重击破防）" },
-  { value: "burst", label: "爆发（速切爆发）" },
-  { value: "amplify", label: "增幅（挂印增伤）" },
-  { value: "support", label: "赋予 / 辅助" },
-];
-
-function loadSavedSlotClasses(): [string, string, string] {
-  try {
-    const raw = localStorage.getItem(BOSS_CLASSES_STORAGE_KEY);
-    if (raw) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr) && arr.length === 3) {
-        return [String(arr[0] || "auto"), String(arr[1] || "auto"), String(arr[2] || "auto")];
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return ["auto", "auto", "auto"];
-}
+import {
+  COMBAT_CLASS_OPTIONS,
+  loadAutoCombatConfig,
+  saveAutoCombatConfig,
+} from "./autoCombatConfig";
 
 interface MapBossPanelProps {
   status: AutoTaskStatus;
@@ -99,9 +77,26 @@ export function MapBossPanel({
   const [bossCatalog, setBossCatalog] = useState<BossCatalogEntry[]>([]);
   const [bossConfig, setBossConfig] = useState<BossQueueConfig>(() => loadSavedBossQueueConfig());
   const [slotClasses, setSlotClasses] = useState<[string, string, string]>(() =>
-    loadSavedSlotClasses(),
+    loadAutoCombatConfig().slotClasses,
+  );
+  const [autoCombatEnabled, setAutoCombatEnabled] = useState<boolean>(() =>
+    loadAutoCombatConfig().enabled,
   );
   const [catalogLoaded, setCatalogLoaded] = useState(false);
+
+  useEffect(() => {
+    const syncCombatCfg = () => {
+      const cfg = loadAutoCombatConfig();
+      setAutoCombatEnabled(cfg.enabled);
+      setSlotClasses(cfg.slotClasses);
+    };
+    window.addEventListener("focus", syncCombatCfg);
+    window.addEventListener("storage", syncCombatCfg);
+    return () => {
+      window.removeEventListener("focus", syncCombatCfg);
+      window.removeEventListener("storage", syncCombatCfg);
+    };
+  }, []);
 
   const bossCheckpoint = checkpoints.find((c) => c.taskId === "map_boss");
 
@@ -109,11 +104,8 @@ export function MapBossPanel({
     setSlotClasses((prev) => {
       const next: [string, string, string] = [...prev] as [string, string, string];
       next[idx] = val;
-      try {
-        localStorage.setItem(BOSS_CLASSES_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      const current = loadAutoCombatConfig();
+      saveAutoCombatConfig({ ...current, slotClasses: next });
       return next;
     });
   };
@@ -176,6 +168,12 @@ export function MapBossPanel({
   );
 
   const startBoss = async (startStep = 0) => {
+    const combatCfg = loadAutoCombatConfig();
+    setAutoCombatEnabled(combatCfg.enabled);
+    if (!combatCfg.enabled) {
+      notify("「自动战斗」全局总开关已关闭，请先在「自动战斗」页开启后再启动刷地图 Boss");
+      return;
+    }
     if (!activeQueue.length) {
       notify("请先选择要刷的地图Boss");
       return;
@@ -295,15 +293,17 @@ export function MapBossPanel({
               <div className="flex items-center gap-1.5">
                 <span className="text-[var(--text-secondary)] text-[12.5px]">默认次数</span>
                 <input
-                  type="number"
-                  min={1}
-                  max={99}
-                  value={bossConfig.defaultRounds}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={1}
+                  value={String(bossConfig.defaultRounds)}
                   onChange={(e) => {
-                    const nextDefault = clampBossRounds(Number(e.target.value), 5);
+                    const digits = e.target.value.replace(/\D/g, "");
+                    if (!digits) return;
+                    const nextDefault = clampBossRounds(Number(digits), 5);
                     updateBossConfig((prev) => ({ ...prev, defaultRounds: nextDefault }));
                   }}
-                  className="w-14 h-7.5 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-center tabular text-[13px] font-semibold text-[var(--text-primary)]"
+                  className="w-12 h-7.5 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-center tabular text-[13px] font-semibold text-[var(--text-primary)]"
                 />
                 <button
                   type="button"
@@ -427,22 +427,24 @@ export function MapBossPanel({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <div className="flex items-center gap-1">
                         <input
-                          type="number"
-                          min={1}
-                          max={99}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={1}
                           aria-label={`${boss.name}刷取次数`}
-                          value={entry.rounds}
-                          onChange={(e) =>
+                          value={String(entry.rounds)}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, "");
+                            if (!digits) return;
                             updateBossConfig((prev) => ({
                               ...prev,
                               queue: setBossQueueEntryRounds(
                                 prev.queue,
                                 boss.id,
-                                Number(e.target.value),
+                                Number(digits),
                               ),
-                            }))
-                          }
-                          className="w-13 h-7 px-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-center tabular text-[13px] font-semibold text-[var(--text-primary)]"
+                            }));
+                          }}
+                          className="w-11 h-7 px-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-center tabular text-[13px] font-semibold text-[var(--text-primary)]"
                         />
                         <span className="text-[12px] text-[var(--text-muted)]">次</span>
                       </div>
@@ -504,6 +506,11 @@ export function MapBossPanel({
         <div className="lg:col-span-5 min-w-0 min-h-0 flex flex-col gap-3 overflow-y-auto [&>section]:flex-1 [&>section]:min-h-80">
           {/* 出战队伍职业策略（可选，默认全通用） */}
           <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 py-2.5 space-y-2">
+            {!autoCombatEnabled && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[12px] text-amber-600 dark:text-amber-400">
+                「自动战斗」全局总开关当前已关闭，请在侧栏最下方「自动战斗」页开启后再启动刷地图 Boss。
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2 text-[12px]">
               <span className="font-semibold text-[var(--text-primary)]">
                 战斗职业策略（手动设置优先）
@@ -514,11 +521,8 @@ export function MapBossPanel({
                 onClick={() => {
                   const reset: [string, string, string] = ["auto", "auto", "auto"];
                   setSlotClasses(reset);
-                  try {
-                    localStorage.setItem(BOSS_CLASSES_STORAGE_KEY, JSON.stringify(reset));
-                  } catch {
-                    // ignore
-                  }
+                  const current = loadAutoCombatConfig();
+                  saveAutoCombatConfig({ ...current, slotClasses: reset });
                 }}
                 className="text-[11.5px] text-[var(--accent)] hover:underline cursor-pointer disabled:opacity-40"
               >
@@ -538,7 +542,7 @@ export function MapBossPanel({
                     onChange={(e) => updateSlotClass(idx, e.target.value)}
                     className="h-8 px-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
                   >
-                    {BOSS_CLASS_OPTIONS.map((opt) => (
+                    {COMBAT_CLASS_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
                       </option>

@@ -17,9 +17,17 @@ def test_all_default_configs_load_and_validate():
     assert routes["canvas"] == 8192
     assert len(routes["routes"]) >= 1
     for route in routes["routes"]:
-        assert len(route["waypoints"]) >= 2
-        for point in route["waypoints"]:
-            assert 0 <= point["x"] <= 8192 and 0 <= point["y"] <= 8192
+        paths = route.get("segments") or [route]
+        if "waypoints" in route and "segments" in route:
+            paths = [route, *route["segments"]]
+        for path in paths:
+            points = path["waypoints"]
+            assert len(points) >= 2
+            for point in points:
+                assert 0 <= point["x"] <= 8192 and 0 <= point["y"] <= 8192
+            for event in path.get("altitudeEvents", []):
+                if "atWaypoint" in event:
+                    assert 0 <= event["atWaypoint"] < len(points)
 
 
 def test_invalid_route_reports_path():

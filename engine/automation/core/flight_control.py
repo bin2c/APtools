@@ -41,6 +41,8 @@ class ActionRecord:
     required: bool = True
     started_seq: int | None = None
     key_sent: bool = False
+    lift_arc: float | None = None
+    lift_deadline: float | None = None
 
     @property
     def critical(self) -> bool:
@@ -104,6 +106,8 @@ class FlightController:
                  horizontal_release: Callable[[], None] | None = None):
         cfg = config or {}
         self.plan = plan
+        self._probe = None
+        self._end_scenes = {a.action_id: a.end_scene for a in plan.events if a.end_scene}
         self.backend = backend
         self.clock = clock
         self.lap = int(lap)
@@ -112,6 +116,8 @@ class FlightController:
         self.scene_verifier = scene_verifier
         self.timer_replay = timer_replay
         self.preset_recheck = preset_recheck and plan.source == "preset"
+        self.max_spiral_climb_sec = float(cfg.get("max_spiral_climb_sec", 5.5))
+        self.pending_low_altitude_debt: float = 0.0
         self._rechecks = 0
         self._retry_after = 0.0
         self._last_check_seq = None
@@ -218,6 +224,33 @@ class FlightController:
             self._active = None
         self._last_tick = None
 
+    def rewind_actions(self, base_action_ids: list[str] | set[str], reason: str = "rollback") -> int:
+        """Re-arm altitude records at or after a rollback point without touching earlier ones."""
+        target = set(base_action_ids)
+        if not target:
+            return 0
+        self._release(reason)
+        if self._active is not None and any(bid in target for bid in self._active.base_action_ids):
+            self._active = None
+        self._last_tick = None
+        rewound = 0
+        for rec in self.records:
+            if any(bid in target for bid in rec.base_action_ids):
+                rec.status = "pending"
+                rec.elapsed = 0.0
+                rec.started_at = None
+                rec.completed_at = None
+                rec.evidence = ""
+                rec.reason = ""
+                rec.started_seq = None
+                rec.key_sent = False
+                rec.lift_arc = None
+                rec.lift_deadline = None
+                rewound += 1
+        if rewound:
+            self._emit("altitude_rewind", count=rewound, reason=reason)
+        return rewound
+
     def _proof_accepted(self, rec: ActionRecord, status: str, evidence: str = "") -> bool:
         if self.preset_recheck and status == "executed_unverified" and evidence in (
             "timed_climb_near_route", "timed_climb_no_scene_id"
@@ -240,6 +273,18 @@ class FlightController:
                    key_sent=rec.key_sent, started_at=rec.started_at, completed_at=rec.completed_at,
                    critical=rec.critical)
         progress = self._pending_progress
+        if (rec.kind == "climb" and rec.elapsed >= 1.8 and evidence != "scene_proximity"
+                and self._is_spiral_or_steep_climb(rec, progress) and progress is not None):
+            # If a long spiral climb finishes by timer without a recorded descend soon after,
+            # queue a gentle low-altitude CTRL tuck-down once clear of the cliff.
+            leg = progress.current_leg()
+            has_upcoming_descend = any(
+                getattr(a, "kind", "") == "descend"
+                and rec.arc_s < float(getattr(a, "arc_s", 0.0)) <= rec.arc_s + 30.0
+                for a in (getattr(leg, "actions", ()) or ())
+            )
+            if not has_upcoming_descend:
+                self.pending_low_altitude_debt = min(1.5, self.pending_low_altitude_debt + 0.45)
         if progress is not None and self._proof_accepted(rec, status, evidence):
             for base_id in rec.base_action_ids:
                 progress.resolve_action(base_id)
@@ -248,6 +293,63 @@ class FlightController:
         self._active = None
         self._last_tick = None
         self._start_observation = None
+
+    def _is_spiral_or_steep_climb(self, rec: ActionRecord, progress: RouteProgress | None) -> bool:
+        """Detect compact or curving climbs (e.g. spiral ascent up a cliff) where SPACE must stay held continuously."""
+        if progress is None or rec.kind != "climb" or rec.duration < 1.2:
+            return False
+        leg = progress.current_leg()
+        if leg.index != rec.leg:
+            return False
+        i_start = max(0, rec.sample_start - leg.start_waypoint_index)
+        i_end = min(len(leg.points_world) - 1, max(rec.sample_end, rec.sample_start + 1) - leg.start_waypoint_index)
+        if i_end <= i_start:
+            return False
+        pts = leg.points_world[i_start : i_end + 1]
+        cum = progress._metrics().cumulative
+        arc_len = float(cum[i_end] - cum[i_start])
+        chord = math.dist(pts[0], pts[-1])
+        prev_ang: float | None = None
+        total_turn = 0.0
+        for a, b in zip(pts, pts[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            if math.hypot(dx, dy) < 0.25:
+                continue
+            ang = math.degrees(math.atan2(dy, dx))
+            if prev_ang is not None:
+                total_turn += abs((ang - prev_ang + 180.0) % 360.0 - 180.0)
+            prev_ang = ang
+        if total_turn >= 45.0:
+            return True
+        if arc_len > 0.0 and chord / arc_len < 0.78:
+            return True
+        if arc_len <= min(10.0, rec.duration * 2.2):
+            return True
+        return False
+
+    def _moving_climb_stop(self, rec, progress, now, forward):
+        # Only ordinary straight-cruise route climbs. Never abort spiral/steep climbs,
+        # takeoff, descent or calibrated boss actions mid-ascent.
+        if (forward is None or progress is None or rec.mode != "move" or rec.kind != "climb"
+                or rec.verify != "mode" or rec.critical or rec.duration <= .60):
+            return ""
+        if self._is_spiral_or_steep_climb(rec, progress):
+            return ""
+        leg = progress.current_leg()
+        end = max(rec.sample_end, rec.sample_start + 1) - leg.start_waypoint_index
+        arc = progress.observed_arc
+        if leg.index != rec.leg or end >= len(leg.points_world):
+            return "lift_outside_leg"
+        if arc >= progress._metrics().cumulative[end] - .15:
+            return "lift_endpoint"
+        if not forward:
+            return "lift_turn_or_brake"
+        if rec.lift_deadline is not None and now >= rec.lift_deadline:
+            return "lift_no_progress"
+        if rec.lift_arc is None or arc > rec.lift_arc + .35:
+            rec.lift_arc = arc
+            rec.lift_deadline = now + .5
+        return ""
 
     def _arm_release(self, rec: ActionRecord) -> None:
         remaining = rec.duration - rec.elapsed
@@ -261,12 +363,31 @@ class FlightController:
                     rec.elapsed = rec.duration
                     self._release("duration_timer")
             self._cancel_release_timer()
-            timer = threading.Timer(float(remaining), _auto_release)
+            # A blocked frame loop must not leave SPACE held until a long recording ends.
+            def guarded_release():
+                if self._release_token != token or self._active is not rec:
+                    return
+                left = rec.duration - rec.elapsed - max(0., self.clock() - (self._last_tick or self.clock()))
+                if left <= 0 or rec.lift_deadline is None:
+                    _auto_release()
+                    return
+                valid = rec.lift_deadline - self.clock()
+                if valid <= 0:
+                    self._release("lift_no_progress")
+                    return
+                later = threading.Timer(min(valid, left), guarded_release)
+                later.daemon = True
+                self._release_timer = later
+                later.start()
+            timer = (threading.Timer(min(.5, remaining), guarded_release) if rec.lift_deadline is not None
+                     else threading.Timer(float(remaining), _auto_release))
             timer.daemon = True
             self._release_timer = timer
             timer.start()
 
     def _start(self, rec: ActionRecord, progress: RouteProgress | None, now: float, seq: int | None) -> None:
+        if rec.kind == "climb" and self._is_spiral_or_steep_climb(rec, progress):
+            rec.duration = min(rec.duration, self.max_spiral_climb_sec)
         self._active = rec
         self._rechecks = 0
         self._retry_after = 0.0
@@ -278,6 +399,11 @@ class FlightController:
         self._last_tick = now
         self._pending_progress = progress
         self._start_observation = self._last_observation
+        self._probe = None
+        key = self._end_scenes.get(rec.base_action_ids[-1])
+        if key and rec.verify == "mode" and not rec.critical and rec.kind in ("climb", "descend"):
+            from .route_anchor import EndpointProbe
+            self._probe = EndpointProbe(key)
         self._emit("altitude_start", action_id=rec.action_id, direction=rec.direction, key=rec.key,
                    duration=rec.duration, mode=rec.mode, original_indices=list(rec.original_indices),
                    scene_id=rec.scene_id)
@@ -391,7 +517,7 @@ class FlightController:
         self._finish(rec, status, evidence, reason or ("" if not rec.reason else rec.reason))
 
     def tick(self, now: float | None = None, observation: Any = None, progress: RouteProgress | None = None,
-             active: bool = True, seq: int | None = None) -> ActionRecord | None:
+             active: bool = True, seq: int | None = None, forward: bool | None = None) -> ActionRecord | None:
         now = self.clock() if now is None else float(now)
         if not active:
             self._last_tick = None
@@ -404,6 +530,18 @@ class FlightController:
             if self._active is None and progress.pending_event is not None:
                 rec = self._by_base.get(progress.pending_event)
                 if rec is not None and rec.status == "pending":
+                    reason = self._moving_climb_stop(rec, progress, now, forward)
+                    if (reason == "lift_turn_or_brake" and rec.sample_start == rec.sample_end
+                            and rec.duration >= 1.0 and self.plan.source != "preset"):
+                        # A legacy climb at a bend has no recorded end. Brake first and
+                        # lift in place instead of consuming the barrier without input.
+                        self._emit("altitude_brake_hover", action_id=rec.action_id,
+                                   recorded=rec.duration, limit=min(.5, rec.duration))
+                        rec.mode = "hover"
+                        rec.duration = min(.5, rec.duration)
+                    elif reason:
+                        self._finish(rec, "executed_unverified", "motion_guard", reason)
+                        return rec
                     self._start(rec, progress, now, seq)
         # A missed barrier is accounted as failed and never burst-replayed.
         if self._active is None and progress is not None:
@@ -431,6 +569,13 @@ class FlightController:
             self._active.elapsed = min(self._active.duration, self._active.elapsed + dt)
             if self._active.elapsed >= self._active.duration - 1e-6:
                 self._complete_current()
+            elif (reason := self._moving_climb_stop(self._active, progress, now, forward)):
+                self._finish(self._active, "executed_unverified", "motion_guard", reason)
+            elif (self._probe is not None and self._held_key is not None
+                  and self._active.elapsed >= max(.4, (.45 if self._is_spiral_or_steep_climb(self._active, progress) else .65) * self._active.duration)
+                  and self._probe.check(self._start_observation, observation, now)):
+                # Visual proximity is not proof of absolute elevation.
+                self._finish(self._active, "executed_unverified", "scene_proximity", "end_scene_reached")
             elif self._held_key is None and self.backend is not None:
                 # Resume after pause with remaining duration; never replay elapsed time.
                 try:

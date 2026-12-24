@@ -19,6 +19,7 @@ from ..core.config_schema import default_store
 from ..core.frame_guard import validate_frame
 from ..core.interrupts import InterruptManager, InterruptPriority, InterruptRequest
 from ..core.navigator import Route
+from ..core.shiny_combat import ShinyMobCombatEngine
 from ..core.star_markers import prepare_star_payload, resolve_star_pose
 from ..perception.star_service import StarDetection, StarService
 from .auto_route import AutoRouteTask, RouteContext, TaskResult
@@ -48,10 +49,16 @@ class AutoShinyTask(AutoRouteTask):
         task_id: str | None = None,
         task_name: str = "自动刷闪",
         mode: str | None = None,
+        finish_on_shiny: bool = False,
+        class_slots_raw: str = "auto,auto,auto",
+        ocr: Any = None,
+        session: Any = None,
+        auto_dodge_flash: bool = True,
         **kwargs: Any,
     ):
         cfg = config or default_store().load("tasks")
         self.shiny_cfg = cfg["shiny"]
+        self.finish_on_shiny = bool(finish_on_shiny)
         chosen_mode = str(mode or self.shiny_cfg.get("mode", "fast")).lower()
         if chosen_mode not in ("fast", "clear"):
             raise ValueError(f"未知刷闪模式: {chosen_mode}")
@@ -60,6 +67,7 @@ class AutoShinyTask(AutoRouteTask):
         self.notify_callback = notify
         self.refresh_handler = refresh_handler
         self.last_detection: StarDetection | None = None
+        self.last_shiny_frame: Any = None
         self._star_last_seq = -1
         self._alerted_seq: int | None = None
         self._current_ctx: RouteContext | None = None
@@ -76,8 +84,9 @@ class AutoShinyTask(AutoRouteTask):
                     on_event(event, payload)
                 except Exception:
                     pass
-            if event == "round_complete" and self.refresh_handler is not None and self.mode == "fast":
-                # Fast scan lap: cut line / teleport refresh after each full circle.
+            if event == "round_complete" and self.refresh_handler is not None and self.mode in ("fast", "clear"):
+                # Teleport/cut-line refresh after each full lap so wild mobs/butterflies respawn
+                # and the next lap restarts cleanly from the route's starting waypoint.
                 try:
                     self.refresh_handler()
                 except Exception:
@@ -88,11 +97,33 @@ class AutoShinyTask(AutoRouteTask):
             checkpoints=checkpoints, bridge=bridge, interrupts=interrupts, clock=clock, sleep=sleep,
             teleport_handler=teleport_handler, task_name=task_name,
             task_id=task_id or f"{cfg['checkpoint']['task_prefix']}:shiny:{route.id}",
-            on_event=routed_event, hold_on_interrupt=True, **kwargs,
+            on_event=routed_event, hold_on_interrupt=(not self.finish_on_shiny), **kwargs,
         )
         # Synchronous emergency listeners: release keys before the task loop wakes up.
         self.interrupts.add_listener(InterruptPriority.SHINY_FOUND, self._emergency_listener)
         self.interrupts.add_listener(InterruptPriority.EMERGENCY_STOP, self._emergency_listener)
+        self.class_slots_raw = str(class_slots_raw or "auto,auto,auto")
+        self.ocr = ocr
+        self.session = session
+        scan_cfg = self.shiny_cfg.get("scan", {}) if isinstance(self.shiny_cfg, dict) else {}
+        self.mob_combat: ShinyMobCombatEngine | None = (
+            ShinyMobCombatEngine(
+                hub=hub,
+                backend=backend,
+                hud=self.combat_hud,
+                ocr=ocr,
+                class_slots_raw=self.class_slots_raw,
+                auto_dodge_flash=auto_dodge_flash,
+                fight_timeout_sec=float(scan_cfg.get("fight_timeout_sec", 35.0)),
+                lock_lost_confirm_sec=max(2.4, float(scan_cfg.get("lock_lost_confirm_sec", 2.4))),
+                clock=clock,
+                sleep=sleep,
+                report=lambda msg, fields=None: self._emit("shiny_combat", message=msg, **(fields or {})),
+                session=session,
+            )
+            if self.mode == "clear"
+            else None
+        )
         self.mode_controller = ShinyModeController(self)
         if self.mount_controller is not None and hasattr(self.mount_controller, "frame_hook"):
             # Blocking mount transitions also feed the same high-priority star sentinel.
@@ -119,19 +150,38 @@ class AutoShinyTask(AutoRouteTask):
         except Exception:
             return False
         self.last_detection = detection
-        if detection.triggered and self.interrupts.triggering_now() is None:
+        triggered = bool(detection.triggered)
+        badge_pos: tuple[float, float] | None = None
+        if not triggered and self.interrupts.triggering_now() is None:
+            try:
+                badge_hit, badge_pos = self.encounter.detect_shiny_kibo_badge(frame.image)
+                if badge_hit:
+                    triggered = True
+            except Exception:
+                pass
+        if triggered and self.interrupts.triggering_now() is None:
+            try:
+                self.last_shiny_frame = frame.image.copy() if getattr(frame, "image", None) is not None else None
+            except Exception:
+                self.last_shiny_frame = getattr(frame, "image", None)
             base = {
-                "score": detection.score, "x": detection.full_x, "y": detection.full_y,
-                "scanX": detection.x, "scanY": detection.y, "frameSeq": frame.seq,
-                "detectionLatencyMs": detection.latency_ms, "reason": detection.reason,
+                "score": detection.score if detection.triggered else 1.0,
+                "x": detection.full_x if detection.triggered else (badge_pos[0] if badge_pos else None),
+                "y": detection.full_y if detection.triggered else (badge_pos[1] if badge_pos else None),
+                "scanX": detection.x if detection.triggered else (badge_pos[0] if badge_pos else None),
+                "scanY": detection.y if detection.triggered else (badge_pos[1] if badge_pos else None),
+                "frameSeq": frame.seq,
+                "detectionLatencyMs": detection.latency_ms,
+                "reason": detection.reason if detection.triggered else "kibo_shiny_badge",
                 "frameTs": frame.ts, "detectedAt": self.clock(), "mode": self.mode,
             }
             pose = resolve_star_pose(self._current_ctx, self.locator, self.route.region)
             db_path = getattr(self.checkpoints, "db_path", None)
             payload = prepare_star_payload(
                 base, pose=pose, route_id=self.route.id, route_name=self.route.name, db_path=db_path,
+                frame=getattr(frame, "image", None),
             )
-            self.interrupts.request(InterruptPriority.SHINY_FOUND, "星彩出现", payload)
+            self.interrupts.request(InterruptPriority.SHINY_FOUND, "发现闪光奇波", payload)
             return True
         return False
 
@@ -172,7 +222,7 @@ class AutoShinyTask(AutoRouteTask):
         return super()._tick_segment_action(ctx)
 
     def _on_interrupt(self, request: InterruptRequest, ctx: RouteContext, action: str) -> None:
-        if request.priority != InterruptPriority.SHINY_FOUND or action != "hold":
+        if request.priority != InterruptPriority.SHINY_FOUND or action not in ("hold", "break"):
             return
         if self._alerted_seq == request.seq:
             return
@@ -180,11 +230,18 @@ class AutoShinyTask(AutoRouteTask):
         self.alert_count += 1
         self.manual_takeover = False
         payload = dict(request.payload)
-        payload.update({"seq": request.seq, "message": "发现星彩，已停止并释放按键，请一键接管手动捕捉"})
-        self.last_alert = payload
-        self._save(ctx, "AWAITING_TAKEOVER", force=True, extra={"alert": payload})
-        self._emit("awaiting_takeover", **payload)
-        self._blackbox("shiny_found", payload)
+        if self.finish_on_shiny and action == "break":
+            payload.update({"seq": request.seq, "message": "发现闪光奇波（星彩），已停手并直接完成任务"})
+            self.last_alert = payload
+            self._save(ctx, "SHINY_FOUND", force=True, extra={"alert": payload})
+            self._emit("shiny_found", **payload)
+            self._blackbox("shiny_found", payload)
+        else:
+            payload.update({"seq": request.seq, "message": "发现闪光奇波（星彩），已停止并释放按键，请一键接管手动捕捉"})
+            self.last_alert = payload
+            self._save(ctx, "AWAITING_TAKEOVER", force=True, extra={"alert": payload})
+            self._emit("awaiting_takeover", **payload)
+            self._blackbox("shiny_found", payload)
         if self.bridge is not None:
             try:
                 self.bridge.send_alert("shiny_found", **{k: v for k, v in payload.items() if k != "kind"})

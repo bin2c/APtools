@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "@/services/nativeBridge";
-import type { StarCalendarSnapshot, StarMapMarker } from "@/types/app";
+import type { StarCalendarSnapshot, StarMapMarker, StarSnapshotDirInfo } from "@/types/app";
 
 export const starSnapshotBridge = {
   async listStarMapMarkers(gameDay?: string | null): Promise<StarMapMarker[]> {
@@ -29,6 +29,21 @@ export const starSnapshotBridge = {
   async openStarSnapshotsDir(): Promise<string> {
     if (!isTauriRuntime()) return "";
     return invoke<string>("open_star_snapshots_dir");
+  },
+
+  async getStarSnapshotDir(): Promise<StarSnapshotDirInfo | null> {
+    if (!isTauriRuntime()) return null;
+    return invoke<StarSnapshotDirInfo>("get_star_snapshot_dir");
+  },
+
+  async setStarSnapshotDir(dirPath: string | null): Promise<StarSnapshotDirInfo | null> {
+    if (!isTauriRuntime()) return null;
+    return invoke<StarSnapshotDirInfo>("set_star_snapshot_dir", { dirPath });
+  },
+
+  async pickStarSnapshotDir(): Promise<StarSnapshotDirInfo | null> {
+    if (!isTauriRuntime()) return null;
+    return invoke<StarSnapshotDirInfo | null>("pick_star_snapshot_dir");
   },
 
   async subscribeMarkersUpdated(handler: () => void): Promise<UnlistenFn> {

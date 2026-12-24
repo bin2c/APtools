@@ -265,3 +265,144 @@ def test_fly_start_turn_probes_then_moves(clock, store):
     task._apply_motion(aligned)
     assert task._held_forward
     task._release_motion()
+
+
+def test_v2_resume_mid_segment_and_segment_teleport_prepare(clock, store):
+    from engine.automation.tasks.route_context import RouteContext
+    route = make_route(points=((0, 0), (50, 0), (100, 0), (150, 0)))
+    route.is_v2 = True
+    route.segments[0].mode = "fly"
+    route.segments[0].teleport_id = "tp_fls_04"
+    tp_calls = []
+
+    def fake_tp(beacon_id, pose):
+        tp_calls.append(beacon_id)
+        return type("Out", (), {"ok": True, "reason": "ok", "beacon": {"actualX": 0.0, "actualY": 0.0}})()
+
+    task = AutoRouteTask(
+        hub=StubHub(clock),
+        locator=FakeLocator(lambda *args: None),
+        backend=FakeBackend(),
+        route=route,
+        checkpoints=store,
+        clock=clock,
+        sleep=clock.sleep,
+        beacon_teleport_handler=fake_tp,
+    )
+    # 1. Resuming mid-segment (step_index=2) must NOT re-teleport back to segment 0 start.
+    store.save(task.task_id, "auto_route", 2, 4, "SUSPENDED_CHECKPOINT",
+               detail={"roundsCompleted": 0, "startAligned": True})
+    ctx = RouteContext(pose=Pose(100.0, 0.0, 0.0, 0.0))
+    task.navigator.set_route(route)
+    task._restore_checkpoint(ctx)
+    assert task.navigator.index == 2
+    assert task.v2.prepare(ctx) is True
+    assert tp_calls == [], "mid-segment resume must skip segment_teleport"
+    assert task.navigator.index == 2
+
+    # 2. On next round (round 1), segment_teleport runs cleanly without NameError and resets index to seg_start.
+    task.navigator.rounds_completed = 1
+    task.navigator.index = 2
+    ctx.prepared_segment_key = None
+    assert task.v2.prepare(ctx) is True
+    assert tp_calls == ["tp_fls_04"]
+    assert task.navigator.index == 0
+
+
+def test_cross_region_locate_switches_to_start_align_without_error(clock, store):
+    from engine.automation.tasks.route_context import RouteContext
+    route = make_route(points=((100, 100), (150, 100), (200, 100)))
+    route.region = "fls"
+    route.is_v2 = True
+    route.start_teleport_id = "tp_fls_04"
+    tp_calls = []
+
+    def start_tp(pose):
+        tp_calls.append("called")
+        return type("Out", (), {"ok": True, "reason": "ok", "beacon": {"actualX": 100.0, "actualY": 100.0}})()
+
+    locator = FakeLocator(lambda *_args: type("Fix", (), {
+        "region": "xysg", "x": 2900.0, "y": 3580.0, "heading": 0.0, "confidence": 0.95, "inliers": 30,
+    })())
+    task = AutoRouteTask(
+        hub=StubHub(clock),
+        locator=locator,
+        backend=FakeBackend(),
+        route=route,
+        checkpoints=store,
+        clock=clock,
+        sleep=clock.sleep,
+        start_teleport_handler=start_tp,
+    )
+    task.navigator.set_route(route)
+    task.navigator.index = 2
+    task.v2._teleported_segments.add((0, 0))
+    ctx = RouteContext(start_aligned=True)
+    nxt = task._state_locate_tick(ctx)
+    assert nxt == "start_align"
+    assert task.navigator.index == 0
+    assert ctx.start_aligned is False
+    assert task.v2._teleported_segments == set()
+
+
+def test_multi_segment_escape_teleport_preserves_progress_and_skips_repeat_stall(clock):
+    from engine.automation.core.navigator import Route
+    from engine.automation.tasks.route_context import RouteContext
+
+    route = Route.from_dict({
+        "id": "hzr_fls_full3",
+        "name": "弗利斯测试",
+        "region": "fls",
+        "type": "route",
+        "loop": False,
+        "startTeleportId": "tp_fls_04",
+        "segments": [
+            {"index": 0, "mode": "fly", "action": "move", "teleportId": "tp_fls_04",
+             "waypoints": [{"x": 100, "y": 100}, {"x": 200, "y": 100}, {"x": 300, "y": 100}]},
+            {"index": 1, "mode": "fly", "action": "move", "teleportId": "tp_fls_12",
+             "waypoints": [{"x": 400, "y": 400}, {"x": 500, "y": 400}, {"x": 600, "y": 400}]},
+            {"index": 2, "mode": "fly", "action": "move", "teleportId": "tp_fls_05",
+             "waypoints": [{"x": 700, "y": 700}, {"x": 800, "y": 700}, {"x": 900, "y": 700}]},
+        ],
+    })
+    beacon_calls = []
+    start_calls = []
+
+    def fake_beacon(beacon_id, pose):
+        beacon_calls.append(beacon_id)
+        return type("Out", (), {"ok": True, "reason": "ok", "beacon": {"actualX": 400.0, "actualY": 400.0}})()
+
+    task = AutoRouteTask(
+        hub=StubHub(clock),
+        locator=FakeLocator(lambda *_a: None),
+        backend=FakeBackend(),
+        route=route,
+        checkpoints=None,
+        clock=clock,
+        sleep=clock.sleep,
+        control_v2=True,
+        start_teleport_handler=lambda pose: (start_calls.append("start"), True)[1],
+        beacon_teleport_handler=fake_beacon,
+    )
+    task.navigator.set_route(route)
+    offsets = route.segment_offsets()
+    seg1_start, seg2_start = offsets[1][0], offsets[2][0]
+
+    # Stuck mid-way through Segment 1 (wp 4): 1st escape teleports to Segment 1's own beacon (NOT Segment 0!).
+    task.navigator.index = seg1_start + 1
+    ctx = RouteContext(pose=Pose(500.0, 400.0, 0.0, 1.0, 1.0), start_aligned=True)
+    task.safety.teleport_enter(ctx)
+    assert beacon_calls == ["tp_fls_12"]
+    assert start_calls == [], "must NOT discard Segment 0 and jump back to route start"
+    assert task.navigator.index == seg1_start
+    assert ctx.restart_after_landing is False
+
+    # Stuck a 2nd time on Segment 1 -> skips obstacle and advances directly to Segment 2's beacon!
+    task.navigator.index = seg1_start + 1
+    task.safety.teleport_enter(ctx)
+    assert beacon_calls == ["tp_fls_12", "tp_fls_05"]
+    assert task.navigator.index == seg2_start
+    assert ctx.active_segment_pos == 2
+
+
+

@@ -84,6 +84,8 @@
                       "x": {"type": "number", "minimum": 0, "maximum": 8192},
                       "y": {"type": "number", "minimum": 0, "maximum": 8192},
                       "atWaypoint": {"type": "integer", "minimum": 0},
+                      "endScene": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                      "endWaypoint": {"type": "integer", "minimum": 0},
                       "duration": {"type": "number", "minimum": 0, "maximum": 10}
                     }
                   }

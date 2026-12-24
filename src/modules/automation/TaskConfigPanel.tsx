@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import type { AutomationCapabilities, AutomationSessionInfo, RoutesFile } from "@/types/automation";
 import { routeOptionLabel } from "./automationUi";
-import { findBeaconLabel, useTeleportCatalog } from "./teleportCatalog";
 
 export interface LiveLogEntry {
   id: number;
@@ -32,6 +31,8 @@ export interface TaskConfigPanelProps {
   setMaxRounds: (value: number) => void;
   shinyRounds: number;
   setShinyRounds: (value: number) => void;
+  shinyInfinite: boolean;
+  setShinyInfinite: (value: boolean) => void;
   shinyMode: "fast" | "clear";
   setShinyMode: (value: "fast" | "clear") => void;
   startTeleportChoice: string;
@@ -48,19 +49,17 @@ export interface TaskConfigPanelProps {
 
 export function TaskConfigPanel(props: TaskConfigPanelProps) {
   const { tab, caps, routesFile, levelChoice, setLevelChoice, routeId, setRouteId, shinyRouteId, setShinyRouteId,
-    maxRounds, setMaxRounds, shinyRounds, setShinyRounds, shinyMode, setShinyMode,
-    startTeleportChoice, setStartTeleportChoice, autoSwitchTeam, setAutoSwitchTeam,
+    maxRounds, setMaxRounds, shinyRounds, setShinyRounds, shinyInfinite, setShinyInfinite, shinyMode, setShinyMode,
     starting, recommendedLabel, activeSession, onStart, onStop, onRestart } = props;
   const routeOptions = useMemo(() => routesFile?.routes ?? [], [routesFile]);
-  const teleportCatalog = useTeleportCatalog();
-  const activeRouteObj = useMemo(() => {
-    const targetId = tab === "shiny" ? shinyRouteId : routeId;
-    return routeOptions.find((r) => r.id === targetId) ?? null;
-  }, [routeId, routeOptions, shinyRouteId, tab]);
-  const activeBeacons = activeRouteObj ? (teleportCatalog[activeRouteObj.region] ?? []) : [];
-  const defaultBeaconText = activeRouteObj?.startTeleportId
-    ? findBeaconLabel(teleportCatalog, activeRouteObj.region, activeRouteObj.startTeleportId)
-    : "无固定传送点";
+  const normalRouteOptions = useMemo(
+    () => routeOptions.filter((r) => r.type !== "shiny" && r.id !== "xysg_butterfly_shiny"),
+    [routeOptions],
+  );
+  const shinyRouteOptions = useMemo(
+    () => routeOptions.filter((r) => r.type === "shiny" || r.id === "xysg_butterfly_shiny"),
+    [routeOptions],
+  );
   const countPoints = (r: { waypoints: unknown[]; segments?: Array<{ waypoints: unknown[] }> }) =>
     r.segments && r.segments.length > 0 ? r.segments.reduce((s, seg) => s + seg.waypoints.length, 0) : r.waypoints.length;
 
@@ -68,31 +67,6 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
     const running = Boolean(activeSession && activeSession.task === task);
     return (
       <div className="space-y-2.5">
-          <>
-            <label className="flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
-              起始传送点
-              <select
-                value={startTeleportChoice}
-                onChange={(event) => setStartTeleportChoice(event.target.value)}
-                className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
-              >
-                <option value="route">按路线默认（{defaultBeaconText}）</option>
-                <option value="none">不传送（原地直接开跑）</option>
-                {activeBeacons.map((beacon) => (
-                  <option key={beacon.id} value={beacon.id}>{beacon.label}</option>
-                ))}
-              </select>
-            </label>
-          </>
-        <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)] cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={autoSwitchTeam}
-            onChange={(event) => setAutoSwitchTeam(event.target.checked)}
-            className="w-3.5 h-3.5 accent-[var(--accent)] cursor-pointer"
-          />
-          <span>自动切人（每秒按 1 → 2 → 3 顺序切换）</span>
-        </label>
         <div className="flex items-center gap-2">
         {running && activeSession ? (
           <button
@@ -144,8 +118,8 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
                       onChange={(event) => setRouteId(event.target.value)}
                       className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
                     >
-                      {routeOptions.length === 0 ? <option value="">暂无路线，请先到路线编辑创建</option> : null}
-                      {routeOptions.map((route) => (
+                      {normalRouteOptions.length === 0 ? <option value="">暂无路线，请先到路线编辑创建</option> : null}
+                      {normalRouteOptions.map((route) => (
                         <option key={route.id} value={route.id}>{routeOptionLabel(route.name, route.region, countPoints(route))}</option>
                       ))}
                     </select>
@@ -153,11 +127,18 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
                   <label className="flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
                     循环轮数
                     <input
-                      type="number"
-                      min={1}
-                      max={999}
-                      value={maxRounds}
-                      onChange={(event) => setMaxRounds(Math.max(1, Math.min(999, Number(event.target.value) || 1)))}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={3}
+                      value={maxRounds > 0 ? String(maxRounds) : ""}
+                      onChange={(event) => {
+                        const digits = event.target.value.replace(/\D/g, "");
+                        setMaxRounds(digits ? Math.min(999, Number(digits)) : 0);
+                      }}
+                      onBlur={() => {
+                        if (maxRounds < 1) setMaxRounds(1);
+                      }}
+                      placeholder="输入轮数"
                       className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
                     />
                   </label>
@@ -167,7 +148,7 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
                 <>
                   <div>
                     <h2 className="text-[15px] font-semibold">自动刷闪</h2>
-                    <p className="text-[12px] text-[var(--text-muted)] mt-1 leading-relaxed">沿高密度路线循环探索。发现星彩后会立刻停下、松开所有按键，并响铃提醒你；第一版不会自动捕捉，由你一键接管手动抓。</p>
+                    <p className="text-[12px] text-[var(--text-muted)] mt-1 leading-relaxed">沿专属刷闪路线循环探索或清怪刷闪。发现星彩后会立刻停手、松开所有按键并响铃提醒，绝不误杀星彩；由你一键接管手动捕捉。</p>
                   </div>
                   <div className="flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
                     刷闪方式
@@ -205,26 +186,57 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
                     刷闪路线
                     <select
                       value={shinyRouteId}
-                      onChange={(event) => setShinyRouteId(event.target.value)}
+                      onChange={(event) => {
+                        const nextId = event.target.value;
+                        setShinyRouteId(nextId);
+                        const chosen = shinyRouteOptions.find((r) => r.id === nextId);
+                        if (chosen?.segments?.some((seg) => seg.action === "scan_and_fight")) {
+                          setShinyMode("clear");
+                        }
+                      }}
                       className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
                     >
-                      {routeOptions.length === 0 ? <option value="">暂无路线，请先到路线编辑创建</option> : null}
-                      {routeOptions.map((route) => (
+                      {shinyRouteOptions.length === 0 ? <option value="">暂无刷闪路线</option> : null}
+                      {shinyRouteOptions.map((route) => (
                         <option key={route.id} value={route.id}>{routeOptionLabel(route.name, route.region, countPoints(route))}</option>
                       ))}
                     </select>
                   </label>
-                  <label className="flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
-                    循环轮数
-                    <input
-                      type="number"
-                      min={1}
-                      max={999}
-                      value={shinyRounds}
-                      onChange={(event) => setShinyRounds(Math.max(1, Math.min(999, Number(event.target.value) || 1)))}
-                      className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
-                    />
-                  </label>
+                  <div className="flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
+                    <span>循环次数</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShinyInfinite(!shinyInfinite)}
+                        className={`h-9 px-3.5 rounded-lg border text-[12.5px] font-medium shrink-0 cursor-pointer ${
+                          shinyInfinite
+                            ? "border-[var(--accent)] bg-[var(--bg-active)] text-[var(--accent)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        一直
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={3}
+                        placeholder="自定义次数"
+                        value={shinyInfinite ? "" : (shinyRounds > 0 ? String(shinyRounds) : "")}
+                        onFocus={() => {
+                          if (shinyInfinite) setShinyInfinite(false);
+                        }}
+                        onChange={(event) => {
+                          if (shinyInfinite) setShinyInfinite(false);
+                          const digits = event.target.value.replace(/\D/g, "");
+                          setShinyRounds(digits ? Math.min(999, Number(digits)) : 0);
+                        }}
+                        onBlur={() => {
+                          if (!shinyInfinite && shinyRounds < 1) setShinyRounds(1);
+                        }}
+                        className="h-9 flex-1 min-w-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
+                      />
+                    </div>
+                  </div>
                   {renderActions("shiny", "开始刷闪 (F7)", "暂停刷闪 (F7)", !shinyRouteId)}
                 </>
               )}

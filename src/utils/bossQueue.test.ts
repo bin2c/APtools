@@ -83,14 +83,14 @@ describe("bossQueue utilities", () => {
       "500024",
     ]);
 
-    // Enable 角斗蜥 and pin to top
+    // Enable 角斗蜥 and pin to top (max 5 rounds enforced)
     queue = toggleBossQueueEntry(queue, "500042");
     queue = moveBossQueueItem(queue, "500042", "top");
     queue = setBossQueueEntryRounds(queue, "500042", 8);
 
     const active = resolveActiveBossQueue(catalog, queue);
     expect(active.map((s) => `${s.order}:${s.boss.name}:${s.rounds}`)).toEqual([
-      "1:角斗蜥:8",
+      "1:角斗蜥:5",
       "2:火岩卫:5",
       "3:菜鸡:5",
     ]);

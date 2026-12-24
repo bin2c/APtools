@@ -24,7 +24,44 @@ FONT_CANDIDATES = (
 )
 
 
-def default_snapshot_dir() -> Path:
+def _custom_snapshot_dir_from_db(db_path: Path | str | None = None) -> Path | None:
+    import sqlite3
+    candidates: list[Path] = []
+    if db_path:
+        candidates.append(Path(db_path))
+    base = os.environ.get("APPDATA") or str(Path.home())
+    candidates.append(Path(base) / "com.aptools.desktop" / "aptools.db")
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            conn = sqlite3.connect(str(path), timeout=2.0)
+            try:
+                row = conn.execute("SELECT value_json FROM kv_settings WHERE key = 'star_snapshot_dir'").fetchone()
+            finally:
+                conn.close()
+            if row and row[0]:
+                import json
+                raw = json.loads(row[0])
+                text = raw.get("path") if isinstance(raw, dict) else (raw if isinstance(raw, str) else "")
+                if isinstance(text, str) and text.strip():
+                    return Path(text.strip())
+        except Exception:
+            continue
+    return None
+
+
+def default_snapshot_dir(db_path: Path | str | None = None) -> Path:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        if db_path:
+            custom = _custom_snapshot_dir_from_db(db_path)
+            if custom is not None:
+                return custom
+        import tempfile
+        return Path(tempfile.gettempdir()) / "aptools_pytest_snapshots"
+    custom = _custom_snapshot_dir_from_db(db_path)
+    if custom is not None:
+        return custom
     base = os.environ.get("APPDATA") or str(Path.home())
     return Path(base) / "com.aptools.desktop" / "star_snapshots"
 
@@ -235,3 +272,114 @@ def save_run_snapshot(
         target_region, markers, track=track, game_day=day, route_name=target_name,
         output_dir=output_dir,
     )
+
+
+def save_shiny_capture_screenshot(
+    frame_bgr: Any,
+    *,
+    region: str = "",
+    route_name: str = "",
+    game_day: str | None = None,
+    output_dir: Path | str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    """Save the full-resolution game frame when a shiny marker appears for the star calendar."""
+    if frame_bgr is None or not hasattr(frame_bgr, "shape") or getattr(frame_bgr, "size", 0) == 0:
+        return None
+    region = str(region or "xysg")
+    when = parse_wall_time(now) if now is not None else wall_now()
+    local_when = when.astimezone() if now is not None and when.tzinfo else datetime.now()
+    day = game_day or game_day_for(when)
+    arr = frame_bgr[:, :, :3] if frame_bgr.ndim == 3 and frame_bgr.shape[2] >= 3 else frame_bgr
+    if arr.ndim != 3 or arr.shape[2] < 3:
+        return None
+    # Convert OpenCV BGR to RGB without mutating the shared frame buffer.
+    rgb = arr[:, :, ::-1].copy()
+    image = Image.fromarray(rgb, mode="RGB")
+    out_dir = Path(output_dir) if output_dir else default_snapshot_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target: Path | None = None
+    for offset in range(120):
+        stamp = (local_when + timedelta(seconds=offset)).strftime("%H%M%S")
+        candidate = out_dir / f"{day}_{region}_{stamp}_shiny.png"
+        if not candidate.exists():
+            target = candidate
+            break
+    if target is None:
+        target = out_dir / f"{day}_{region}_{local_when.strftime('%H%M%S')}_{local_when.microsecond}_shiny.png"
+    image.save(target, format="PNG", optimize=True)
+    label = f"{route_name} · 闪光实机全图" if route_name else "闪光实机全图"
+    return {
+        "filePath": str(target),
+        "gameDay": day,
+        "region": region,
+        "markerCount": 1,
+        "routeName": label,
+        "createdAt": wall_iso(when),
+    }
+
+
+def save_shiny_evidence_crop(
+    frame_bgr: Any,
+    cx: float | None = None,
+    cy: float | None = None,
+    *,
+    region: str = "",
+    route_name: str = "",
+    game_day: str | None = None,
+    output_dir: Path | str | None = None,
+    db_path: Path | str | None = None,
+    now: datetime | None = None,
+    crop_size: int = 780,
+    max_output_size: int = 420,
+) -> dict[str, Any] | None:
+    """Save a wider (3x range) local evidence crop around the detected shiny marker inside <snapshot_dir>/<game_day>/."""
+    if frame_bgr is None or not hasattr(frame_bgr, "shape") or getattr(frame_bgr, "size", 0) == 0:
+        return None
+    arr = frame_bgr[:, :, :3] if frame_bgr.ndim == 3 and frame_bgr.shape[2] >= 3 else frame_bgr
+    if arr.ndim != 3 or arr.shape[2] < 3:
+        return None
+    h, w = int(arr.shape[0]), int(arr.shape[1])
+    if h <= 0 or w <= 0:
+        return None
+    half = max(60, min(int(crop_size) // 2, min(w, h) // 2))
+    center_x = int(round(float(cx))) if cx is not None and math.isfinite(float(cx)) else w // 2
+    center_y = int(round(float(cy))) if cy is not None and math.isfinite(float(cy)) else h // 2
+    x0 = max(0, min(w - 2 * half, center_x - half))
+    y0 = max(0, min(h - 2 * half, center_y - half))
+    x1 = min(w, x0 + 2 * half)
+    y1 = min(h, y0 + 2 * half)
+    crop_rgb = arr[y0:y1, x0:x1, ::-1].copy()
+    image = Image.fromarray(crop_rgb, mode="RGB")
+    draw = ImageDraw.Draw(image)
+    rx, ry = center_x - x0, center_y - y0
+    draw.ellipse((rx - 28, ry - 28, rx + 28, ry + 28), outline=(255, 224, 138), width=4)
+    if max_output_size > 0 and max(image.size) > max_output_size:
+        image.thumbnail((max_output_size, max_output_size), Image.Resampling.BILINEAR)
+
+    region = str(region or "xysg")
+    when = parse_wall_time(now) if now is not None else wall_now()
+    local_when = when.astimezone() if now is not None and when.tzinfo else datetime.now()
+    day = game_day or game_day_for(when)
+    root_dir = Path(output_dir) if output_dir else default_snapshot_dir(db_path)
+    day_dir = root_dir / day
+    day_dir.mkdir(parents=True, exist_ok=True)
+    target: Path | None = None
+    for offset in range(120):
+        stamp = (local_when + timedelta(seconds=offset)).strftime("%H%M%S")
+        candidate = day_dir / f"{day}_{region}_{stamp}_evidence.png"
+        if not candidate.exists():
+            target = candidate
+            break
+    if target is None:
+        target = day_dir / f"{day}_{region}_{local_when.strftime('%H%M%S')}_{local_when.microsecond}_evidence.png"
+    image.save(target, format="PNG", optimize=True)
+    label = f"{route_name} · 星彩证据截图" if route_name else "星彩证据截图"
+    return {
+        "filePath": str(target),
+        "gameDay": day,
+        "region": region,
+        "markerCount": 1,
+        "routeName": label,
+        "createdAt": wall_iso(when),
+    }

@@ -35,6 +35,10 @@ class HudSnapshot:
     death: bool = False
     dead_frames: int = 0
     ts: float = 0.0
+    wipe: dict[str, Any] = field(default_factory=dict)
+
+
+DEFAULT_WIPE_REVIVE_POS = (0.492, 0.742)
 
 
 class CombatHud:
@@ -85,7 +89,8 @@ class CombatHud:
             return "dark_center"
         bottom = crop_norm(frame, self.rois["loading_bottom_bar"])
         if float(np.mean(bottom)) > float(th["bar_mean_min"]) and float(np.std(bottom)) < float(th["bar_std_max"]):
-            return "bright_bar"
+            if not self._looks_like_wipe_capsule(frame)["matched"]:
+                return "bright_bar"
         return "loading_banner" if self._real_loading_banner(frame) else ""
 
     def is_loading_or_transition(self, frame: np.ndarray | None) -> bool:
@@ -156,11 +161,135 @@ class CombatHud:
 
     def detect_combat_target(self, frame: np.ndarray | None) -> dict:
         if frame is None or frame.size == 0:
-            return {"present": False, "hp_bar": False, "nameplate": False, "boss": {}, "nameplate_detail": {}}
+            return {"present": False, "hp_bar": False, "nameplate": False, "wild_bar": False, "boss": {}, "nameplate_detail": {}}
         boss = self.detect_boss_hp_bar(frame)
         plate = self.detect_target_nameplate(frame)
-        return {"present": bool(boss.get("present") or plate.get("present")), "hp_bar": bool(boss.get("present")),
-                "nameplate": bool(plate.get("present")), "boss": boss, "nameplate_detail": plate}
+        wild_bar = self.detect_wild_enemy_bar(frame)
+        return {
+            "present": bool(boss.get("present") or plate.get("present") or wild_bar),
+            "hp_bar": bool(boss.get("present")),
+            "nameplate": bool(plate.get("present")),
+            "wild_bar": bool(wild_bar),
+            "boss": boss,
+            "nameplate_detail": plate,
+        }
+
+    # -- wild mob overhead HP bar (OK-AP gradient + low-HP track + element badge) --
+    _WILD_ELEMENT_COLORS = (
+        (0, 8, 145), (8, 36, 145), (38, 50, 145), (63, 86, 145), (82, 108, 145),
+        (106, 142, 145), (170, 179, 145), (8, 36, 205), (91, 106, 215),
+    )
+
+    @staticmethod
+    def _hud_crop_1080(frame: np.ndarray, left: int, top: int, right: int, bottom: int) -> np.ndarray:
+        h, w = frame.shape[:2]
+        y1, y2 = max(0, round(top * h / 1080)), min(h, round(bottom * h / 1080))
+        x1, x2 = max(0, round(left * w / 1920)), min(w, round(right * w / 1920))
+        region = frame[y1:y2, x1:x2, :3]
+        size = (max(1, right - left), max(1, bottom - top))
+        if region.size == 0:
+            return np.zeros((size[1], size[0], 3), dtype=np.uint8)
+        if region.shape[:2] == size[::-1]:
+            return region
+        return cv2.resize(region, size, interpolation=cv2.INTER_LINEAR)
+
+    @staticmethod
+    def _has_wild_health_gradient(strip: np.ndarray, threshold: float = 0.55) -> bool:
+        if strip.size == 0 or strip.shape[0] < 2 or strip.shape[1] < 2:
+            return False
+        b, g, r = cv2.split(strip.astype(np.int16))
+        red = (np.abs(g - b) < 25) & (r - g > 65)
+        light = red & (r > 214) & (g >= 105)
+        dark = red & (r > 182) & (g < 105) & (r - g > 116)
+        light_rows = np.flatnonzero(light.mean(axis=1) > threshold)
+        dark_rows = np.flatnonzero(dark.mean(axis=1) > threshold)
+        if light_rows.size and dark_rows.size and light_rows[0] < dark_rows[-1]:
+            return True
+        paired = np.logical_or.accumulate(light, axis=0) & dark
+        return bool(paired.any(axis=0).mean() > 0.90)
+
+    @staticmethod
+    def _wild_bar_end(region: np.ndarray, right: int, top: int, bottom: int) -> int:
+        track_end = right + 52
+        if track_end > region.shape[1] or bottom + 4 <= max(0, top - 2) + 3:
+            return right
+        track = region[max(0, top - 2):bottom + 4, right:track_end]
+        if track.shape[0] <= 3 or track.shape[1] < 8:
+            return right
+        neutral = track.min(axis=2).astype(np.int16)
+        bright, dark = neutral[:-3], neutral[3:]
+        edge = (bright >= 112) & (bright - dark >= 32)
+        if np.any(edge[:, :4].all(axis=1) & (edge[:, 4:].mean(axis=1) >= 0.80)):
+            return track_end
+        return right
+
+    @classmethod
+    def _has_wild_enemy_element(cls, frame: np.ndarray, left: int, top: int, right: int) -> bool:
+        search_left = max(0, left - 18)
+        search_top = max(0, top - 60)
+        search_right = min(right + 8, left + 60)
+        if top - search_top < 8 or search_right - search_left < 8:
+            return False
+        badge_row = cls._hud_crop_1080(frame, search_left, search_top, search_right, top)
+        hue, sat, val = cv2.split(cv2.cvtColor(badge_row, cv2.COLOR_BGR2HSV))
+        saturated = sat >= 58
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        for low, high, min_val in cls._WILD_ELEMENT_COLORS:
+            mask = (saturated & (val >= min_val) & (low <= hue) & (hue <= high)).astype(np.uint8)
+            closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+            contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            for contour in contours:
+                x, y, cw, ch = cv2.boundingRect(contour)
+                diameter = max(cw, ch)
+                if not (8 <= diameter <= 46 and min(cw, ch) >= 0.68 * diameter):
+                    continue
+                if not (0.49 <= cv2.contourArea(contour) / max(1, cw * ch) <= 0.91):
+                    continue
+                gap = badge_row.shape[0] - (y + ch)
+                if not (1 <= gap <= 1.15 * diameter):
+                    continue
+                center = np.s_[y + ch // 4:y + ch - ch // 4, x + cw // 4:x + cw - cw // 4]
+                glyph = (val[center] >= 174) & (sat[center] < 85)
+                if glyph.size and float(glyph.mean()) >= 0.16:
+                    return True
+        return False
+
+    def detect_wild_enemy_bar(self, frame: np.ndarray | None) -> bool:
+        """Detect any wild mob overhead red HP bar (including low-HP slivers) across the full field."""
+        if frame is None or frame.size == 0 or getattr(frame, "ndim", 0) < 3:
+            return False
+        if frame.shape[0] < 180 or frame.shape[1] < 320:
+            return False
+        origin_x, origin_y = 120, 50
+        region = self._hud_crop_1080(frame, origin_x, origin_y, 1800, 900)
+        small = cv2.resize(region, (840, 425), interpolation=cv2.INTER_AREA)
+        b, g, r = cv2.split(small.astype(np.int16))
+        red = ((r > 177) & (r - g > 98) & (r - b > 95) & (np.abs(g - b) < 34)).astype(np.uint8)
+        bars = cv2.morphologyEx(red, cv2.MORPH_OPEN, np.ones((1, 3), np.uint8))
+        stats = cv2.connectedComponentsWithStats(bars)[2][1:]
+        for x, y, bw, bh, _ in stats:
+            short = bw < max(24, 5 * bh)
+            if short and (bw < 4 or bh > 5 or bw < bh):
+                continue
+            left, top, right, bottom = int(2 * x), int(2 * y), int(2 * (x + bw)), int(2 * (y + bh))
+            if not short and 90 <= origin_y + top <= 108 and 640 <= origin_x + left <= 1265:
+                tint = g[y:y + bh, x:x + bw] - b[y:y + bh, x:x + bw]
+                if tint.size and float(np.median(tint)) > 10.0:
+                    return True
+            strip = region[max(0, top - 2):bottom + 2, left:right]
+            if not self._has_wild_health_gradient(strip):
+                continue
+            badge_right = self._wild_bar_end(region, right, top, bottom) if short else right
+            if short and badge_right == right:
+                continue
+            if self._has_wild_enemy_element(frame, origin_x + left, origin_y + top, origin_x + badge_right):
+                return True
+        return False
+
+    def battle_visible(self, frame: np.ndarray | None) -> bool:
+        if frame is None or frame.size == 0:
+            return False
+        return bool(self.detect_boss_hp_bar(frame).get("present") or self.detect_wild_enemy_bar(frame))
 
     def detect_skill_states(self, frame: np.ndarray) -> dict:
         th = self.th["skills"]
@@ -209,6 +338,114 @@ class CombatHud:
         gray = cv2.cvtColor(hud, cv2.COLOR_BGR2GRAY)
         return float(gray.mean()) <= float(th["hud_mean_max"]) and float(gray.std()) <= float(th["hud_std_max"])
 
+    def _looks_like_wipe_capsule(self, frame: np.ndarray | None) -> dict[str, Any]:
+        """Resolution-independent visual detector for the 'CHALLENGE FAILED' white '复苏' capsule."""
+        if frame is None or frame.size == 0:
+            return {"matched": False, "capsule_white": 0.0, "contrast": 0.0, "text_dark": 0.0, "top_mean": 255.0}
+        capsule = crop_norm(frame, self.rois.get("wipe_revive_inner", [0.412, 0.725, 0.572, 0.760]))
+        text_box = crop_norm(frame, self.rois.get("wipe_revive_text", [0.465, 0.724, 0.519, 0.760]))
+        above = crop_norm(frame, self.rois.get("wipe_surround_above", [0.412, 0.655, 0.572, 0.700]))
+        left = crop_norm(frame, self.rois.get("wipe_surround_left", [0.280, 0.720, 0.385, 0.765]))
+        right = crop_norm(frame, self.rois.get("wipe_surround_right", [0.600, 0.720, 0.705, 0.765]))
+        top_dark = crop_norm(frame, self.rois.get("wipe_top_dark", [0.15, 0.04, 0.85, 0.20]))
+        if any(c.size == 0 for c in (capsule, text_box, above, left, right, top_dark)):
+            return {"matched": False, "capsule_white": 0.0, "contrast": 0.0, "text_dark": 0.0, "top_mean": 255.0}
+        capsule_white = self._white_ratio(capsule, 45, 215)
+        capsule_mean = float(cv2.cvtColor(capsule, cv2.COLOR_BGR2GRAY).mean())
+        text_gray = cv2.cvtColor(text_box, cv2.COLOR_BGR2GRAY)
+        text_dark = float((text_gray <= 150).mean())
+        surround_means = []
+        surround_stds = []
+        surround_whites = []
+        for crop in (above, left, right):
+            g = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+            surround_means.append(float(g.mean()))
+            surround_stds.append(float(g.std()))
+            surround_whites.append(self._white_ratio(crop, 45, 215))
+        contrast = capsule_mean - max(surround_means)
+        top_gray = cv2.cvtColor(top_dark, cv2.COLOR_BGR2GRAY)
+        top_mean = float(top_gray.mean())
+        top_std = float(top_gray.std())
+        matched = (
+            capsule_white >= 0.72
+            and capsule_mean >= 200.0
+            and text_dark >= 0.02
+            and max(surround_whites) <= 0.20
+            and max(surround_stds) <= 32.0
+            and contrast >= 22.0
+            and top_mean <= 60.0
+            and top_std <= 30.0
+        )
+        return {
+            "matched": bool(matched),
+            "capsule_white": round(capsule_white, 3),
+            "contrast": round(contrast, 1),
+            "text_dark": round(text_dark, 3),
+            "top_mean": round(top_mean, 1),
+        }
+
+    def detect_wipe_screen(self, frame: np.ndarray | None, *, ocr: Any = None,
+                           party: dict[str, Any] | None = None,
+                           boss: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Detect the full-party wipe screen ('CHALLENGE FAILED' + bottom-center '复苏' button).
+
+        Combines OCR ('复苏' / 'CHALLENGE FAILED') when available with a resolution-independent
+        visual white-capsule + dark-gradient fallback.
+        """
+        if frame is None or frame.size == 0:
+            return {"wiped": False, "source": "", "revive_pos": None, "confidence": 0.0}
+        visual = self._looks_like_wipe_capsule(frame)
+        h, w = frame.shape[:2]
+        if ocr is not None and w > 0 and h > 0:
+            scale = 1.0 if w >= 1920 else 1.4
+            btn_roi = tuple(self.rois.get("wipe_revive_btn", [0.38, 0.70, 0.61, 0.79]))
+            try:
+                res = ocr.recognize_region(frame, btn_roi, scale=scale)
+                for raw in getattr(res, "lines", []) or []:
+                    txt = "".join(str(raw.get("text", "")).split())
+                    if any(k in txt for k in ("复苏", "复活")):
+                        cx = (float(raw.get("x", 0.0)) + float(raw.get("w", 0.0)) * 0.5) / float(w)
+                        cy = (float(raw.get("y", 0.0)) + float(raw.get("h", 0.0)) * 0.5) / float(h)
+                        if not (0.38 <= cx <= 0.61 and 0.70 <= cy <= 0.79):
+                            cx, cy = DEFAULT_WIPE_REVIVE_POS
+                        return {
+                            "wiped": True,
+                            "source": "visual+ocr" if visual["matched"] else "ocr_revive",
+                            "revive_pos": (round(cx, 4), round(cy, 4)),
+                            "confidence": 0.99,
+                            "visual": visual,
+                        }
+            except Exception:
+                pass
+            if not visual["matched"]:
+                title_roi = tuple(self.rois.get("wipe_title", [0.28, 0.20, 0.72, 0.36]))
+                try:
+                    tres = ocr.recognize_region(frame, title_roi, scale=scale)
+                    joined = "".join(str(r.get("text", "")) for r in (getattr(tres, "lines", []) or [])).upper()
+                    joined = "".join(joined.split())
+                    if "CHALLENGEFAILED" in joined or ("CHALLENGE" in joined and "FAILED" in joined):
+                        return {
+                            "wiped": True,
+                            "source": "ocr_title",
+                            "revive_pos": DEFAULT_WIPE_REVIVE_POS,
+                            "confidence": 0.95,
+                            "visual": visual,
+                        }
+                except Exception:
+                    pass
+        if visual["matched"]:
+            party_info = party if party is not None else self.detect_party_slots(frame)
+            boss_info = boss if boss is not None else self.detect_boss_hp_bar(frame)
+            if not party_info.get("alive_slots_raw") and not boss_info.get("present"):
+                return {
+                    "wiped": True,
+                    "source": "visual_capsule",
+                    "revive_pos": DEFAULT_WIPE_REVIVE_POS,
+                    "confidence": 0.90,
+                    "visual": visual,
+                }
+        return {"wiped": False, "source": "", "revive_pos": None, "confidence": 0.0, "visual": visual}
+
     def detect(self, frame: np.ndarray | None, *, ts: float | None = None, update_streak: bool = True) -> HudSnapshot:
         now = self.clock() if ts is None else float(ts)
         if frame is None or self.is_loading_or_transition(frame):
@@ -220,12 +457,14 @@ class CombatHud:
         party = self.detect_party_slots(frame)
         active = self.active_badge(frame)
         dark = self.detect_dark_hud(frame)
-        dead_now = dark and not party["alive_slots_raw"]
+        wipe = self.detect_wipe_screen(frame, party=party, boss=boss)
+        dead_now = (dark and not party["alive_slots_raw"]) or bool(wipe.get("wiped"))
         if update_streak:
             self._dead_frames = self._dead_frames + 1 if dead_now else 0
         confirm = int(self.th["death"]["confirm_frames"])
+        needed = min(2, confirm) if wipe.get("wiped") else confirm
         return HudSnapshot(loading=False, boss=boss, skills=skills, party=party, active_slot=active,
-                           death=self._dead_frames >= confirm, dead_frames=self._dead_frames, ts=now)
+                           death=self._dead_frames >= needed, dead_frames=self._dead_frames, ts=now, wipe=wipe)
 
     # -- rotation helpers ------------------------------------------------
     def parse_slot_classes(self, raw) -> list[str]:

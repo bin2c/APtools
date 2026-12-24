@@ -128,6 +128,7 @@ class RouteAction:
     required: bool = True
     verify: str = "scene"
     original_indices: tuple[int, ...] = ()
+    end_scene: str | None = None
 
 
 @dataclass(frozen=True)

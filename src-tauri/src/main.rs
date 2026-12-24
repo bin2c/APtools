@@ -8,12 +8,30 @@ mod elevation {
         GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcessToken, WaitForSingleObject, INFINITE,
+        GetCurrentProcess, GetCurrentProcessId, OpenProcessToken, WaitForSingleObject, INFINITE,
     };
     use windows::Win32::UI::Shell::{
         ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ProcessIdToSessionId(dwProcessId: u32, pSessionId: *mut u32) -> i32;
+        fn WTSGetActiveConsoleSessionId() -> u32;
+    }
+
+    pub fn current_session_id() -> u32 {
+        let mut sid = 0u32;
+        let ok = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut sid) } != 0;
+        if ok { sid } else { 0 }
+    }
+
+    pub fn is_child_session() -> bool {
+        let cur = current_session_id();
+        let console = unsafe { WTSGetActiveConsoleSessionId() };
+        cur != 0 && console != 0xFFFF_FFFF && cur != console
+    }
 
     pub fn is_process_elevated() -> bool {
         unsafe {
@@ -69,6 +87,7 @@ mod elevation {
     pub fn ensure_admin_or_relaunch() -> bool {
         if std::env::var_os("APTOOLS_NO_ELEVATE").is_some()
             || std::env::var_os("AZPR_NO_ELEVATE").is_some()
+            || is_child_session()
             || is_process_elevated()
         {
             return true;
@@ -140,16 +159,35 @@ fn main() {
         }
     }
     #[cfg(windows)]
-    if let Ok(exe) = std::env::current_exe() {
-        let runtime = exe.with_file_name("WebView2");
-        if runtime.join("msedgewebview2.exe").is_file() {
-            // WebView2 cannot share a profile with an already running Evergreen browser.
-            if let Some(root) = std::env::var_os("LOCALAPPDATA") {
-                let profile = std::path::PathBuf::from(root)
-                    .join("com.aptools.desktop")
-                    .join("portable-webview");
+    {
+        let in_child_session = elevation::is_child_session();
+        let is_task_cli = std::env::args().nth(1).as_deref() == Some("--task");
+        let session_id = elevation::current_session_id();
+        let exe = std::env::current_exe().ok();
+        let portable_runtime = exe
+            .as_ref()
+            .map(|p| p.with_file_name("WebView2"))
+            .filter(|dir| dir.join("msedgewebview2.exe").is_file());
+
+        if let Some(root) = std::env::var_os("LOCALAPPDATA") {
+            let base = std::path::PathBuf::from(root).join("com.aptools.desktop");
+            if is_task_cli {
+                // Isolate headless --task CLI WebView2 profile per PID so it never collides
+                // with an already-running desktop or child-session APtools instance.
+                let profile = base.join(format!("webview-cli-{}", std::process::id()));
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile);
+            } else if in_child_session {
+                // Windows Child Sessions (e.g. OK Manager) cannot share EBWebView's SingletonLock
+                // with the main desktop session (causes WebView2 exit code -3 / init failure).
+                let profile = base.join(format!("webview-session-{session_id}"));
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile);
+            } else if portable_runtime.is_some() {
+                // WebView2 cannot share a profile with an already running Evergreen browser.
+                let profile = base.join("portable-webview");
                 std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", profile);
             }
+        }
+        if let Some(runtime) = portable_runtime {
             std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", runtime);
         }
     }

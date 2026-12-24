@@ -35,6 +35,7 @@ class StarDetection:
     reason: str | None
     latency_ms: float
     ts: float
+    peaks: tuple[tuple[float, float, float], ...] = ()
 
 
 class StarcolorMarker:
@@ -71,10 +72,11 @@ class StarcolorMarker:
             gold = (round(scaled_width * 0.57), round(size * 0.84))
             self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
 
-    def best(self, frame_bgr: np.ndarray):
+    def best(self, frame_bgr: np.ndarray, *, max_candidates_per_scale: int = 8192, budget_ms: float = 220.0):
         """Return ``(score, cx, cy)`` in the supplied frame or ``None``."""
         if frame_bgr is None or frame_bgr.size == 0 or not self.templates:
             return None
+        deadline = time.perf_counter() + max(0.05, float(budget_ms) / 1000.0) if budget_ms > 0 else float("inf")
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
         lavender = cv2.inRange(hsv, self.lavender_low, self.lavender_high)
         gold = cv2.inRange(hsv, self.gold_low, self.gold_high)
@@ -84,6 +86,8 @@ class StarcolorMarker:
         height, width = frame_bgr.shape[:2]
         best = None
         for h, w, (px, py), (gx, gy), ys, xs, colors in self.templates:
+            if time.perf_counter() > deadline:
+                break
             rows, cols = height - h + 1, width - w + 1
             if rows <= 0 or cols <= 0:
                 continue
@@ -95,7 +99,12 @@ class StarcolorMarker:
             if coords is None:
                 continue
             coords = coords.reshape(-1, 2)
+            if max_candidates_per_scale > 0 and len(coords) > max_candidates_per_scale:
+                stride = max(1, len(coords) // max_candidates_per_scale)
+                coords = coords[::stride]
             for start in range(0, len(coords), 4096):
+                if time.perf_counter() > deadline:
+                    break
                 x, y = coords[start:start + 4096].T
                 patches = frame_bgr[y[:, None] + ys, x[:, None] + xs, :3].astype(np.float32)
                 patches -= patches.mean(axis=1, keepdims=True)
@@ -106,6 +115,65 @@ class StarcolorMarker:
                 if best is None or score > best[0]:
                     best = (score, float(x[idx]) + w / 2, float(y[idx]) + h / 2)
         return best
+
+    def all_peaks(
+        self,
+        frame_bgr: np.ndarray,
+        *,
+        threshold: float = 0.84,
+        min_sep: float = 48.0,
+        max_candidates_per_scale: int = 8192,
+        budget_ms: float = 220.0,
+    ) -> list[tuple[float, float, float]]:
+        """Return all spatially distinct shiny peaks (score, cx, cy) above threshold via NMS."""
+        if frame_bgr is None or frame_bgr.size == 0 or not self.templates:
+            return []
+        deadline = time.perf_counter() + max(0.05, float(budget_ms) / 1000.0) if budget_ms > 0 else float("inf")
+        hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
+        lavender = cv2.inRange(hsv, self.lavender_low, self.lavender_high)
+        gold = cv2.inRange(hsv, self.gold_low, self.gold_high)
+        if not cv2.countNonZero(lavender) or not cv2.countNonZero(gold):
+            return []
+        gold = cv2.dilate(gold, None)
+        height, width = frame_bgr.shape[:2]
+        hits: list[tuple[float, float, float]] = []
+        for h, w, (px, py), (gx, gy), ys, xs, colors in self.templates:
+            if time.perf_counter() > deadline:
+                break
+            rows, cols = height - h + 1, width - w + 1
+            if rows <= 0 or cols <= 0:
+                continue
+            candidates = cv2.bitwise_and(
+                lavender[py:py + rows, px:px + cols],
+                gold[gy:gy + rows, gx:gx + cols],
+            )
+            coords = cv2.findNonZero(candidates)
+            if coords is None:
+                continue
+            coords = coords.reshape(-1, 2)
+            if max_candidates_per_scale > 0 and len(coords) > max_candidates_per_scale:
+                stride = max(1, len(coords) // max_candidates_per_scale)
+                coords = coords[::stride]
+            for start in range(0, len(coords), 4096):
+                if time.perf_counter() > deadline:
+                    break
+                x, y = coords[start:start + 4096].T
+                patches = frame_bgr[y[:, None] + ys, x[:, None] + xs, :3].astype(np.float32)
+                patches -= patches.mean(axis=1, keepdims=True)
+                norms = np.sqrt(np.sum(patches * patches, axis=(1, 2)))
+                scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
+                mask = np.where(scores >= threshold)[0]
+                for idx in mask:
+                    hits.append((float(scores[idx]), float(x[idx]) + w / 2, float(y[idx]) + h / 2))
+        hits.sort(key=lambda item: item[0], reverse=True)
+        kept: list[tuple[float, float, float]] = []
+        sep2 = float(min_sep) ** 2
+        for sc, cx, cy in hits:
+            if all((cx - kx) ** 2 + (cy - ky) ** 2 >= sep2 for _, kx, ky in kept):
+                kept.append((sc, cx, cy))
+                if len(kept) >= 4:
+                    break
+        return kept
 
 
 def load_marker(path: Path | str, config: dict) -> StarcolorMarker:
@@ -139,6 +207,7 @@ class StarService:
         self.confirm_distance = float(cfg["confirm_distance"])
         self.confirm_frames = max(1, int(cfg["confirm_frames"]))
         self.cooldown = float(cfg["cooldown_sec"])
+        self.detect_budget_ms = float(cfg.get("detect_budget_ms", 220.0))
         self.structure_review = bool(cfg.get("structure_review", False))
         self.party_exclusion = bool(cfg.get("party_number_exclusion", False))
         self.party_roi = tuple(cfg.get("party_roi", [0.0, 0.70, 0.26, 1.0]))
@@ -225,7 +294,10 @@ class StarService:
             scan = frame
         sh, sw = scan.shape[:2]
         marker = self._ensure_marker()
-        hit = marker.best(scan)
+        try:
+            hit = marker.best(scan, budget_ms=self.detect_budget_ms)
+        except TypeError:
+            hit = marker.best(scan)
         detect_done = time.perf_counter()
         with self._lock:
             if seq is not None and seq == self._last_seq:
@@ -273,6 +345,19 @@ class StarService:
             return StarDetection(False, None, None, None, None, None, sw, sh, reason, round(latency_ms, 2), now)
         score, cx, cy = hit
         self.last_latency_ms = latency_ms
+        peaks_full: list[tuple[float, float, float]] = []
+        if triggered:
+            try:
+                raw_peaks = marker.all_peaks(scan, threshold=self.threshold, budget_ms=self.detect_budget_ms)
+            except Exception:
+                raw_peaks = []
+            for p_sc, p_cx, p_cy in raw_peaks:
+                fx, fy = p_cx * fw / sw, p_cy * fh / sh
+                ok_p, _ = self._review_candidate(frame, fx, fy)
+                if ok_p:
+                    peaks_full.append((round(float(p_sc), 4), round(float(fx), 1), round(float(fy), 1)))
+            if not peaks_full:
+                peaks_full.append((round(float(score), 4), round(float(cx * fw / sw), 1), round(float(cy * fh / sh), 1)))
         return StarDetection(
             triggered=triggered,
             score=round(float(score), 4),
@@ -285,4 +370,5 @@ class StarService:
             reason=reason,
             latency_ms=round(latency_ms, 2),
             ts=now,
+            peaks=tuple(peaks_full),
         )

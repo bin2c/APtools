@@ -6,8 +6,44 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+from .anchor_catalog import default_anchor_catalog
 from .contracts import map_transform
 from .map_teleport import _StageFail
+
+# Global automation invariant: every task (route / shiny / boss / queue) automatically switches
+# regions via World Map whenever the player is currently in a different region than the target.
+GLOBAL_AUTO_SWITCH_REGION = True
+
+_DEFAULT_REGION_BEACON = {
+    "xysg": "1001001",
+    "fls": "1011001",
+}
+
+
+def pick_region_entry_beacon(region: str, target_canvas_xy: tuple[float, float] | None = None) -> str | None:
+    """Pick the nearest teleportable beacon in `region` to `target_canvas_xy` (or a default beacon)."""
+    region_key = str(region or "").strip().lower()
+    if not region_key:
+        return None
+    catalog = default_anchor_catalog()
+    anchors = [
+        a for a in getattr(catalog, "anchors", ())
+        if getattr(a, "region", "") == region_key and getattr(a, "local_id", "")
+    ]
+    if anchors and target_canvas_xy is not None:
+        try:
+            tf = map_transform(region_key)
+            tx, tz = tf.canvas_to_world(float(target_canvas_xy[0]), float(target_canvas_xy[1]))
+            best = min(
+                anchors,
+                key=lambda a: math.hypot(a.spawn_xy[0] - tx, a.spawn_xy[1] - tz),
+            )
+            return str(best.local_id)
+        except Exception:
+            pass
+    if anchors:
+        return str(anchors[0].local_id)
+    return _DEFAULT_REGION_BEACON.get(region_key)
 
 
 @dataclass(frozen=True)
@@ -33,6 +69,78 @@ def drag_executor_disabled(executor: Any) -> bool:
 
 
 class TeleportSupportMixin:
+    def _is_main_gameplay_hud(self, frame: Any, region: str) -> bool | None:
+        """Return True on normal main HUD (never press ESC!), False on blocking UI (map/ESC menu), None on mock/blank frames."""
+        if frame is None:
+            return None
+        img = getattr(frame, "image", None)
+        if img is None or not hasattr(img, "shape") or getattr(img, "ndim", 0) < 3:
+            return None
+        if int(img.shape[0]) < 180 or int(img.shape[1]) < 320:
+            return None
+        try:
+            if float(img.std()) < 3.0:
+                return None
+        except Exception:
+            return None
+        try:
+            if self.hud.is_loading_or_transition(img):
+                return False
+        except Exception:
+            pass
+        try:
+            if self._detect_ui(frame, region) in ("open_region", "open_other"):
+                return False
+        except Exception:
+            pass
+        try:
+            party = self.hud.detect_party_slots(img)
+            if party and party.get("alive_slots_raw"):
+                return True
+        except Exception:
+            pass
+        if getattr(self, "locator", None) is not None and hasattr(self.locator, "locate"):
+            try:
+                fix = self.locator.locate(img)
+                if fix is not None and float(getattr(fix, "confidence", 0.0) or 0.0) >= 0.45:
+                    return True
+            except Exception:
+                pass
+        return False
+
+    def _ensure_main_hud(self, region: str, *, max_esc: int = 2, known_open: bool = False) -> bool:
+        """Close map / World Map / accidental ESC menu without ever pressing ESC on the main gameplay HUD."""
+        try:
+            frame = self._fresh_frame(0.45)
+        except Exception:
+            frame = None
+        state = self._is_main_gameplay_hud(frame, region)
+        if state is True:
+            return True
+        if state is None:
+            if not known_open:
+                return False
+            try:
+                self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
+                self._sleep_checked(0.35)
+            except Exception:
+                return False
+            return True
+        for step in range(max(1, int(max_esc))):
+            self._emit("dismiss_blocking_ui", region=region, step=step + 1, maxSteps=max_esc)
+            try:
+                self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
+                self._sleep_checked(0.42)
+            except Exception:
+                return False
+            try:
+                chk = self._fresh_frame(0.5)
+            except Exception:
+                return False
+            if self._is_main_gameplay_hud(chk, region) is True:
+                return True
+        return False
+
     def _locate_viewport(self, frame: Any, region: str):
         if self.viewport_locator is not None:
             try:
@@ -122,18 +230,7 @@ class TeleportSupportMixin:
             return (0.942, 0.942)
 
         def _close_to_hud() -> None:
-            for _ in range(2):
-                try:
-                    self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
-                    self._sleep_checked(0.35)
-                except Exception:
-                    return
-                try:
-                    chk = self._fresh_frame(0.5)
-                    if chk is not None and self._detect_ui(chk, target_region) not in ("open_region", "open_other"):
-                        return
-                except Exception:
-                    return
+            self._ensure_main_hud(target_region, max_esc=2, known_open=True)
 
         # Step 1: click the bottom-right "世界地图" button (ROI calibrated on real 2560x1440 blackbox frame).
         entry_btn = _find_entry_btn(frame)
@@ -366,6 +463,7 @@ class TeleportSupportMixin:
         deadline = self.clock() + max(0.1, float(timeout))
         accepted: list[tuple[int, float, tuple[float, float]]] = []
         last_seq = self._last_seq
+        nearest_gap = float("inf")
         saw_wrong_region = saw_too_far = saw_fix = False
         while self.clock() < deadline:
             frame = self._next_fresh(deadline)
@@ -391,7 +489,12 @@ class TeleportSupportMixin:
                 accepted.clear()
                 continue
             sx, sz = tf.canvas_to_world(float(fix.x), float(fix.y))
-            if math.hypot(sx - anchor.spawn_xy[0], sz - anchor.spawn_xy[1]) > 3.0:
+            gap = math.hypot(sx - anchor.spawn_xy[0], sz - anchor.spawn_xy[1])
+            if gap > 3.0:
+                if gap < nearest_gap:
+                    nearest_gap = gap
+                    self._emit("wait_landing", expectedCanvas=[round(px, 2), round(py, 2)],
+                               observedCanvas=[round(fix.x, 2), round(fix.y, 2)], distanceWorld=round(gap, 2))
                 saw_too_far = True
                 accepted.clear()
                 continue

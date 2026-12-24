@@ -50,6 +50,7 @@ class RouteProgress:
         self.cross_track = 0.0
         self.best_effective_s = 0.0
         self.pending_event: str | None = None
+        self.observed_arc = 0.0
         self.lap = 0
         self.stalled_sec = 0.0
         self.edge_progress = 0.0
@@ -108,6 +109,7 @@ class RouteProgress:
     def reset(self, point_world: tuple[float, float] | None = None, now: float = 0.0, *, lap: int | None = None) -> Progress:
         self.leg_pos, self.local_edge = 0, 0
         self.s = self.cross_track = self.best_effective_s = 0.0
+        self.observed_arc = 0.0
         self.pending_event = None
         self.resolved.clear()
         saved_lap = self.lap if lap is None else int(lap)
@@ -249,6 +251,7 @@ class RouteProgress:
             return self.progress
         candidate, cross, edge_progress = self._advance_edges_for_candidate(point_world)
         candidate = min(candidate, self.total_s)
+        self.observed_arc = candidate - self._global_start()
         # `s` is monotonic on the active lap, including repeated positions.
         new_s = max(self.s, candidate)
         # Pending action barriers are resolved only by their own acknowledgement.
@@ -300,6 +303,11 @@ class RouteProgress:
             return leg.points_world[0]
         edge = min(self.local_edge, max(0, len(leg.points_world) - 2))
         arc = max(0.0, self.s - self._global_start())
+        # The action barrier holds acknowledgement at the lift's start. Steering
+        # must still follow the observed position, otherwise it aims behind us.
+        if self.pending_event and any(a.action_id == self.pending_event and a.mode == "move"
+                                      for a in self.actions_by_leg[self.leg_pos]):
+            arc = max(arc, self.observed_arc)
         remaining_budget = max(0.0, float(distance))
         barrier_s = metrics.total
         for action in self.actions_by_leg[self.leg_pos]:
@@ -377,11 +385,18 @@ class RouteProgress:
                     continue
                 if not (self.s - window_before <= arc <= self.s + window_after):
                     continue
-                # A branch edge is acceptable only if directly connected to the active leg / adjacency.
+                # A local fix beyond an unexecuted action cannot prove the action happened.
+                if any(a.action_id not in self.resolved and base_l + a.arc_s < arc - 1e-6
+                       for a in self.actions_by_leg[lp]):
+                    continue
                 candidates.append((cross, edge, lp, arc))
         if not candidates:
             return None
-        cross, edge, lp, arc = min(candidates, key=lambda item: item[0])
+        cross, edge, lp, arc = min(candidates, key=lambda item: (item[0], abs(item[3] - self.s)))
+        # Do not guess between spatially overlapping, non-adjacent passes.
+        if any(c <= cross + .4 and abs(s - arc) > 3. and (l != lp or abs(e - edge) > 1)
+               for c, e, l, s in candidates):
+            return None
         self.leg_pos = lp
         self.local_edge = edge
         arc = max(0.0, min(self.total_s, arc))
@@ -395,10 +410,87 @@ class RouteProgress:
                 self.pending_event = action.action_id
                 break
         self.s = arc
+        self.observed_arc = arc - self.leg_start_s[lp]
+        self.best_effective_s = max(0., arc - cross)
+        self._last_pose = point_world
         self.cross_track = cross
         self._progress_at = self._last_ts
         self.stalled_sec = 0.0
         return lp, edge
+
+    def rollback_to(
+        self,
+        leg_pos: int,
+        edge: int,
+        arc: float,
+        point_world: tuple[float, float],
+        now: float | None = None,
+    ) -> list[str]:
+        """Atomically rewind progress to an earlier verified point and unresolve subsequent actions."""
+        lp = max(0, min(len(self.plan.ordered_legs) - 1, int(leg_pos)))
+        leg = self.plan.ordered_legs[lp]
+        edges = max(1, len(leg.points_world) - 1)
+        ed = max(0, min(edges - 1, int(edge)))
+        clamped_arc = max(self.leg_start_s[lp], min(self.leg_start_s[lp] + self.metrics[lp].total, float(arc)))
+        local_arc = clamped_arc - self.leg_start_s[lp]
+        rewound_ids: list[str] = []
+        for action in self.actions_by_leg[lp]:
+            if action.arc_s >= local_arc - 1e-6:
+                if action.action_id in self.resolved:
+                    self.resolved.discard(action.action_id)
+                rewound_ids.append(action.action_id)
+        for later_lp in range(lp + 1, len(self.actions_by_leg)):
+            for action in self.actions_by_leg[later_lp]:
+                if action.action_id in self.resolved:
+                    self.resolved.discard(action.action_id)
+                rewound_ids.append(action.action_id)
+        self.leg_pos = lp
+        self.local_edge = ed
+        self.s = clamped_arc
+        self.observed_arc = local_arc
+        _, _, cross, _ = self._project_on_edge(point_world, leg, ed) if len(leg.points_world) >= 2 else (0.0, 0.0, 0.0, 0.0)
+        self.cross_track = cross
+        self.best_effective_s = max(0.0, clamped_arc - cross)
+        self.pending_event = None
+        self._last_pose = point_world
+        self._progress_at = float(now) if now is not None else self._last_ts
+        self.stalled_sec = 0.0
+        self.last_reason = "rollback"
+        return rewound_ids
+
+    def rejoin_after_teleport(
+        self,
+        point_world: tuple[float, float],
+        *,
+        max_cross: float = 4.5,
+        now: float | None = None,
+    ) -> tuple[int, int, list[str]] | None:
+        """Backward-only unambiguous rejoin after beacon teleport; prevents stranded progress."""
+        candidates: list[tuple[float, int, int, float]] = []
+        leg_positions = list(dict.fromkeys([self.leg_pos, 0]))
+        for lp in leg_positions:
+            leg = self.plan.ordered_legs[lp]
+            base_l = self.leg_start_s[lp]
+            for edge in range(len(leg.points_world) - 1):
+                _, clamped, cross, _ = self._project_on_edge(point_world, leg, edge)
+                arc = base_l + self.metrics[lp].cumulative[edge] + clamped
+                if cross > max_cross:
+                    continue
+                # Never jump forward past current s + 6.0 or past unexecuted actions.
+                if arc > self.s + 6.0:
+                    continue
+                if any(a.action_id not in self.resolved and base_l + a.arc_s < arc - 1e-6
+                       for a in self.actions_by_leg[lp]):
+                    continue
+                candidates.append((cross, edge, lp, arc))
+        if not candidates:
+            return None
+        cross, edge, lp, arc = min(candidates, key=lambda item: (item[0], abs(item[3] - self.s)))
+        if any(c <= cross + 0.5 and abs(s - arc) > 3.5 and (l != lp or abs(e - edge) > 1)
+               for c, e, l, s in candidates):
+            return None
+        rewound = self.rollback_to(lp, edge, arc, point_world, now=now)
+        return lp, edge, rewound
 
     def set_global_edge(self, global_edge: int) -> None:
         last_pos = len(self.plan.ordered_legs) - 1
@@ -407,7 +499,14 @@ class RouteProgress:
                 edges = max(1, len(leg.points_world) - 1)
                 self.leg_pos = pos
                 self.local_edge = max(0, min(edges - 1, global_edge - leg.start_waypoint_index))
-                self.s = self.leg_start_s[pos] + self.metrics[pos].cumulative[min(self.local_edge, len(self.metrics[pos].cumulative) - 1)]
+                local_arc = self.metrics[pos].cumulative[min(self.local_edge, len(self.metrics[pos].cumulative) - 1)]
+                self.s = self.leg_start_s[pos] + local_arc
+                self.observed_arc = local_arc
+                self.best_effective_s = self.s
+                self.cross_track = 0.0
+                self.stalled_sec = 0.0
+                self._progress_at = None
+                self.pending_event = None
                 return
 
     def can_rejoin_after_teleport(self, point_world: tuple[float, float], spawn_world: tuple[float, float],

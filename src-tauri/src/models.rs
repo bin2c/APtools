@@ -622,6 +622,16 @@ pub struct StarMapMarker {
     pub route_id: String,
     pub route_name: String,
     pub detected_at: String,
+    #[serde(default)]
+    pub evidence_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarSnapshotDirInfo {
+    pub path: String,
+    pub default_path: String,
+    pub is_custom: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

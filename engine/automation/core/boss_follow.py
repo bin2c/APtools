@@ -11,7 +11,7 @@ import math
 from typing import Any, Callable
 
 from .anchor_catalog import default_anchor_catalog
-from .boss_io import held_apply, release_held
+from .boss_io import held_apply, release_held, wait_for_focus
 from .contracts import map_transform
 from .flight_control import FlightController
 from .frame_guard import DEFAULT_MAX_AGE_SEC, validate_frame
@@ -125,6 +125,10 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
         last_seq = int(bus.last_seq)
         wait_deadline = clock() + 8.0
         while clock() < wait_deadline and not stop_event.is_set() and not session.cancelled:
+            paused_sec = wait_for_focus(backend, stop_event=stop_event, session=session, clock=clock, sleep=sleep)
+            if paused_sec > 0.0:
+                wait_deadline += paused_sec
+                continue
             frame = bus.wait_next(last_seq, 0.1)
             if frame is None:
                 continue
@@ -182,6 +186,26 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
             assisted_at = -math.inf
             steering_retries = 0
             while clock() < leg_deadline and not stop_event.is_set() and not session.cancelled:
+                paused_sec = wait_for_focus(
+                    backend,
+                    stop_event=stop_event,
+                    session=session,
+                    clock=clock,
+                    sleep=sleep,
+                    release_fn=lambda: (release_held(backend, held), flight.pause("focus_lost")),
+                    on_pause=lambda: report("游戏窗口失焦，跑向目标已自动暂停，切回窗口后将无缝继续", {"focusLost": True}),
+                    on_resume=lambda dt: report(f"游戏窗口已切回前台，恢复接近目标（暂停 {dt:.1f}s）", {"focusResumed": True}),
+                )
+                if paused_sec > 0.0:
+                    leg_deadline += paused_sec
+                    last_t += paused_sec
+                    if getattr(progress, "_progress_at", None) is not None:
+                        progress._progress_at += paused_sec
+                    if lost_since is not None:
+                        lost_since += paused_sec
+                    if drive_since is not None:
+                        drive_since += paused_sec
+                    continue
                 frame = bus.wait_next(last_seq, 0.06)
                 if frame is None:
                     # A 60ms poll timeout is shorter than a frame on a busy client.
@@ -401,7 +425,7 @@ def _approach_body(*, target: Any, teleport: TeleportController, bus: Any, backe
         report(f"按传送点 ID 前往 {anchor.name}", {"target": target.name, "anchor": anchor.local_id})
         teleport.last_remaining_challenges = None
         teleport.last_daily_limit = None
-        outcome = teleport.teleport(target.region, choice=anchor.local_id)
+        outcome = teleport.teleport(target.region, choice=anchor.local_id, boss_name=target.name)
     else:
         outcome = track_and_teleport_named(teleport, target.name, region_hint=target.region)
     if not outcome.ok:
@@ -430,6 +454,22 @@ def _approach_body(*, target: Any, teleport: TeleportController, bus: Any, backe
     last_distance: float | None = None
     progress_at = started
     while clock() - started < 70.0 and not stop_event.is_set() and not session.cancelled:
+        paused_sec = wait_for_focus(
+            backend,
+            stop_event=stop_event,
+            session=session,
+            clock=clock,
+            sleep=sleep,
+            release_fn=lambda: release_held(backend, held),
+            on_pause=lambda: report("游戏窗口失焦，追踪接近已自动暂停，切回窗口后将无缝继续", {"focusLost": True}),
+            on_resume=lambda dt: report(f"游戏窗口已切回前台，恢复接近目标（暂停 {dt:.1f}s）", {"focusResumed": True}),
+        )
+        if paused_sec > 0.0:
+            started += paused_sec
+            progress_at += paused_sec
+            if missing_since is not None:
+                missing_since += paused_sec
+            continue
         frame = bus.wait_next(last_seq, 0.12)
         if frame is None:
             release_held(backend, held)

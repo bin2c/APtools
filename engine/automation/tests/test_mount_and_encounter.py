@@ -164,6 +164,22 @@ def make_controller(clock: FakeClock, state: dict, **kwargs):
     return controller, backend, state, interrupts
 
 
+def test_unknown_never_blindly_gains_height():
+    ctrl, backend, _, _ = make_controller(FakeClock(), {"kind": "unknown"})
+    assert not ctrl.ensure_mode("fly").ok
+    assert ("down", "SPACE") not in backend.ops
+
+
+def test_flight_keycaps_need_both_badges_and_contrast():
+    image = np.zeros((540, 960, 3), dtype=np.uint8)
+    image[302:312, 897:922] = 255
+    assert not MountVision._flight_keycaps(image)
+    image[320:330, 906:925] = 255
+    assert MountVision._flight_keycaps(image)
+    image[313:319, 897:929] = 255
+    assert not MountVision._flight_keycaps(image)
+
+
 def test_bright_airborne_start_does_not_toggle_mount():
     controller, backend, _, _ = make_controller(FakeClock(), {"kind": "unknown"})
     snap = controller.current_snapshot()

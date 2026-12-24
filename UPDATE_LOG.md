@@ -2,6 +2,159 @@
 
 ## 更新历史
 
+### 2026-12-24 v0.2.14 正式发布（任务队列、全 23 角色自动战斗、蝴蝶灭族刷闪、实时低空跑图、Boss 升级与子会话修复）
+
+- **自动任务「任务队列」与完成后自动操作**：
+  - 新增统一任务队列模块（`TaskQueuePanel.tsx` / `taskQueueRunner.ts` / `post_actions.rs`），支持自由串联「刷地图 Boss」「自动跑图」「自动刷闪」「家园奇波派驻」「刷奇波技能次数」，支持点击队列项直达对应设置页、单任务异常自动隔离跳下一项。
+  - 新增完成后通知（**Server酱** / **飞书机器人** / **企业微信机器人** + 一键测试）与完成后系统操作（**退出游戏** / **60 秒倒计时关机**）。
+- **统一「自动战斗」模块与全 23 角色专属手法**：
+  - 新增「自动战斗」全局配置与总开关，补齐 23 名角色 HUD 头像识别模板，内置 6 套主流配队与末音/涂山小玉/源千代/红宝石/夏儿/忒拉拉/米蒂/米砂/寒悠悠等专属连招；自动跑图遇 Boss 强制下坐骑时自动接战并在击杀后无缝续跑。
+- **「蝴蝶灭族路线」自动刷闪与 OK-AP 击杀确认**：
+  - 完整构建 12 段纯步行蝶族清图刷闪（`xysg_butterfly_shiny`），独立选图列表、支持自定义次数与「一直」无限循环，精简冗余按钮。
+  - 引入步行 8 向相机相对 `WASD` 平移、亮草地/战后暗技能栏防误下坐骑兜底、全视野野怪血条与锁定标确认击杀、战后 360° 防漏怪补扫，以及 11 段谷底悬崖防绕路与 12 点补扫视角（115 航点），每帧星彩哨兵护航绝不误杀星彩。
+- **自动刷地图 Boss 全面升级**：
+  - 改为单 Boss 连续原地等待 60s 打满目标次数（首次传送自动校验今日剩余次数并动态钳制，上限 5 次）；战后单人阵亡自动传传送点复活；全分辨率全灭（`CHALLENGE FAILED` + 「复苏」）自动点击复活并跳过当前 Boss；全链路失焦自动松键暂停与顺延计时；新增误触 `ESC` 暂停菜单预防与自动关闭。
+- **自动跑图实时低空控制、跨图自动切换与智能分段脱困**：
+  - 所有自动任务接入全局跨地图自动切图传送能力；修复带起始传送点路线的断点续跑与路由记忆。
+  - 螺旋爬升禁止冲刺且连续攀升，新增实机实时低空闭环（爬升高度债自动 `CTRL` 偿还 + 周期低空修正 + 防落地轻跳护栏）、飞行受阻螺旋斜退上升脱困；修复切边后假卡死死循环，多段 V2 路线脱困优先回传当前小段起点（不清空已完成进度），同段二次受阻自动跳过至下一段继续。
+  - 内置全新自动录制全图路线：**弗利斯·骑乘扫图（自动录）**（8 段）与 **新芽山谷·骑乘扫图（自动录）**（9 段）。
+- **星彩快照、外置地图助手与 OK 管家子会话修复**：
+  - 星彩局部证据截图视野放大 3 倍（780→420 缩略图），支持地图悬停预览与自定义快照保存目录；外置地图助手移除奇波标注区并常驻展开自定义画图；修复 OK 管家子会话启动报错退出码 `-3`（隔离 `WebView2` 数据目录、子会话跳过 UAC 自重启与无托盘降级）。
+
+### 2026-12-24 自动任务新增「任务队列」串联模块、断点续跑修复与子会话 `-3` 隔离（源码试验，未发布）
+
+- **自动任务新增「任务队列」模块**：
+  - 新增 `src/modules/autotask/taskQueueConfig.ts`、`taskQueueRunner.ts`、`TaskQueuePanel.tsx` 并置顶接入 `AutoTaskView.tsx` 侧栏：支持自由添加「刷地图 Boss」「自动跑图」「自动刷闪」「家园奇波派驻」「刷奇波技能次数」，支持上下排序、勾选启用/禁用与实时预览各模块配置摘要；**点击队列内任意模块卡片或「去设置」按钮即可直达该模块设置页**。
+  - 启动后按队列顺序自动逐个执行（单模块异常自动记录并跳下一个模块继续，手动停止立即终止）。
+  - **完成后操作**（新增 Rust `src-tauri/src/post_actions.rs` 命令 `send_queue_notification` / `execute_post_queue_action`）：
+    - **完成后通知**：支持 **Server酱**（SendKey 或自定义 URL）、**飞书机器人 Webhook**、**企业微信机器人 Webhook**，内置「测试通知」按钮；
+    - **完成后系统操作**：支持 **无操作** / **退出游戏**（结束 `AzurPromilia.exe`）/ **完成后 60 秒倒计时关机**（带「取消计划关机」按钮，手动停止不触发）。
+- **自动跑图断点续跑与路线记忆修复**：`auto_route.py` 与 `route_v2.py` 修复带 `startTeleportId` 路线恢复时跳过 `_restore_checkpoint`、中途恢复重复段前传送导致 `route_too_far` 以及失焦漏顺延 `hfsm._state_entered_at` 的问题；`AutomationView.tsx` 新增 `localStorage` 持久化记住选中的跑图/刷闪路线与参数。
+- **OK 管家子会话 `-3` 修复**：`src-tauri/src/main.rs` 与 `lib.rs` 检测 Windows Child Session 与 `--task` CLI 模式，按 Session ID / PID 隔离 `WEBVIEW2_USER_DATA_FOLDER`、子会话跳过 UAC 自重启并将无托盘 `setup_tray()` 改为非致命。
+- **验证**：前端 `npm run lint`（`tsc --noEmit`）0 错误、`bossQueue.test.ts` 5/5 通过；Python 回归 20/20 通过。
+
+### 2026-12-24 根治刷闪步行转向死锁（对齐 OK-AP 8 向 WASD）、修复战前核对 `not_spawned` 240s 卡死与 Boss 单步异常隔离（源码试验，未发布）
+
+- **刷闪步行转向死锁根治（对照实机日志 `1798045317578-1.jsonl` 与 OK-AP 底层原理）**：
+  - 根因：步行段（`mode="walk"`）原地甩鼠标只转镜头不转身体箭头（`fix.heading` 恒定 78°），导致 `SteeringController` 连续无响应后触发 `steering_calibration_failed` 锁死 `yaw=0, forward=False` 12 秒，反复触发 3 级传送回起点死循环。
+  - 修复：`engine/automation/core/navigator_v2.py` 接入 `steering_calibration_failed` 立即重置与移动探测，并引入 OK-AP 同款**步行 8 方向相机相对 `WASD` 平移**（`walk_wasd_translate`），大偏角时不再原地死等身体对齐，直接朝目标航点平移推进。
+- **修复 Boss 战前核对后 `not_spawned` 240 秒假死**：`engine/automation/core/boss_combat_runtime.py` 在 `not_spawned` 状态补齐 360° 主动搜寻锁定与 12–15 秒超时退出，未见血条/未锁定时跳过 `_read_name` 与无效全灭 OCR。
+- **Boss 队列单步异常隔离（永不因单个异常中断全队列）**：`engine/automation/core/boss_runtime.py` 为每个 Boss 的接近阶段与战斗阶段增加独立 `try / except Exception` 隔离，单目标异常立即松键记录并自动跳过执行队列下一个 Boss，确保整条队列顺利跑完。
+- **自动刷闪与自动任务界面精简**：
+  - 刷闪路线与普通自动跑图路线彻底隔离（`TaskConfigPanel.tsx` / `AutomationView.tsx`），并将 `xysg_butterfly_shiny` 更名为 **「蝴蝶灭族路线」** 直接放入刷闪选图列表，移除多余的「一键套用」按钮、「起始传送点」与「自动切人」控件。
+  - 所有自动任务（自动跑图、自动刷闪、刷地图 Boss）次数输入框移除浏览器上下微调按钮，改为直接数字输入；刷地图 Boss 次数上限收紧为 **5 次**（`bossQueue.ts`）；自动刷闪循环次数新增 **「一直」** 选项。
+- **验证**：`test_butterfly_shiny_clear.py`（6 passed）+ `test_boss_daily_count.py`（19 passed）+ `test_tasks_boss.py`（8 passed）+ `test_tasks_route_shiny.py`（9 passed）共 **42 passed**；前端 `npm run lint` 0 错误、`bossQueue.test.ts` 5/5 通过。
+
+### 2026-12-24 从 0 构建「蝶族清图刷闪」完整流程（OK-AP 12 点路线 + 统一 23 角色自动战斗 + 每帧星彩护航）（源码试验，未发布）
+
+- **全新野怪/蝶族清图战斗引擎**：新增 `engine/automation/core/shiny_combat.py`（`ShinyMobCombatEngine`），以非阻塞逐帧状态机复用「自动战斗」全部能力——统一 `slot_classes_raw` 配置、全 23 角色专属连招（涂山小玉折扇、末音双 E 爆发轴、源千代业火连斩、红宝石入场重击、米蒂/米砂/寒悠悠聚怪增幅等）、HUD 头像跨点位缓存自动识别、红/黄光闪避弹反、全分辨率全灭（`CHALLENGE FAILED` + 「复苏」按钮）自动点击复活、单角色阵亡记录与失焦暂停顺延计时。
+- **每帧星彩护航 + 4 向清点 + 满圈自动回传刷新**：
+  - `engine/automation/tasks/shiny_modes.py` 将原清怪占位按键替换为 `ShinyMobCombatEngine`，每帧战斗前优先执行星彩哨兵扫描，战斗中突发星彩立即松键停手并触发 `SHINY_FOUND` 告警，绝不误杀星彩；单方向支持最多 2 次补锁清完同堆蝴蝶，4 方向全清后自动步行至下一个蝶点。
+  - `engine/automation/tasks/auto_shiny.py` 与 `engine/automation/runner.py` 补齐 `clear` 模式传参（`class_slots_raw`、`ocr`、`session`）及满圈 `round_complete` 自动传送回起点信标 `1001004` 刷新怪物续刷。
+- **前端一键入口与路线入库**：
+  - `src/modules/automation/TaskConfigPanel.tsx` 与 `AutomationView.tsx` 在「自动刷闪」页新增「蝶族清图刷闪（12点 + 自动战斗）」一键套用卡片，选中 `xysg_butterfly_shiny` 自动切至 `clear` 模式并联动「自动战斗」全局总开关与队伍配置。
+  - 同步将 `xysg_butterfly_shiny`（12 段纯步行、114 航点、起点 `1001004`）写入用户路线库 `C:\Users\admin\AppData\Roaming\com.aptools.desktop\automation\routes.json`。
+- **验证**：Python `test_butterfly_shiny_clear.py`（5 passed）+ `test_tasks_route_shiny.py`（9 passed）共 **14 passed**；前端 `npm run lint`（`tsc --noEmit`）0 错误。未发版、未更新安装包。
+
+### 2026-12-24 自动刷 Boss 队列升级：单 Boss 原地连刷、次数钳制、单人阵亡复活、全灭点击「复苏」跳过与全链路失焦续跑（源码试验，未发布）
+
+- **单 Boss 连续打满再换下一个（取消轮询）**：`engine/automation/core/boss_runtime.py` 将原 round-robin 轮询展开改为按队列顺序单 Boss 连续展开；击杀后若该 Boss 仍有目标次数、今日剩余次数 `> 0` 且未触发复活传送，则原地等待 `60s`（`respawn_wait_sec`）直接接战下一轮，打满或次数归零后再切换至下一个 Boss。
+- **首次传送自动核对今日剩余次数并动态钳制**：`engine/automation/core/boss_follow.py` 补齐直传幻域兽（`柯瑞夏`/`阿玛尔蒂亚`）首次传送传入 `boss_name`，确保普通信标起点与直传目标均在首次传送即读取剩余次数；当设定次数大于剩余次数（如设定 5 次但仅剩 3/5）时自动提示并钳制为剩余次数，归零后立即跳过该 Boss 剩余设定轮次、不传送不开打也不空等 60 秒。
+- **战后单角色阵亡自动传送任意传送点复活**：`engine/automation/core/boss_combat_runtime.py` 优化战后队伍槽位采样（过滤短暂全 HUD 隐藏过场，准确识别单槽位灰暗/空血条阵亡），`boss_runtime.py` 检测到 `dead_slots` 时调用 `_revive_via_waypoint()` 传送至任意可达传送点复活，同时清空 `in_place_target` 后重新传送继续剩余任务。
+- **全分辨率全灭识别（`CHALLENGE FAILED` + 「复苏」按钮）与跳过当前 Boss**：
+  - `engine/automation/perception/combat_hud.py` 新增全分辨率自适应 `detect_wipe_screen()`（OCR 识别「复苏」/「CHALLENGE FAILED」+ 底部居中白胶囊按钮 `[0.412, 0.725, 0.572, 0.760]` 与暗色渐变顶部双通道兜底，并防止 `loading_reason` 误判为 `bright_bar`），实机图 2 在 720p/1080p/1440p/2000×1123/4K 全部分辨率精准命中 `(0.492, 0.742)`。
+  - `boss_combat_runtime.py` 新增 `_click_revive_and_wait()`，检测到全灭后自动按归一化坐标点击「复苏」并等待复活加载完成，返回 `party_wiped`；`boss_runtime.py` 收到全灭后不再原地死磕或排回队尾，而是直接跳过当前 Boss 所有剩余轮次，前往队列中的下一个 Boss。
+- **全链路失焦自动暂停与无缝续跑 + 自动战斗总开关联动**：
+  - `engine/automation/core/boss_io.py` 新增 `is_backend_foreground()` 与 `wait_for_focus()`，接入 `boss_runtime.py`（含 60 秒原地等待循环）、`boss_combat_runtime.py`（含战斗循环、全灭点击等待与战后采样）、`boss_follow.py`（落地等待与路线跟进）及 `teleport_v2.py`，失焦时立即松键静默暂停并顺延全部超时/冷却计时，切回游戏前台无缝续跑。
+  - `src/modules/autotask/MapBossPanel.tsx` 同步监听并校验「自动战斗」全局总开关（`loadAutoCombatConfig().enabled`），关闭时展示提示并拦截启动。
+- **验证**：Python `test_boss_daily_count.py`（17 passed，新增连续原地 60s 等待、3/5 次数钳制 5 次任务、单人阵亡复活、全灭点击「复苏」跳过当前 Boss、失焦顺延计时及多分辨率全灭检测测试）+ `test_boss_presets.py` + `test_tasks_boss.py` + `test_boss_r1_scene.py` + `test_team_portraits.py` + `test_combat_flash.py` + `test_route_combat.py` 共 **56 passed**；前端 `npm run lint`（`tsc --noEmit`）0 错误、`bossQueue.test.ts` 5/5 通过。未发版、未更新安装包。
+
+### 2026-12-23 自动任务新增统一「自动战斗」模块、全 23 角色手法配队与跑图强制进战联动（源码试验，未发布）
+
+- **统一自动战斗配置中心（置底 + 全局总开关）**：新增 `src/modules/autotask/autoCombatConfig.ts` 与 `AutoCombatPanel.tsx`，将「自动战斗」置于「自动任务」侧栏最下方，顶部提供全局总开关（关闭后自动跑图遇 Boss 不自动接战，刷地图 Boss 同步受控）。
+- **全 23 角色 HUD 识别、主流配队一键套用与 OK-AP 专属连招移植**：
+  - 同步补齐全部 **23 位角色**的 HUD 头像模板（`public/gacha-assets/avatars/hud-*.png`）并在 `engine/automation/perception/team_portraits.py` 全量注册自动识别。
+  - 在 `boss_combat_runtime.py` 移植并接入 OK-AP 与社区主流主 C / 辅助专属连招：**末音**（`Q → A×3 → E → A×3 → R重置E → E → A×3`）、**涂山小玉**（折扇结缘连招）、**源千代**（业火拔刀连斩）、**红宝石**（入场重击爆发）、**夏儿**（聚怪核爆破韧）、**忒拉拉**（耗火印记重击）、**米蒂**（`E → Q → 长按重击1.4s叠雷印记 → R`）、**米砂**（`E/R/Q → 重击0.65s聚怪`）、**寒悠悠**（`R/E → 重击0.8s挂火聚怪 → Q`），其余辅助位速切 2 下普攻立刻把站场时间让给主 C；前端内置 6 套主流配队一键套用。
+- **自动跑图遇 Boss 强制进战闭环**：新增 `engine/automation/core/route_combat.py`（`RouteCombatHandler`）并接入 `AutoRouteTask` 与 `runner.py`，遇 Boss 强制下坐骑后自动暂停跑图 → 360° 旋转视角锁定 Boss → 按统一连招击杀 → 重新召唤飞行坐骑无缝续跑。
+- **星彩同屏多标识别与防同体重复截图**：`engine/automation/perception/star_service.py` 新增 `StarcolorMarker.all_peaks()`（NMS 同屏多星彩峰值检测）并在触发帧输出 `peaks`；`star_markers.py` 新增 `SHINY_RADAR_DEDUP_DISTANCE = 650.0`（覆盖飞过同一只星彩 `61m → 88m` 时的雷达可视半径）且在裁切证据图**前**先判重，避免对同一只星彩重复落盘截图；同屏同时出现 2 个及以上星彩（两个距离标）时按 `shiny:2:` 独立分槽，**两只都会立刻分别截图入库**、不误杀相邻星彩。
+- **验证**：Python `test_team_portraits.py` + `test_route_combat.py` + `test_combat_flash.py` + `test_tasks_boss.py` + `test_auto_explorer_and_evidence.py` + `test_star_snapshot.py` 全部通过；前端 `npm run lint`（`tsc --noEmit`）0 错误。未发版、未更新安装包。
+
+### 2026-12-23 零俯仰自动分段探索录制器、星彩局部证据小图与自定义快照目录（源码试验，未发布）
+
+- **星彩局部证据小图 + 地图悬停展示 + 自定义快照目录**：
+  - `engine/automation/core/star_snapshot.py` 新增 `save_shiny_evidence_crop()`，发现星彩时以检测点为中心自动裁切 `260×260` 局部小图（不截全屏），按游戏日归档到 `<快照目录>/<YYYY-MM-DD>/*_evidence.png`；`default_snapshot_dir()` 自动读取 SQLite `kv_settings['star_snapshot_dir']`。
+  - `engine/automation/core/star_markers.py`、`runner.py`、`tasks/auto_shiny.py` 与 `src-tauri/src/{db,models,star_snapshots,lib}.rs` 幂等扩展 `star_map_markers.evidence_path`，发现星彩时自动将局部证据小图同时绑定到地图标记与星彩日历当天快照。
+  - `src/modules/map/MapAssistantView.tsx` 鼠标悬停到星彩标记时自动异步加载并展示局部证据小图与置信度；`src/modules/kibo/StarCalendarSnapshotGallery.tsx` 新增「自定义目录」与「恢复默认」按钮（调用 Windows 原生目录选择器 `pick_star_snapshot_dir`），且保留对历史默认目录快照的兼容读取。
+- **零俯仰自动分段探索录制器**：
+  - 新增 `engine/automation/core/auto_explorer.py`（`AutoSegmentExplorer`、`split_polyline_into_nodes`）与 `tools/auto_record_segments.py`，可直接加载刚重绘的弗利斯 / 新芽山谷 3 段扫图折线，自动拆分为短子目标节点、传送起飞，**全程零垂直镜头俯仰（`dy == 0`）**，结合闭环面包屑回撤、有上限越障爬升、周期性低空 `CTRL` 试探与实时星彩证据截图，录完即产出标准 Route V2 JSON。
+- **低空贴地控制、螺旋后退上升脱困与沿途传送点自动切小段**：
+  - `engine/automation/core/auto_explorer.py` 与 `navigator_v2.py` 将原原地直上越障改为**螺旋后退上升脱困**（`S` + 交替 `A/D` + 水平转向 + 短 `SPACE`），有效脱离树冠/岩壁内凹；同时保持 `altitude_debt_sec` 100% 自动用 `CTRL` 偿还且单节点爬升上限 `1.35s`，配合每 18 单位 `0.60s CTRL` 低空探底与 `MountVision` 防落地护栏，确保全程低空可探测奇波。
+  - 新增 `split_route_by_beacons()`、`--start-micro` / `--resume` 断点续录与 **`F8` 人机协同随时接管/交还**（按一次 `F8` 滴一声，AI 立刻松键且录屏持续记录你的真实脱困轨迹与 `SPACE`/`CTRL` 按住时长；过完障碍再按一次 `F8` 滴滴两声，自动快进跳过已绕过的障碍节点并交还 AI 无缝续录，全程无需中断传送）。
+  - 正式自动跑图 `auto_route.py` 与探索录制 `auto_record_segments.py` 补齐**全链路失焦暂停与无缝续跑**（传送、切坐骑、飞行任意阶段失焦自动松键暂停，切回前台自动顺延计时并续跑）。
+- **实机全图录通与星彩闭环验收**：
+  - 使用顶部置顶穿透悬浮框（`RecordingHudOverlay`）+ `F8` 人机协同接管 + 螺旋后退上升 + 失焦无缝续跑完成**弗利斯（8 段，2329 航点，451 升降动作）**与**新芽山谷（9 段，自动入库）**两张故障杭州人全图自动录制，两条路线均已通过 `load_routes()` 架构校验并写入 `%APPDATA%\com.aptools.desktop\automation\routes.json`。
+  - 新芽山谷第 8 小段实机中低空巡航中连续命中 **2 处真实星彩奇波（61m、88m，置信度 92.7% / 91.7%）**，自动裁切的 `260×260` 局部证据小图准确居中框出星彩图标，并同步落盘至 `star_snapshots/2026-12-23/`、绑定地图标记与星彩日历。
+- **验证**：Python `test_auto_explorer_and_evidence.py`（含 `F8` 协同接管测试共 5 项）+ `test_rollback_and_flight.py` + `test_round2_route_v2_safety.py` 全部通过；Rust `cargo test --lib star_snapshots` 3 项通过；前端 `tsc --noEmit` 0 错误。未发版、未更新安装包。
+
+### 2026-12-23 通用回撤与飞行纠偏升级、扫图底图高清重绘（源码试验，未发布）
+
+- **回放根因定位与传送回撤修复**：核查上次弗利斯合并路线 `trial.log`（703.97s、`route_too_far`）：前 173s 沿线至 wp 88 期间仅回放了 `SPACE` 上升与 3 次 `clearance_lift`、未复现镜头低头下降导致高度抬升；失焦 7 分钟后重启并触发 3 级传送脱困时，因 `ctx.teleport_to_start` 为假且 `rejoin()` 仅搜索 `[s-3, s+6]`，传送回起点后进度滞留 wp 19（横偏 94.13）立即触发 `route_too_far`。现于 `engine/automation/core/route_progress.py` 新增 `rollback_to()` 与向后无歧义 `rejoin_after_teleport()`，并在 `flight_control.py` 新增 `rewind_actions()`，传送/回撤后同步重武装后续高度动作，杜绝进度滞留。
+- **闭环航迹回撤与爬升封顶**：新增 `engine/automation/core/rollback.py`（`RouteRollbackController`），仅在低横偏正常飞行时记录有效面包屑；受阻时优先沿最近 4–10 单位有效轨迹做相机相对倒飞回撤（带距离收敛与发散熔断、单边限次），到达后原子回退进度与高度动作；`navigator_v2.py` 将单段非计划 `clearance_lift` 累计时长封顶为 `1.05s`，防止盲目越飞越高。
+- **视觉对齐缓存加速、闭环熔断与俯仰采集**：重构 `engine/automation/core/view_track.py` 缓存参考帧特征并输出结构化拒绝诊断与耗时（`last_diag`、`elapsedMs`），新增闭环校验（纠偏后同号 `shiftY` 恶化超 4px 自动中止本段俯仰输入）；`route_recorder.py` 新增 `pitch_delta_provider` / `record_pitch_delta()`，在飞行段记录镜头垂直俯仰事件并随本地 `.views.json` 保存（不破坏 `routes.schema.json`）。
+- **新增两张高清重绘扫图路线**：基于 8×8 离线高清瓦片底图重绘「新芽山谷·骑乘扫图（3段·故障杭州人）」与「弗利斯·骑乘扫图（3段·故障杭州人）」2048×2048 路线全图（`public/map-assets/route-maps/xysg-hzr-split3.jpg`、`fls-hzr-split3.jpg`），并作为交互矢量预设接入 `src/modules/map/efficiencyPresets.ts` 与跨区同档切换。
+- **验证**：8 个 Python 自动化测试文件共 80 项通过（含新增 `test_rollback_and_flight.py` 5 项）；前端 `tsc --noEmit` 0 错误、`efficiencyTarget.test.ts` 6 项通过。待实机结合用户镜头俯仰示范（20–40 秒平飞/抬头/低头/恢复录制）完成俯仰灵敏度标定与低空奇波探测验收。未发布、未更新安装包。
+
+### 2026-12-23 飞行视角参考与 AI 交接（源码试验，未发布）
+
+- 交接文档见根目录 APTools_AI_HANDOFF_20261223.md。弗利斯两段已合并为 587 点，接缝距离约 1.93。此前回放最终 route_too_far，完成 0 圈。湖边五组 W 短飞未排除镜头升降，需按用户实际飞法复测。
+- 新录制飞行段按有效定位周期保存本地视图参考，V2 按进度及两侧地标连续匹配，默认只记录 view_alignment。仅 APTOOLS_VIEW_PITCH=1 试验性发送限幅镜头输入。未实现绝对高度测量。旧路线无周期视图。
+- 七个相关 Python 测试文件 75 项通过。湖面 8 对不同帧均无可靠匹配。待核实真实俯仰输入、回放命中率、误差和耗时、进度回退、实机低空飞行及特殊奇波探测结果。
+
+### 2026-12-23 通用录制质量、回撤和飞行纠偏（源码试用，未发布）
+
+- 现场录制按帧时间、地图、置信度和世界坐标跳变过滤异常位置。保护定位中断前后采样，结束时展示有效和剔除样本数、失锁次数及最长中断。仍需人工确认中断区间，不能由端点还原未观察到的真实轨迹。
+- V2 失锁松键，局部回接要求连续两个相容位置和当前段候选。拒绝重叠分支及越过未执行的升降动作。回接后同步沿线进度、上次位置和有效进度。同一轮切段保留动作记录。纯移动路线失锁传回起点后须校验落点，最多重启一次，非移动任务停止以避免重复交互。回撤指进度回退，不在失锁时盲目倒飞。
+- 修复未知坐骑状态重复起飞，补充 16:9 飞行快捷键识别。限制转弯补升、卡住爬升和横移，偏差恶化或超时退出侧移，严重偏航停机。飞行控制动作写入诊断。保留原始用户路线，未写入路线专用修正。
+- 实测不同中间版本，新芽山谷 9 在山壁受阻，10 完成一次，11 发生飞行状态误判。误判历史帧 44/44 识别为飞行。弗利斯 10 原版曾升高和侧移发散，独立试验副本通过 105 附近，但第五段约 158 号航点失锁，返回起点后保护停机。没有证实全程低空或特殊奇波探测率。试验副本未合并。
+- 当前源码 81 项 Python 测试通过，tsc --noEmit 无诊断，git diff --check 仅换行提示。待新录制路线回放、真机连续回接和传送后重启验证，未更新安装包。
+
+### 2026-12-23 新芽山谷 11 实跑一轮（源码版，未发布）
+
+- 独立检查点，前台模式。传送、落点校验、召唤坐骑和飞行段完成，耗时 41.625 秒。224 条跟线观测，221 次应用控制，2 次仅定位，1 次朝向识别后丢弃。无失锁或脱困，出现一次 skip_pixels 后小地图校验通过。
+- 定位阶段耗时中位 13.02 ms，画面到控制应用中位 41.41 ms、P95 60.54 ms。最后定位距终点约 6.90 世界单位，处于飞行移动段 7 单位容差内，未验证精确停靠。
+- 旧路线 CTRL 下降 3.19 秒，缺场景参考，未验证实际高度。需新录制段验证场景提前松键，9/10 和连续多轮稳定性尚未实测。
+
+### 2026-12-23 普通路线飞行场景反馈与失锁回放（源码试验，未发布）
+
+- 自动录制飞行升降松键时，持续至少 0.8 秒且有可用帧、场景配额时保存遮罩灰度图到 %APPDATA%/com.aptools.desktop/route-scenes-v1。路线只携带 endScene 摘要。缺图、旧路线或匹配失败均沿用原有时长和保护逻辑。迁移路线时参考图需另行保留。
+- 普通爬升和下降执行至少 65% 后，起始画面未命中且两次不同帧序号的场景匹配满足间隔、视差、偏移和旋转限制时允许提前松键。结果标记 executed_unverified，不代表测得高度。保留原有爬升保护和 Boss 校验。
+- 跟线记录最近 30 秒内最多 900 条观测和控制数据。失锁松键后触发黑匣子，同一任务限每 30 秒一次。画面沿用原环形缓存（默认约 5 秒）。python tools/replay_route_trace.py <黑匣子目录> --play 可离线查看。
+- 完整项目目录导航、录制、脱困和场景等 64 项 Python 测试、6 项前端编解码测试通过。旧黑匣子清单读取 39 帧。未替换安装包。待实机复测新芽山谷 9/10/11 的失锁、山体净空、误松键和匹配延迟，旧路线需重新录制相关段才有场景。
+
+### 2026-12-21 移动爬升限制（本机试用，未发布）
+
+- 路线 10 日志显示四次定时爬升共 15.26 秒，无下降事件。普通路线超过 0.6 秒的移动爬升在停止前进、进入脱困、到达动作终点或半秒内未取得足够沿线进展时提前松键。爬升期间转向参考实际投影。旧动作缺少结束点时使用下一个航点作为保守上限。原地起飞、下降和场景校验的 Boss 动作不套用该限制。
+- 新录制自动升降保留 endWaypoint，源码前端支持读写。当前精简版同步了引擎和路线架构，未替换旧界面，旧界面编辑保存可能丢失新字段。
+- 46 项 Python 测试和 6 项路线编解码测试通过，精简版引擎导入通过。模拟沿线输入下路线 9 和 10 均完成，路线 10 爬升 3.60 秒。未直接测量离地高度，待实测山体净空、实际偏航和奇波识别。
+
+### 2026-12-21 本机跑图 · 校准传送落点（未发布）
+
+- 按本机 OK-AP 地图数据对照区域、名称、图标位置，分开 26 个设施的点击坐标与落点。夏露露村按 2048 底图居中换算。录制优先按落点选择起点，保留原有 3 世界单位阈值和双帧校验。偏离时记录预期与观测坐标。已同步到运行中的精简版目录。
+- 复放路线 9、10 失败时的四组黑匣子画面，实际定位偏差从 12.87～13.36 降至 0.45～0.75，四组均通过落地校验。模拟坐骑、输入和沿线定位，两条路线分别完成 101、76 个航点的流程。传送、录制、导航与恢复相关测试 61 项通过。
+- 尚需实机验证完整路线、坐骑和避障。未覆盖用户路线，未更新线上版本。
+
+### 2026-12-21 本机精简版起点传送修复（未发布）
+
+- 路线 9 在 0.672 和 0.688 秒因 unknown_beacon 停止。v0.2.13 精简包缺少外置传送表和大地图概览。修复本机当前运行副本并同步录制器，发布脚本加入四个资源及 ZIP 缺失检查。
+- 便携 Python 修复前复现 unknown_beacon，修复后同一路线 tp_xysg_08 返回 ok，三张概览图可解码。打包脚本语法和 Git 文件过滤通过。待实测实际传送及跑图，新版打包和发布尚未执行。
+
+### 2026-12-21 调试版 · 飞行升降触发点与弯道保真
+
+- 自动升降改为记录按下时的定位与轨迹序号，松开时计算时长。保留起止航点，折返时按经过顺序绑定。支持相邻短按、反向切换和按住时结束录制。按下时无近期定位且 0.25 秒内仍未得到有效定位时跳过该动作，避免误绑旧位置。
+- 简化后按原轨迹到有限线段的偏差补回连续弯道和短折返。未改导航配置、旧路线或公开版本。更新默认路线测试以覆盖分段路线及动作索引。
+- 完整自动化测试 251 通过、1 项旧测试不支持分段路线，修正测试后重跑配置和录制 15 项通过。另跑导航、录制、进度和分段安全 47 项通过。读取本机新芽山谷 11、12、13 共 45 个旧动作成功。模拟 7.53 秒升降通过录制到回放计划校验。
+- 待实测重录长爬升、折返和缓弯，核对触发时机、横向偏差及飞行状态。旧文件缺少按下坐标，无法自动还原。未发布。
+
 ### 2026-12-21 v0.2.13 · OK 管家任务与增量更新
 
 - APtools.exe 支持 --task shiny / route 配合 --route、--rounds，--task boss 配合 --queue，--task homestead 执行家园派驻。仅在同一会话有唯一游戏窗口时绑定，任务结束返回退出码。无参数仍进入正常界面。
@@ -10,6 +163,282 @@
 - 待实测 OK 管家子会话内的游戏绑定、任务退出和队列切换，以及真实旧客户端覆盖重启。家园派驻会改变已有安排。
 
 
+
+### 2026-12-21 蝶族清图适配、传送提速、360°扫视修复、实时录制升级与水岩卫点位修复（未发布）
+
+- **Boss 路线与队列稳定性（优先完成任务不轻停）**：
+  - `engine/boss_presets/ap108_0009.json`（巨刺凶鸟）与 `ap46_0010.json`（火岩卫）恢复为 OK-AP 官方路线；巨刺凶鸟终点沿 Boss 方向顺延 30 单位至 `[4898.3, 3250.3]` 便于稳定接战。
+  - `engine/automation/core/boss_follow.py`：步行起步 `s < 2.5` 暂不按 `SHIFT` 冲刺防止落地瞬间反冲，分段超时余量放宽至 `max(30.0, timeout_sec + 10.0)`；`steering.py` 放宽无响应等待至 `0.90s` / `5` 次，重标定提升至 3 次。
+  - `engine/automation/core/flight_control.py` & `perception/heading.py`：`preset_recheck` 模式下放行 `timed_climb_no_scene_id`（修复火岩卫爬升首步中止）；跨源 `> 95°` 朝向突变需连续 3 帧一致才采信。
+  - `engine/automation/core/boss_combat_runtime.py`：`identity_unknown` 未锁定时执行 360° 扫视并中键锁定，已标定路线检测到 Boss 血条后 1.5s 放行开打；移除未锁定时的盲目后退 `S`，改为轻步前压 `W` 拉怪。
+  - `engine/automation/core/boss_runtime.py`：队列开头即拦截已知 `0/5` Boss 直接跳过（不传送不开打）；新增 `_revive_via_waypoint()`，检测到 `player_dead` 或战后 `dead_slots` 时自动传送至任意可达信标复活并继续执行队列，不再暂停。
+  - `engine/automation/core/teleport_support.py` & `teleport_track.py`：加固跨区世界地图切换（重试点击、短关键词、紧裁放大与校准点击兜底、失败自动收图）；收紧三字 Boss 名称编辑距离匹配避免 `"岩卫"` 误匹配 `"火岩卫"`。
+  - `src/modules/autotask/MapBossPanel.tsx`：移除右侧「自动识别与出场顺序」信息框，右侧整栏改为纯运行日志。
+- **实时分段录制器升级**：
+  - `engine/automation/core/route_recorder.py` & `runner_record.py`：新增分辨率无关 HUD/角色遮罩灰度 JPEG 场景帧（`encode_masked_scene`，仅在飞行升降关键帧抓拍，上限 48 张）、实时定位中断质量追踪（`lostCount / maxLostSec / lostDistance / distance`，不污染 `routes.schema.json`）、以及一键导出 Boss 预设 JSON（`export_boss_preset`）。
+- **自动刷闪：蝶族清图适配 + 传送提速 + 扫视修复**：
+  - 从 OK-AP 工坊包 `6b33915c...zip` 适配 **蝶族清图（v1.1.1，12 段纯步行，114 航点，起点 `1001004`）** 为 `xysg_butterfly_shiny`，同步写入 `engine/automation/config/routes.json`、`C:\Users\admin\AppData\Roaming\com.aptools.desktop\automation\routes.json` 与 `src-tauri/target/debug/engine/automation/config/routes.json`。
+  - `src/modules/automation/AutomationView.tsx`：不再对自带 `segments` 的路线强制传 `mountMode: "fly"`，按录制模式（步行/坐骑/飞行）执行。
+  - `engine/automation/core/teleport_v2.py`：非 Boss 传送跳过每日挑战次数 OCR（单次省 ~7s）；卡片按钮优先用 OpenCV 视觉检测“传送”按钮（~10ms），未命中再回退 OCR。
+  - `engine/automation/core/sweep.py` & `tasks/shiny_modes.py`：修复 `confirm_turn` 将合法左转（`actual < 0`）误判为 `unexplained_view_jump` 清空已扫方向的缺陷；大角度转向按 `step_deg` 分步平滑扫完 360°；`turn_not_confirmed` 时仍执行星彩检测与中键锁定，单点扫视预算耗尽或无有效观测时继续下一蝶点不中断整条路线。
+- **家园毕业奇波面板修复**：
+  - `src/modules/autotask/HomesteadCapturePanel.tsx`：修复水岩卫家族 `id` 误写为 `"火岩卫系"` 导致 `水岩灵`（6 点位）/ `水岩卫`（2 点位）被过滤为空的问题。
+- **验证**：
+  - Python 回归：`test_boss_presets.py`（6 passed）、`test_route_v2_recorder.py`（8 passed）、`test_boss_daily_count.py` + `test_boss_r1_scene.py` + `test_tasks_boss.py` + `test_recovery_and_dual_channel.py`（48 passed）、`test_round005_core.py` + `test_recovery_and_dual_channel.py`（26 passed）；前端 `npm run lint`（`tsc --noEmit`）0 错误。
+  - 待实机复验：蝶族清图 12 点完整清图与战斗连招、巨刺凶鸟顺延终点接战、角色阵亡自动传送复活。
+
+### 2026-12-20 核对全地图 Boss 名单与实机试跑（未发布）
+
+- 确认 25 条预设和柯瑞夏、阿玛尔蒂亚共 27 个地图 Boss，全部能解析信标 ID。巨刺凶鸟缺少图鉴条目，已在队列补充并支持全选。后端认可预设索引中的目标。
+- 实机只测试传送与接近。雷冠牦、阿玛尔蒂亚、柯瑞夏、巨刺凶鸟均在打开地图阶段遇到共同阻塞。玩家手动打开地图后能正确识别弗利斯城邦，但雷冠牦重试时拖动和缩放未产生有效地图位移，尚未完成传送。已停止试跑，剩余 23 个目标仍待实机。
+- Python 回归 68 项通过，Boss 队列前端测试 5 项通过，类型检查通过。
+
+### 2026-12-20 修复雷冠牦选中后未传送（未发布）
+
+- 14:21 日志显示，部分帧把雷冠牦标题读成「0 · 雷 冠 牦」，三字标题校验拒绝了卡片。现在可从带数字徽标的标题中核对完整名称。
+- 点中重叠的「汐变圜影 7 层」等其他卡片时，收起卡片并在同一地图放大两档，重新定位和选中一次，核对卡片后才读取次数和点击传送。
+- 地图、传送及次数回归共 45 项通过。已复现带数字徽标的 OCR 文本并模拟重选到传送点击，实际传送待游戏内复验。
+
+### 2026-12-20 看到奇波蛋即记入底图（未发布）
+
+- 特殊奇波监控、自动跑图和刷闪发现奇波蛋后自动写入「地区与路线」。高置信度图标单帧确认，其余用连续画面复核。前一颗刚记下时，画面里新增的第二颗也可记录。监控同帧发现的多颗蛋共用一次定位。
+- 跑图和刷闪在坐骑切换期间也检测蛋图标。自动任务暂时没有地图坐标时保留发现结果两秒，定位恢复后补记。地图仍按发现时的玩家位置落点。
+- 回放验证 77 米、28 米和同屏双蛋三张实拍图。Python 24 项通过，Rust 39 项通过、2 项忽略。待运行新版后复验实机监控。
+
+### 2026-12-20 奇波蛋底图图标与发现位置跳转（未发布）
+
+- 底图、地区按钮和详情统一使用识别模板同款金色奇波图标。增加金色描边、指向发现坐标的连线，详情框避让并排图标。顶部按地区显示奇波蛋数量，点击切到底图并定位，再点切换记录。地图重新获得焦点及可见时每 10 秒补读记录。
+- 只读核对当前账号有一条弗利斯城邦蛋记录。开发服务图标与模板字节一致，前端类型检查与现有地图测试 6 项通过。未补写账号数据，待桌面实机核验跳转与多蛋显示。
+
+### 2026-12-20 同屏双蛋分别记录（未发布）
+
+- 自动跑图、刷闪和特殊奇波监控支持同屏多蛋。加入金色中心检测，补足蛋壳与亮色背景相连时的漏检。按图标逐一确认，底图按同屏序号独立去重、并排显示，悬停与点击同步。
+- 44m / 46m 截图原尺寸及补边至 1440p、2160p 回放，使用模拟定位重复写入临时数据库均保留两条记录。Python 双蛋与跨日专项 2 项通过，Rust 39 项通过、2 项忽略，前端类型检查通过。
+- 仍记录玩家发现位置，图标错开仅用于显示。未向实际账号补写模拟坐标。待实机验证移动场景、游戏内监控及地图交互。
+
+### 2026-12-20 大地图拖动丢失定位恢复与 Boss 队尾补试（未发布）
+
+- 针对阿玛尔蒂亚两次在第 5 次拖图后失去定位的问题，已确认地图拖动后匹配失败时先重采两帧，再最多两次逐档缩小地图并重新定位，记录 bigmap_recover。仅在重新匹配成功后使用新视图坐标，未降低定位阈值。
+- Boss 队列遇到可恢复的传送、定位或接近失败时释放按键，重置相应信标重试额度，每个失败轮次移到队尾补试一次。仍失败则列入接近失败名单，不计入击杀，继续处理余项。保存重排顺序与补试状态，保留手动暂停、急停和其他安全停止。
+- 8 组 Python 回归 106 项通过，追加断点恢复断言后两项专项复测通过。已模拟缩放恢复、阿玛尔蒂亚失败后先处理柯瑞夏及中途恢复。待游戏内复验实际拖图和传送落点。
+
+### 2026-12-20 Boss 队列连续复核与传送复用（未发布）
+
+- 战后复核同一 Boss 的剩余挑战次数，上限相同且恰好减 1 可确认击杀。次数不变时在原卡片再读一帧。仍未确认的轮次记入未确认并继续，取消读数缺失时本地推算扣次。缺读时保留战斗模块已有的明确胜利判定。队列结束分别显示本次确认、未确认、跳过数量。
+- 下一项为不同 Boss 时，复核后只收起卡片，复用大地图切区及传送。直达预设从传送卡片读取次数，普通信标或其他 Boss 起点在同一地图先检查实际目标卡片，未读到且无缓存时到达后补查。重新传送读数优先于旧缓存。最后一项关图，不追加传送。
+- 7 组 Python 回归共 94 项通过，含地图复用、剩余次数为零、未确认继续、路线与取消。待实机核验跨区连刷、侧栏收起、卡片可见性和实际开图次数。
+
+### 2026-12-20 修复 77m 奇波蛋图标漏标（未发布）
+
+- 根据实拍截图复现固定模板尺寸漏检。改用浅色蛋壳轮廓估算尺寸、金色中心过滤和局部模板匹配，检测间隔缩短至 0.2 秒，仍需两帧确认。特殊奇波监控、自动刷闪也接入蛋标记，单独写入地图，不计入星彩次数。
+- 原截图及补边模拟 1080p、1440p、2160p 均通过，遮挡蛋图标的对照组均未触发。用截图和模拟定位回放自动跑图，已核对临时 SQLite 中的地区、坐标和蛋类型。Python 18 项通过，Rust 39 项通过、2 项忽略。
+- 标记使用发现时玩家坐标，需要有效定位。待实机复核移动场景、监控定位和地图刷新。未从截图推算或写入实际账号位置。
+
+### 2026-12-20 自动任务进度、评分筛选与扫图标记（未发布）
+
+- 自动任务共用顶部提示，补充任务名称、步骤、轮次及路点。子会话启动等待工作进程 PID 回执，启动提示显示实际模式，日志记录回退原因。修复星彩通知重复传入消息参数。
+- 刷奇波技能次数进入候选栏后直接点击左下角评分漏斗，确认弹窗再筛选，移除翻页找「所有小屋」步骤。保留游戏画面相对坐标换算。
+- 小地图覆盖模式移至定位与游戏坐标同步下方，移除骑乘范围输入和实时圆圈。扫图连续两帧确认蛋标记后，按发现时的玩家位置记录到「地区与路线」，与星彩分开去重。两类标记均按北京时间 04:00 切换游戏日并清理旧记录。未改导航距离参数。
+- 卡顿优化新增 NVIDIA Smooth Motion、Reflex 和 G-SYNC 手动设置建议，未改系统或驱动配置。
+- 验证通过，前端 npm run lint、Python 23 项、Rust 39 项（另 2 项忽略，含 Python 命名管道联通测试通过）。模拟筛选首击为左下角，720p、1080p、1440p 合成蛋图标及 04:00 前后分类型去重已测。
+- 待实机复验游戏内悬浮框、筛选、蛋识别和落点、跨日界面刷新及各显卡设置效果。本机 L3 普通及缩减权限探针均在 CreateWindowStationW 返回错误 5，未完成独立子会话内游戏跑图验证。
+
+### 2026-12-20 自动任务合并、Boss 复核、星彩记录与资料更新（未发布）
+
+- **任务导航**：主侧栏统一从「自动任务」进入。自动跑图、刷地图 Boss、自动刷闪、路线编辑与家园奇波派驻、抓取家园毕业奇波、刷奇波技能次数共用一列任务列表，复用各任务原有面板。首页快捷入口和旧探索页会话记录指向合并后的页面。移除「一键家园」页面和桌面端启动命令。
+- **全局暂停**：移除两处总开关和持久禁用逻辑，在特殊奇波监控左侧增加一次性「强制暂停自动任务」按钮，样式与同排控件对齐。试报更名为「提示音试报」。
+- **战斗与队列**：用队伍 HUD 模板区分源千代、红宝石和涂山小玉，拒绝近似平分及已被占用的匹配。丢锁后复检血条，目标重现时恢复战斗，技能演出预留 HUD 恢复时间。森彩灵蝶、怯影之翼默认轮换第二轮切至最后一位后追加 3 次 F。战后检查队伍血条并记录疑似阵亡槽位，取消额外恢复传送。地图 Boss 队列按所选次数执行一遍，结束显示已完成。移除「预设路线」「待标定位置」标签。
+- **Boss 传送和击杀核验**：柯瑞夏、阿玛尔蒂亚按区域与信标 ID 直传，校验落地后按坐标接近。预设路线首次抵达后读目标挑战次数，战后只查看卡片，次数未变时复读。用次数减少 1 复核击杀，解决菜鸡首次战斗缺少战前读数的问题。
+- **星彩与覆盖**：特殊奇波监控联动定位，按游戏窗口和定位时间核对区域，在底图记录发现位置，顶部显示「有星彩提示」及区域入口。北京时间每天 04:00 切换今日计数、清除旧覆盖及旧星彩标记，保留历史日历和覆盖半径。启动和休眠恢复后补查。
+- **家园毕业奇波**：按木兜兜、水岩卫、蓝宝刺、竖耳蝠、小星喵和雷冠牦家族选择有地图点位的形态，每家族一只，按账号记录。手动到点并锁定后，核对名称和提示再按 G，识别到成功才记录。
+- **资料更新**：角色养成、装备图鉴、奇波图鉴助手新增「更新数据」。优先星原档案室，图片缺失时尝试详情页和 BWIKI。角色与灵子图片共享给抽卡分析，奇波目录供图志扫描及相关模块读取。保留既有图鉴 ID 和点位，新地图精确坐标仍需可靠点位来源。
+- **本次导航合并验证**：前端类型检查通过，Rust 库测试 39 项通过，2 项在线更新测试按项目设置跳过。
+- **前序验证**：Boss 相关回归 58 项通过，家园星结 3 项通过，游戏日 6 项通过。资料抓取 4 项、图鉴和队列 8 项通过。联网试跑获取 24 名角色、80 枚灵子、147 件装备及 216 种奇波，补入 5 种奇波，核对原 211 条点位数据一致。
+- **待实机复验**：游戏内 Boss 传送、击杀和连招，近距离星结，星彩定位与跨日刷新，资料更新按钮及合并导航的桌面交互。
+
+### 2026-12-20 Boss 全预设适配、自动战斗升级（OK-AP 移植）、韩服 6 板块概率公示与奇波图鉴整理（未发布）
+
+- **类型**：新功能 / Bug 修复 / 数据更新 / 体验优化。
+- **改动范围**：
+  - **Boss 路线补全（19 → 25 条预设）**：
+    - 从 `D:\ok-ap-win32-China-portable-v0.9.6\ok-ap\data\apps\ok-ap\working\AP-46-1.0.0.zip` 与 `AP-47-1.0.0.zip` 按 `round005_convert_presets.py` 同一投影公式与 `map.json` 锚点转换并接入 6 条红名 Boss 路线：`ap46_0002.json`（铁鬃霸主，`xysg`/`1001002`）、`ap46_0004.json`（怯影之翼，`xysg`/`1001005`）、`ap46_0005.json`（森彩灵蝶，`xysg`/`1001004`，替代原临时两点近似）、`ap46_0010.json`（巨刺凶鸟，`xysg`/`1001001`）、`ap47_0006.json`（雷冠牦，`fls`/`1011001`）、`ap47_0009.json`（炎鬃霸主，`fls`/`1011004`），同步更新 `engine/boss_presets/index.json`。
+    - 在 `engine/automation/core/boss_engagement.py` 与 `anchor_catalog.py` 中移除森彩灵蝶 `pending_two_point` 硬编码，并为直传幻域兽 `柯瑞夏`（`fls`/`1011002`）、`阿玛尔蒂亚`（`fls`/`1011003`）注册区域与精确坐标。
+  - **Boss 每日剩余次数校验、防假死与轮询队列**：
+    - `engine/automation/core/teleport_track.py`：新增 `parse_daily_remaining()`、`read_daily_remaining()`、`probe_boss_daily_remaining()`，支持中心区域优先扫图、编辑距离 ≤ 1 名称容错（修复 `"Lv、45怯“之翼"` 漏字）、右侧数字紧裁放大兜底（`[0.87, 0.40, 0.985, 0.515]`，`scale=2.5`）、双 `ESC` 关闭卡片+大地图、以及 `_open_map_any()` 跨区域 `open_other` 直接调 `_switch_region_via_world_map()`（禁止按 `M` 误关地图）。
+    - `engine/automation/core/teleport_v2.py` & `boss_follow.py`：维护 `last_remaining_challenges` / `last_daily_limit` 并透传 `daily_limit_reached`。
+    - `engine/automation/core/boss_runtime.py`：队列改为 **轮询制（Round-Robin）**（每轮各 Boss 各打 1 次再进下一轮）；战斗结束后统一通过地图剩余次数校验是否 `-1`（`target_vanished` 但次数 `-1` 判为已击杀，`victory` 但次数未减报 `daily_count_not_decreased`）；次数为 `0` 时跳过战斗与 `60s` 等待。
+    - `engine/automation/core/boss_combat_runtime.py`：收紧 `death_evidence`（`min_hp <= 0.08` 且消失 `>= 5.5s`，或 `min_hp <= 0.25` 且消失 `>= 8.0s`），解决残血动画/丢锁误判击败。
+  - **自动战斗升级（移植 OK-AP 核心 + 角色专属连招 + 头像自动识别）**：
+    - 新增 `engine/automation/perception/combat_flash.py`：移植 OK-AP 红/黄光十字检测（`960×540` 自适应缩放），战斗中优先抢占 `SHIFT` 闪避（红光）与右键弹反（黄光）。
+    - 新增 `engine/automation/perception/xiaoyu_fan.py`：移植 OK-AP 涂山小玉折扇状态检测（分辨率自适应），未结缘重击攒缘结值、结缘后持续普攻。
+    - 新增 `engine/automation/perception/team_portraits.py`：复用 `public/gacha-assets/avatars/` 头像与 OK-AP 队伍 HUD 几何比例自动识别 `红宝石` / `源千代` / `涂山小玉`（多尺度匹配阈值 `0.60`，带 `exclude_specs` 同队去重）。
+    - `engine/automation/core/boss_combat_runtime.py` & `src/modules/autotask/MapBossPanel.tsx`：默认 `3 → 2 → 1` 轮换，`E` 优先于 `R` 防大招吞键；`红宝石` 入场重击 → `E` → `R` → `Q` → 平 A；`源千代` `E` → `R` → `Q` → 重击 → `32/24` 下平 A（第 16 下补 `E`）；UI 下拉框补充 3 位角色选项并新增「主 C 放 1 号位，辅助放 2/3 号位」提示。
+  - **韩服概率公示更新（5 → 6 板块，含装备制作总表）**：
+    - `tools/fetch_probability.py`：改为按标题关键词映射 `sectionId`（不再硬编码 `threads[:5]`），抓取全部 6 板块 14 个明细页（`2,740` 行）。
+    - 解析官方附件 `직조설계도장비등급획득확률261217.xlsx` 为 `equip` 内联明细页 4 张中文表（`241` 行）并移除附件下载项；补齐剩余韩文表标题与单元格翻译（除 132 件装备原名外 **0 残留韩文**），同步覆盖 `dist/probability.json`。
+  - **奇波图鉴整理（5 项）**：
+    - `public/kibo-assets/kibo-catalog.json` & `src/modules/kibo/KiboCodexView.tsx`：严格按 `codexNo` 升序排列（`NO.159A 薄金鬼` 归位，移除已完成排后的逻辑）；筛选精简为 `星结未完成`（默认）/ `星结已完成` / `专属奇波` / `重点刷取` / `全部图鉴`；照片放回第一格内部最右边缘对齐（`flex-1 min-w-0` + `ml-auto`）。
+    - 从 `C:\Users\admin\AppData\Roaming\com.aptools.desktop\aptools.db` 的 `kibo_progress_v4` 删除 OCR 乱码记录 `codex:NO.157`（`屮`）。
+    - 补齐 4 张缺失图标（现 **211/211 齐全，0 缺失**）：`partner-049a.png`（小火球）、`partner-057a.png`（木钉）自 `promilia.wiki`；`kibo-037.png`（库库尔）、`kibo-038.png`（库库尔克）自 `azurpromiliawiki.net`。已同步 `dist/kibo-assets/`。
+  - **新增临时脚本（按需清理）**：`engine/tmp_test_all_26_bosses.py`、`engine/tmp_boss_approach_report.json`。
+- **测试情况**：
+  - Python：`test_boss_daily_count.py` + `test_team_portraits.py` + `test_combat_flash.py` + `test_boss_r1_scene.py` + `test_tasks_boss.py` + `test_recovery_and_dual_channel.py`：`48 passed`；`test_boss_presets.py` + `test_round005_core.py`（全部 25 条预设端到端）：通过。
+  - 前端：`npm run lint`（`tsc --noEmit`）通过；`vitest run src/utils/kiboStats.test.ts` `3 passed`；`vitest run src/utils/probabilityTable.test.ts` `8 passed`。
+  - 实机日志验证：`怯影之翼`（`ap46_0004`）已成功跑通、自动识别 1 号位红宝石（`0.68`）、完成击杀并正确点开卡片命中 `L№：丷8怯影之翼`。
+- **后续待办**：
+  - 实机复验刚刚修复的 `daily_probe` 右侧 `X/5` 数字紧裁放大识别、双 `ESC` 关图、跨区域 `xysg ↔ fls` 切换（如 `怯影之翼 → 柯瑞夏`）。
+  - 逐个实测其余预设 Boss 与 `源千代` `32` 下平 A 实战节奏，必要时微调 `红宝石`/`源千代` 技能后摇或 `combat_flash` 冷却。
+  - 清理临时文件 `engine/tmp_test_all_26_bosses.py`、`engine/tmp_boss_approach_report.json`（若不再需要）。
+
+### 2026-12-19 跑图飞行闭环修复、分段独立传送点与自动高度时长录制（未发布）
+
+- **类型**：Bug 修复 / 体验简化 / 新功能。
+- **背景 / 根因**：
+  1. `MountController._next_snapshot()` 在 `vision.detect()` 之前同步执行星彩扫描 `frame_hook`，耗时超过 `0.13s` 帧租约导致二次 `validate_frame()` 丢弃有效帧，误报 `mount_not_confirmed (no_frame)`。
+  2. `start_align` 跨图传送耗时略超 `30.0s` 时，下一拍 HFSM `start_align_timeout()` 未检查 `ctx.teleport_ok`，直接覆盖为 `alignment_failed` 并报 `teleport_failed`。
+  3. `MountVision.inspect()` 的 `flying_hint` 仅凭右侧单一白像素条带比例判定飞行，未要求 `exit_text` 与 `not walk_attack`；且 `MountController._act("fly")` 在 `state="unknown"` 时直接 `wait_for_hud` 不按 `T`/空格，造成空等超时。
+  4. 录制阶段未自动采集 `SPACE`/`CTRL` 按住时长，回放时 `route_plan.py` 又把 `climb`/`descend` 设为 `mode="hover"`（松开 `W` 原地悬停），叠加 `no_progress_sec=6.0` 误触发传回起点；`FlightController` 按 tick 释放 `SPACE` 会产生 `+0.4~0.5s` 过冲导致越飞越高；`flight_control.pause()` 在无活跃升降动作时仍刷屏 `altitude_pause`。
+  5. 多锚点整图跑图原先只能拆成多条独立路线，且 `routes.schema.json` 未放行 `teleportId` 与 `altitudeEvents[].duration`。
+  6. 传送面板点击前串联多次固定死等与高分辨率放大 OCR（`bigmap_locked → card_actions` 达 `6.9~9.2s`）。
+- **改动范围**：
+  - `engine/automation/core/mount_controller.py`：`frame_hook` 移到 `vision.detect()` 与二次 freshness 校验之后并补 `_check_abort()`；`target="fly"` 遇到 `unknown` 时仍按 `T` 召唤并双跳空格；双跳后按住 `SPACE` 拉升 `ascend_hold_sec`；`initial=true` 改为连续 2 帧确认；`mount_failed` 记录 `ratios`。
+  - `engine/automation/perception/mount_vision.py`：`flying_hint` 要求 `fly_box and exit_text and not walk_attack`；记录 `last_ratios`。
+  - `engine/automation/runner.py`：接入 `MountController(on_event=...)` 日志与 `beacon_teleport_handler`。
+  - `engine/automation/tasks/route_safety.py`：`start_align_timeout()` 已 `ctx.teleport_ok` 时不再覆盖为失败；Level 1 脱困在飞行段改为 `climb_over`（按住 `SPACE` 越墙）；`lost_lock_tick()` 重锁后调用 `progress.rejoin()` 向前吸附。
+  - `engine/automation/tasks/auto_route.py` & `route_v2.py`：新增 `beacon_teleport_handler` 支持每个分段 `teleportId` 自动传送并按 `(round, segment.index)` 去重（首轮第 0 段与 `start_align` 同点不重复传送）；`trigger_altitude()` 优先使用录制的 `event.duration`。
+  - `engine/automation/core/route_plan.py`：`climb` / `descend` 改为 `mode="move"`，边飞边升降不再松开 `W` 原地悬停。
+  - `engine/automation/core/flight_control.py`：仅在有活跃动作或实际松键时发送 `altitude_pause`；实时时钟模式下为升降按键增加带 token 校验的精确定时释放定时器，消除 tick 过冲。
+  - `engine/automation/core/navigator.py` & `route_recorder.py`：`RouteSegment` 新增 `teleport_id`、`AltitudeEvent` 新增 `duration`；录制循环自动通过 `GetAsyncKeyState` 监听 `SPACE`/`CTRL` 按住时长写入 `altitudeEvents`。
+  - `engine/automation/config/navigation.json`、`tasks.json` & `schemas/routes.schema.json`：`start_align_timeout_sec` 提至 `60.0`、`ascend_hold_sec` 提至 `1.0`、`frame_max_age_sec` 设为 `0.35`、`no_progress_sec` 提至 `12.0`、`corner_angle_deg=35.0`、`corner_min_distance=28.0`；schema 放行 `segments[].teleportId` 与 `altitudeEvents[].duration`。
+  - `engine/automation/core/teleport_v2.py`：缩短默认固定等待，紧框 OCR 未命中时优先走 `detect_transport_button()` 视觉兜底；帧宽 `≥ 1920` 时 OCR `effective_scale` 封顶 `1.0`（通用分辨率自适应，低分辨率保留放大）。
+  - `src/types/automation.ts`、`src/modules/automation/routeV2Codec.ts`、`RouteV2Panel.tsx`、`TaskConfigPanel.tsx`、`AutomationView.tsx`：移除其他跑图模式选项并统一默认固定飞行（`mountMode = "fly"`）；分段列表新增「段前传送」下拉框；前端类型与序列化保留 `teleportId` 与 `duration`。
+  - `engine/markers/egg-marker.png`（新建）：从用户提供的大地图截图提取蛋图标透明模板（`54×64 BGRA`），13 张无蛋实机帧误报基线最高 `0.674`（原图 `1.000`）。
+  - `engine/automation/tests/test_recovery_and_dual_channel.py` & `test_mount_and_encounter.py`：新增慢 `frame_hook` 不导致帧过期、`start_align_timeout` 不覆盖成功、`segment.teleportId` 往返与去重、`bright_walk` 不误报飞行等回归用例。
+- **测试情况**：
+  - `npm run lint`（`tsc --noEmit`）：通过（0 错误）。
+  - `node_modules\.bin\vitest.cmd run src/modules/automation/routeV2Codec.test.ts`：`6 passed`（exit code 0）。
+  - `python -B -X utf8 -m pytest -q -k "mount or flight or altitude or teleport or recovery or dual_channel or route_v2 or recorder" engine/automation/tests`：`57 passed`（exit code 0）。
+  - 后续精准释放定时器与 `rejoin` / 抽稀回归：`test_navigator.py` + `test_route_v2_recorder.py` `19 passed`；`flight/altitude/route_plan/recovery` `23 passed`（exit code 0）。
+  - 本机实机 `routes.json` 经 `load_routes()` 校验通过；日志 19→21 实测从 `69 ticks / wp14` 提升至 `274 ticks / wp62`，零 `lost_lock`、零误传回起点、零 `altitude_pause` 刷屏，点传送耗时从 `9.24s` 降至 `3.91~5.67s`。
+- **后续待办**：
+  - 实机复验 `FlightController` 定时释放后「越飞越高」是否消除及分段 `teleportId` 自动切锚点体验。
+  - 补充大世界视角带距离文字的蛋图标截图以接入实时标蛋与整图 PNG 合成。
+  - 后续通用兼容性加固：非 16:9 安全区换算、HDR/偏色下的坐骑图标模板识别、自定义键位设置。
+
+### 2026-12-19 对标 OK-AP 双通道兜底/跨地图切换/熔断恢复 + 新增「卡顿优化」模块（未发布）
+
+- **类型**：架构加固 / Bug 修复 / 新功能。
+- **背景 / 根因**：
+  1. 实机 `11_bigmap_boss_teleport.jpg` 上 OCR 将「炎鬃霸主」误识为「各炎素霸主」（`score=0.62`）、「传送」仅 `0.57`，旧 `teleport_v2.py` 使用严格全等 `==` 且未接入 `detect_transport_button()` 视觉兜底，导致误报 `card_mismatch` 或按钮未确认。
+  2. 2560×1440 黑盒帧 `20261219_063204_teleport_region_mismatch_052/ring_0000.jpg` 确认跨区域时「世界地图」按钮位于右下角 `(0.9386, 0.9582)` 而非顶部正中标题，且旧流程遇到 `open_other` 会直接停止。
+  3. 缺少全局熔断与分级恢复机制，连续异常易重复操作或卡死。
+  4. 用户需要独立的「卡顿优化」页面集中管理蓝原 PC 性能调优项与不可自动改写项说明。
+- **改动范围**：
+  - `engine/automation/core/recovery_guard.py`（新建）：实现失败三分型（`deterministic` 0 重试、`recoverable_ui` 先 `ESC` 复位最多重试 2 次、`recoverable_nav` 回锚点重试）及连续 3 次全局熔断。
+  - `engine/automation/core/teleport_v2.py`：新增 `_title_matches()` 容忍 1 个图标融合字或单字 OCR 误识并拒绝无关名称；「传送」按钮接入 `detect_transport_button()` 视觉兜底；接入 `RecoveryGuard` 与跨地图切换入口。
+  - `engine/automation/core/teleport_support.py`：新增 `_switch_region_via_world_map()`（按实机黑盒校准右下角 `(0.85, 0.84, 0.995, 0.995)`「世界地图」按钮，识别目标区域、检测未解锁并二次确认切图结果）与 `_zoom_map()`（拖图连续 2 次无效后自动滚轮缩远）。
+  - `engine/automation/perception/bigmap_locator.py`：`identify()` 在 SIFT 特征不足时新增高阈值多尺度模板兜底（`score ≥ 0.88` 且领先次优区域 `≥ 0.12`）。
+  - `engine/automation/backends/input_backend.py` & `core/exploration_session.py`：新增受焦点与会话锁保护的 `mouse_wheel(delta)` 统一滚轮接口。
+  - `engine/automation/tests/test_recovery_and_dual_channel.py`（新建）：覆盖熔断分型、标题容错/拒错、实机大地图/非地图帧双通道验证、跨地图切换与未解锁拦截、拖图无效缩远。
+  - `src-tauri/src/perf_optimizer.rs`（新建）& `lib.rs`：提供只读系统/游戏/启动器/缓存检测及 6 项可逆用户态一键优化命令（高性能电源、游戏模式、关闭后台录制、独显优先、禁用全屏优化、清理着色器缓存）。
+  - `src/modules/optimizer/PerfOptimizerView.tsx`（新建）、`src/components/Sidebar.tsx`、`src/App.tsx`、`src/types/app.ts`：侧边栏新增「卡顿优化」模块，区分「可一键优化项（含恢复默认）」与「需手动设置/无法自动修改说明（含游戏内 DLSS/FSR 建议、驱动 Smooth Motion/缓存上限、长时间游玩重启策略、启动器/悬浮窗提示与 HAGS）」。
+- **测试情况**：
+  - `python -B -X utf8 -m pytest -q engine/automation/tests tools/replay_tests`：200 passed（exit code 0），后续校准黑盒右下角按钮后 `test_recovery_and_dual_channel.py` 5 passed（exit code 0）。
+  - `round005_audit --offline --seed 505`：101 PASS / 0 FAIL / 1 NOT_RUN（exit code 0）。
+  - `ring_0000.jpg` 实机黑盒帧 OCR 验证：命中 `世界地图 score=0.80 (0.9386, 0.9582)`。
+  - `npm run lint`：exit code 0；`vite build`：exit code 0（`PerfOptimizerView` 已打包）。
+- **后续待办**：待用户在实机验证跨地图自动切换（弗利斯 → 新芽山谷路线 9）、单轮菜鸡及「卡顿优化」页各按钮实际反馈。
+
+### 2026-12-18 ROUND-004 星彩地图标记、带日期快照与星彩日历（未发布）
+
+- **类型**：新功能 / 自动化与数据可视化。
+- **背景 / 根因**：跑图遇闪时只保留屏幕检测框与告警，没有把 8192 地图定位坐标持久化；任务结束后缺少可回看的日期地图快照，星彩日历也只能看到次数。
+- **改动范围**：
+  - `engine/automation/core/star_markers.py`：新增星彩坐标采集、04:00 游戏日计算、事件载荷补全、SQLite 镜像写入（120 单位 / 60 秒去重）与单轮收集器。
+  - `engine/automation/runner.py`、`runner_support.py`、`tasks/auto_shiny.py`：`_star_hook`、`_mount_star_hook` 与刷闪任务接入定位坐标（`ctx.pose` / `locator.last_fix()`），任务结束按条件生成快照并通过管道发送 `star_snapshot`。
+  - `engine/automation/core/star_snapshot.py`：使用真实离线底图合成路线轨迹、紫金星标、日期与生成时间水印 PNG；缺少中文字体时回退英文，缺少底图时回退网格画布。
+  - `src-tauri/src/db.rs`、`models.rs`、`star_snapshots.rs`、`session_commands.rs`、`lib.rs`：幂等迁移 `star_map_markers` / `star_calendar_snapshots`，新增五个 Tauri 命令、告警/快照事件落库与广播，以及快照读取的目录穿越校验。
+  - `src/modules/map/MapAssistantView.tsx`、`mapCanvasRenderer.ts`：当前地区绘制紫金星彩标记、淡紫金光环与悬浮/点击提示，提供「显示星彩标记」开关和「清空今日标记」。
+  - `src/modules/kibo/StarCalendarView.tsx` 及子组件：日期行显示「含地图」徽标，下方展示当天快照缩略图、高清放大弹窗和打开本地快照文件夹入口。
+  - `engine/automation/tests/test_star_snapshot.py`：覆盖真实底图合成、0/多标记边界、04:00 游戏日、去重落库与钩子定位载荷。
+- **关键决策 / 复用**：复用现有 `public/map-assets/overview/*.webp` 底图、`engine/markers/rare-starcolor-lavender.png` 与 `/icons/starcolor-marker.png`；感知目录保持无键鼠输入调用；未引入新依赖。
+- **影响与风险**：Rust 数据库结构升级为 schema_version 10，旧表与既有单测保持兼容；星彩地图快照仅在桌面端写入真实目录，浏览器预览模式返回空列表。
+- **测试情况**：
+  - `python -X utf8 -m pytest engine/automation/tests tools/replay_tests -q`：122 passed（exit code 0）。
+  - `npm run lint`：exit code 0，`tsc --noEmit` 无错误。
+  - `node_modules\.bin\vitest.cmd run --maxWorkers=3 --minWorkers=1`：16 files / 68 tests passed（exit code 0）。
+  - `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib`：32 passed / 0 failed / 2 ignored，编译阶段 0 warnings（exit code 0）。
+- **后续待办**：在目标机实跑一轮路线/刷闪任务，确认星彩标记落点、本地快照文件及星彩日历缩略图展示符合预期。
+
+### 2026-12-18 ROUND-003 真实游戏帧标定与回归（未发布）
+
+- **类型**：感知标定 / 自动化测试。
+- **背景 / 根因**：旧 mount / collect / loading 感知几何与阈值来自旧引擎合成画面，在真实 1920×1080 HUD 下 mount 与 encounter 失效，真实传送加载画面（深青横幅）也未识别。
+- **改动范围**：
+  - `engine/automation/config/navigation.json`：按 13 张真实帧重标 mount 右侧快捷键/右下技能栏 ROI 与白字比例阈值、collect 白色胶囊+`[F]` 键区 ROI，并收紧 skip 白块误报区间。
+  - `engine/automation/config/combat.json`：新增真实加载深青横幅/无图标特征、精英横向红血条搜索区、近怪铭牌目标特征及阈值。
+  - `engine/automation/perception/`：`mount_vision.py` 新增 `inspect` 与多特征分类；`combat_hud.py` 新增真实加载、精英血条、目标铭牌与 `detect_combat_target`；`encounter_vision.py` 接入 `combat_target`；`nav_vision.py` 扩展交互提示胶囊+键区；新增 `map_button_vision.py`。
+  - `engine/automation/config/tasks.json` / `core/map_teleport.py`：标定右侧传送按钮 ROI、默认坐标并加入视觉兜底，保留追踪+确认弹窗分支。
+  - `engine/automation/tests/` 与 `tools/replay_tests/`：同步旧合成帧到真实 HUD 几何，新增 `test_real_game_frames.py` 覆盖 13 张真实帧。
+  - `docs/AUTOMATION_UPGRADE_HANDOFF.md`：补充 `bg_probe_game.json` 实机探针结论与真实帧标定记录。
+- **关键决策 / 复用**：沿用配置驱动、纯 OpenCV 与共享帧总线，感知目录不导入任何输入/抓屏模块；保留 legacy 血条与追踪弹窗路径，不引入新依赖。
+- **影响与风险**：真机判据基于当前 16:9 1920×1080 HUD；其他分辨率/UI 缩放仍需实机复测。真实抓屏探针确认遮挡下 WGC 满帧，但真实输入/独立桌面游戏渲染与完整跑图 KPI 尚未实测。
+- **测试情况**：
+  - `python -X utf8 -m pytest engine/automation/tests tools/replay_tests -q`：114 passed（exit code 0）；其中 `test_real_game_frames.py` 7 passed。
+  - `npm run lint`：exit code 0，`tsc --noEmit` 无错误。
+  - `node_modules\.bin\vitest.cmd run --maxWorkers=3 --minWorkers=1`：16 files / 68 tests passed（exit code 0）。
+  - `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib`：29 passed / 0 failed / 2 ignored，编译阶段 0 warnings（exit code 0）。
+- **后续待办**：在目标机用真实游戏复跑 15 分钟路线 10 轮、Boss 20 轮与失焦窗口输入/隔离桌面渲染 KPI。
+
+### 2026-12-13 家园派驻：从主菜单自动进入家园中枢并修正误导报错（未发布）
+
+- **类型**：Bug 修复 / 可用性。
+- **背景 / 根因**：用户在 Esc 主菜单点「一键派驻」，旧 `Session.enter()` 只在左上角 OCR 读到「家园中枢」时才点「奇波管理」；主菜单不满足这个条件，于是直接去读人数，读不到就抛 `劳作管理人数校验失败（预期 None，读到 None）`，既没导航也没告诉用户该停在哪。
+- **改动范围**：
+  - `engine/homestead_dispatch.py`：`Reader` 新增 `lines/find_text`（区域 OCR + 全屏回退）；`enter()` 改为用「奇波管理」入口判断页面，找不到就自动点底部「家园中枢」并等待入口出现，再点入口；等待「劳作管理」最多约 3 秒，超时报当前界面；`verify()` 初次读不到人数时给出可操作提示，不再输出 `预期 None`。
+  - `src/modules/autotask/DispatchPanel.tsx`：提示改为「停在主菜单或家园中枢即可启动，任务会自动进入奇波管理」。
+- **关键决策 / 复用**：入口定位改用 OCR 文本 + 点击文字上方 32px（图标区），保留全屏回退以兼容 UI 改版；未改变派驻/撤回/选人的业务逻辑。
+- **影响与风险**：只影响进入阶段；若游戏停在大世界或其它菜单，会明确提示先回主菜单/家园中枢，而不是静默失败。OCR 在极低分辨率或非 16:9 下仍可能定位失败，会给出当前界面标题。
+- **测试情况**：
+  - `python -m py_compile engine/homestead_dispatch.py` 通过。
+  - 用 2560×1440 的真实主菜单截图离线验证：`find_text("家园中枢")` 命中 `(686,1326,172,35) score 0.94`；主菜单上不会误命中「奇波管理」。
+  - 0.2.12 安装目录与 0.2.13 测试包的 `engine/homestead_dispatch.py` 已热替换并验证可导入。
+- **后续待办**：实机从 Esc 主菜单点「仅扫描预览」，确认自动进入家园中枢 → 奇波管理 → 读到人数；若仍失败，按新错误里的“当前界面”继续定位。
+
+### 2026-12-13 抽卡通道 1 一键从小助手获取（未发布）
+
+- **类型**：新功能 / 流程集成。
+- **背景 / 根因**：通道 1 原先只在检测到 `%LOCALAPPDATA%\BlueStarHelper\Backups` 里的 JSON 后给一个导入按钮，用户仍要手动打开小助手、采集、导出、再回来点。用户希望把「从小助手拿 JSON」这一步直接接进通道 1。
+- **改动范围**：
+  - `src-tauri/src/lib.rs`：新增 `find_gacha_helper` / `launch_gacha_helper`。只从 `%LOCALAPPDATA%\蓝色星原小助手\blue-star-helper.exe` 等固定位置查找，不接受前端传路径；`spawn` 遇到 740 时用 `ShellExecuteW("runas")` 触发 UAC。
+  - `src-tauri/src/models.rs`、`src/types/gacha.ts`、`src/services/gachaBridge.ts`：`GachaHelperInfo` 与两个桥接方法。
+  - `src/modules/gacha/GachaAnalyzerView.tsx`：新增「从小助手获取」按钮；启动后每 2 秒扫描备份目录，检测到新文件或同文件改写即自动导入，10 分钟超时，可取消。
+  - `src/utils/helperBackup.ts`（+ 3 项测试）：备份快照与「新增/改写」判定。
+  - `README.md`：抽卡通道 1 补充一键获取；隐私段落改为「识别基于截图；一键获取由已安装小助手完成游戏会话中继，APtools 自身只读 JSON、不抓包」。
+- **关键决策 / 复用**：不在 APtools 内复刻 WinDivert + KCP 中继（要带内核驱动、管理员权限和官方会话密钥协商，且与现有隐私承诺冲突），改为复用本机已安装的小助手，APtools 只做编排和导入。
+- **影响与风险**：未安装小助手时按钮只给出提示；小助手若只采集不自动落盘，需要用户在小助手里点一次保存；UAC 取消时返回明确错误。
+- **测试情况**：
+  - `npm run lint` 通过；`vitest run` 14 个文件 54 项通过（新增 3 项备份判定用例）。
+  - `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml --lib` 18 项通过、2 项联网忽略。
+  - 实机待验证：启动小助手 → 游戏内采集 → 自动导入。
+- **后续待办**：确认小助手采集完成后是否自动写 `Backups`；如需彻底免开小助手，需单独立项复刻会话中继。
+
+### 2026-12-13 大地图叠层逐帧 3-DOF 跟踪与位姿锁定（未发布）
+
+- **类型**：稳定性优化。
+- **背景 / 根因**：按 M 打开大地图后，叠加路线随缩放漂移。旧链路只对相邻帧做 `phaseCorrelate` 平移；缩放仅在 ORB 对齐失败时用 `0.72–1.35` 七档模板倍率兜底，span 只能跳档；跟踪循环 20Hz（`TRACK_PERIOD=0.05`），overlay 再做约 29ms 指数平滑，缩放时线和地图不同步。
+- **改动范围**：
+  - `engine/live_tracker.py`：新增 `BigMapAligner.track_motion()`——中央地图 ROI 稀疏 LK + 前后向校验 + `estimateAffinePartial2D`，逐帧求缩放/平移，失败时回退原平移与模板路径；新增 `BigMapStabilizer`——静止 1.2px 死区锁定、连续同向趋势提前解锁、移动 1:1 直通、停手 9 帧重锁；大地图打开时采样周期 50ms → 33ms（`BIGMAP_TRACK_PERIOD`）。
+  - `src/modules/map/MapOverlayView.tsx`：前端插值时间常数 29ms → 16ms，避免叠层慢半拍。
+  - `tools/bigmap_track_test.py`：用离线 d8 地图合成视口的回归脚本。
+  - `package.json` / `Cargo.toml` / `tauri.conf.json`：0.2.13。
+- **关键决策 / 复用**：保留原 `track_pan_delta`、`track_zoom_local`、ORB `align` 作为兜底，不删除旧路径；路线仍存 8192 原生坐标，未改数据格式。
+- **影响与风险**：LK 在低纹理或大量动画图标处可能失败，此时回退旧链路；静止锁定会在慢速拖动时产生 ≤1.2px 的吸附感。实机需验证 16:9/超宽屏、UI 缩放和边缘地形。
+- **测试情况**：
+  - `python -B tools/bigmap_track_test.py`：34/34 帧跟踪成功，缩放误差 0.128%、中心误差 0.643%；静止锁定 1 个位姿；移动 12/12 直通；停手后重锁。
+  - `npm run lint` 通过；`vitest run` 13 个文件 51 项通过。
+  - `npm run tauri build -- --no-bundle` 通过；0.2.13 测试包结构自检通过，仅 `APtools.exe` 与 `engine/live_tracker.py` 相对 0.2.12 变化。
+- **后续待办**：实机按 M 拖动/滚轮缩放对照路线贴合度；确认无小地图定位回归后再决定是否发版。
 
 ### v0.2.12 · 2026-12-13
 

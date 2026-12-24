@@ -42,11 +42,15 @@ class RouteContext:
     locate_started_at: float = 0.0
     start_aligned: bool = False
     teleport_to_start: bool = False
+    restart_after_landing: bool = False
+    restart_round: int = -1
     prepared_segment_key: tuple | None = None
     pending_segment_action: tuple | None = None
     completed_action_keys: set = field(default_factory=set)
     altitude_done: set = field(default_factory=set)
     active_segment_pos: int = 0
+    segment_escape_counts: dict = field(default_factory=dict)
+    segment_recovery_target: tuple | None = None
     action_controller: str = "none"
     action_started_at: float = 0.0
     action_result: str = ""

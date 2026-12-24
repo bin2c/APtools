@@ -7,9 +7,12 @@ import re
 from typing import Any, Callable
 
 from .boss_engagement import BossTarget, EngagementTracker, canonical_name
+from .boss_io import is_backend_foreground, wait_for_focus
 from .contracts import wrap_deg
 from .config_schema import default_store
+from ..backends.input_backend import InputBackendError
 from ..perception.combat_flash import read_combat_flash
+from ..perception.combat_hud import DEFAULT_WIPE_REVIVE_POS
 from ..perception.team_portraits import detect_slot_character
 from ..perception.xiaoyu_fan import read_xiaoyu_fan
 
@@ -49,6 +52,64 @@ def _read_name(frame: Any, ocr: Any, target: BossTarget, known_names: tuple[str,
                 if k_norm and (clean == k_norm or k_norm in clean or clean.endswith(k_norm)):
                     return k_norm
     return None
+
+
+def _click_revive_and_wait(*, bus: Any, backend: Any, hud: Any, ocr: Any, revive_pos: tuple[float, float],
+                           last_seq: int, stop_event: Any, session: Any,
+                           clock: Callable[[], float], sleep: Callable[[float], None],
+                           report: Callable[[str, dict], None]) -> tuple[bool, int]:
+    """Click the normalized '复苏' capsule button on the CHALLENGE FAILED screen and wait for revival."""
+    rx, ry = float(revive_pos[0]), float(revive_pos[1])
+    backend.emergency_stop()
+    report(
+        f"检测到全灭（CHALLENGE FAILED），点击「复苏」({rx:.3f}, {ry:.3f}) 并等待复活加载",
+        {"state": "party_wiped", "revivePos": [round(rx, 4), round(ry, 4)]},
+    )
+    clicked = False
+    for attempt in range(2):
+        if stop_event.is_set() or (session is not None and session.cancelled):
+            break
+        wait_for_focus(backend, stop_event=stop_event, session=session, clock=clock, sleep=sleep)
+        if stop_event.is_set() or (session is not None and session.cancelled):
+            break
+        try:
+            backend.click_normalized(rx, ry, button="left", hold=0.06)
+            clicked = True
+        except InputBackendError:
+            wait_for_focus(backend, stop_event=stop_event, session=session, clock=clock, sleep=sleep)
+            continue
+        except Exception:
+            break
+        # Give UI a moment to respond; if wipe screen is still visible after 1.4s, click once more.
+        settle_until = clock() + (1.4 if attempt == 0 else 10.0)
+        still_wiped = False
+        while clock() < settle_until:
+            if stop_event.is_set() or (session is not None and session.cancelled):
+                return clicked, last_seq
+            paused = wait_for_focus(backend, stop_event=stop_event, session=session, clock=clock, sleep=sleep)
+            if paused > 0:
+                settle_until += paused
+                continue
+            frame = bus.wait_next(last_seq, timeout=0.1)
+            if frame is None:
+                sleep(0.05)
+                continue
+            last_seq = int(frame.seq)
+            if hud.is_loading_or_transition(frame.image):
+                still_wiped = False
+                # Loading started: extend wait briefly for loading to finish
+                if attempt == 0:
+                    settle_until = max(settle_until, clock() + 8.0)
+                continue
+            wipe_check = hud.detect_wipe_screen(frame.image, ocr=ocr) if hasattr(hud, "detect_wipe_screen") else {"wiped": False}
+            if wipe_check.get("wiped"):
+                still_wiped = True
+                continue
+            # Neither loading nor wipe screen: revival completed!
+            return clicked, last_seq
+        if not still_wiped:
+            return clicked, last_seq
+    return clicked, last_seq
 
 
 def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracker: EngagementTracker,
@@ -109,11 +170,72 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
     portrait_next_at = started
     missing_since: float | None = None
     identity_unknown_since: float | None = None
+    not_spawned_since: float | None = None
+    last_wipe_ocr_at = started - 2.0
+    last_esc_check_at = started - 3.0
+    no_party_since: float | None = None
+    revive_clicked = False
     killed = False
     reason = "timeout"
+
+    def _shift_timers(paused_sec: float) -> None:
+        nonlocal started, last_name_at, last_lock_at, last_dodge_at, next_action_at, next_switch_at
+        nonlocal slot_entered_at, last_q, last_r_any, vanished_since, last_boss_bar_at, last_flash_at
+        nonlocal next_step_in_at, next_sweep_at, xiaoyu_burst_until, xiaoyu_next_heavy, xiaoyu_bond_end
+        nonlocal portrait_next_at, missing_since, identity_unknown_since, not_spawned_since, last_wipe_ocr_at, last_esc_check_at, no_party_since
+        started += paused_sec
+        last_name_at += paused_sec
+        last_lock_at += paused_sec
+        last_dodge_at += paused_sec
+        next_action_at += paused_sec
+        next_switch_at += paused_sec
+        slot_entered_at += paused_sec
+        last_q += paused_sec
+        last_r_any += paused_sec
+        last_boss_bar_at += paused_sec
+        last_flash_at += paused_sec
+        next_step_in_at += paused_sec
+        next_sweep_at += paused_sec
+        xiaoyu_next_heavy += paused_sec
+        portrait_next_at += paused_sec
+        last_wipe_ocr_at += paused_sec
+        last_esc_check_at += paused_sec
+        for k in last_e:
+            last_e[k] += paused_sec
+        for k in last_r:
+            last_r[k] += paused_sec
+        if vanished_since is not None:
+            vanished_since += paused_sec
+        if missing_since is not None:
+            missing_since += paused_sec
+        if identity_unknown_since is not None:
+            identity_unknown_since += paused_sec
+        if not_spawned_since is not None:
+            not_spawned_since += paused_sec
+        if no_party_since is not None:
+            no_party_since += paused_sec
+        if math.isfinite(xiaoyu_burst_until):
+            xiaoyu_burst_until += paused_sec
+        if math.isfinite(xiaoyu_bond_end):
+            xiaoyu_bond_end += paused_sec
+        if getattr(tracker, "state", None) is not None and getattr(tracker.state, "last_progress_at", None) is not None:
+            tracker.state.last_progress_at += paused_sec
+
     while not stop_event.is_set() and clock() - started < max_duration_sec:
         if session is not None and session.cancelled:
             break
+        paused_sec = wait_for_focus(
+            backend,
+            stop_event=stop_event,
+            session=session,
+            clock=clock,
+            sleep=sleep,
+            on_pause=lambda: report("游戏窗口失焦，战斗已自动暂停，切回窗口后将无缝继续", {"focusLost": True}),
+            on_resume=lambda dt: report(f"游戏窗口已切回前台，恢复自动战斗（暂停 {dt:.1f}s）", {"focusResumed": True, "pausedSec": round(dt, 2)}),
+        )
+        if paused_sec > 0.0:
+            _shift_timers(paused_sec)
+            continue
         frame = bus.wait_next(last_seq, timeout=0.08)
         if frame is None:
             sleep(0.01)
@@ -127,29 +249,100 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
             backend.emergency_stop()
             missing_since = None
             vanished_since = None
+            no_party_since = None
             last_boss_bar_at = now
             continue
-        seen_alive_slots.update(snap.party.get("alive_slots_raw", ()))
+        alive_raw = snap.party.get("alive_slots_raw", ())
+        seen_alive_slots.update(alive_raw)
+        boss_present_fast = bool(snap.boss.get("present"))
+        if alive_raw or boss_present_fast:
+            no_party_since = None
+        elif no_party_since is None:
+            no_party_since = now
+        wipe_info = getattr(snap, "wipe", None) or {}
+        should_ocr_wipe = (
+            not wipe_info.get("wiped")
+            and ocr is not None
+            and hasattr(hud, "detect_wipe_screen")
+            and (
+                snap.death
+                or (
+                    bool(seen_alive_slots)
+                    and no_party_since is not None
+                    and now - no_party_since >= 1.5
+                    and now - last_r_any >= 2.5
+                    and now - last_wipe_ocr_at >= 1.2
+                )
+            )
+        )
+        if should_ocr_wipe:
+            last_wipe_ocr_at = now
+            wipe_info = hud.detect_wipe_screen(frame.image, ocr=ocr, party=snap.party, boss=snap.boss)
+        elif wipe_info.get("wiped") and ocr is not None and hasattr(hud, "detect_wipe_screen") and now - last_wipe_ocr_at >= 0.8:
+            last_wipe_ocr_at = now
+            ocr_wipe = hud.detect_wipe_screen(frame.image, ocr=ocr, party=snap.party, boss=snap.boss)
+            if ocr_wipe.get("wiped"):
+                wipe_info = ocr_wipe
+        if wipe_info.get("wiped"):
+            revive_pos = wipe_info.get("revive_pos") or DEFAULT_WIPE_REVIVE_POS
+            revive_clicked, last_seq = _click_revive_and_wait(
+                bus=bus, backend=backend, hud=hud, ocr=ocr, revive_pos=revive_pos,
+                last_seq=last_seq, stop_event=stop_event, session=session,
+                clock=clock, sleep=sleep, report=report,
+            )
+            reason = "party_wiped"
+            break
         if snap.death:
             backend.emergency_stop()
             reason = "player_dead"
             break
+        # Auto-dismiss accidental ESC pause menu if party HUD disappeared without wipe/loading/ult.
+        if (
+            not alive_raw
+            and not boss_present_fast
+            and not wipe_info.get("wiped")
+            and ocr is not None
+            and no_party_since is not None
+            and now - no_party_since >= 2.5
+            and now - last_r_any >= 3.0
+            and now - last_esc_check_at >= 2.0
+            and getattr(frame, "image", None) is not None
+            and float(frame.image.std()) >= 8.0
+        ):
+            last_esc_check_at = now
+            try:
+                esc_res = ocr.recognize_region(frame.image, (0.02, 0.05, 0.98, 0.95), scale=1.0)
+                esc_texts = [re.sub(r"\s+", "", str(it.get("text", ""))) for it in (esc_res.get("lines") or [])]
+                esc_joined = " ".join(esc_texts)
+                strong_esc = any(k in esc_joined for k in ("退出游戏", "退出登录", "返回登录", "系统设置"))
+                menu_hits = sum(1 for k in ("编队", "背包", "角色", "设置", "图鉴", "邮件", "公告", "拍照") if k in esc_joined)
+                if strong_esc or menu_hits >= 3:
+                    report("检测到游戏打开了 ESC 菜单，自动按 ESC 关闭并继续任务", {"escMenuDismissed": True})
+                    backend.tap_key("ESC", hold=0.06)
+                    sleep(0.45)
+                    no_party_since = None
+                    continue
+            except Exception:
+                pass
         try:
             locked, _ratio = encounter.detect_lock_marker(frame.image)
         except Exception:
             locked = False
-        if now - last_name_at >= 0.35:
+        boss_present = bool(snap.boss.get("present"))
+        if boss_present:
+            last_boss_bar_at = now
+        name_interval = 0.35 if (boss_present or locked) else 2.0
+        if now - last_name_at >= name_interval:
             last_name_at = now
             if name_provider is not None:
                 try:
                     target_name = name_provider(frame)
                 except Exception:
                     target_name = None
-            else:
+            elif boss_present or locked:
                 target_name = _read_name(frame, ocr, target, known_names)
-        boss_present = bool(snap.boss.get("present"))
-        if boss_present:
-            last_boss_bar_at = now
+            else:
+                target_name = None
         hp = float(snap.boss.get("hp_ratio")) if boss_present and snap.boss.get("hp_ratio") is not None else None
         death_evidence = False
         if not boss_present and tracker.state.target_seen and tracker.state.min_hp is not None \
@@ -186,6 +379,40 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
             backend.emergency_stop()
             reason = "target_mismatch"
             break
+        if event.state == "not_spawned":
+            if not_spawned_since is None:
+                not_spawned_since = now
+            if not locked and sweep_steps < 12 and now >= next_sweep_at:
+                sweep_steps += 1
+                next_sweep_at = now + 0.45
+                try:
+                    backend.move_rel(360, 0)
+                    backend.click("middle", hold=float(boss_cfg.get("engage", {}).get("lock_click_hold_sec", 0.04)))
+                    tracker.notify_lock_clicked(now)
+                except Exception:
+                    backend.emergency_stop()
+                if sweep_steps == 1:
+                    report(f"未见 {target.name} 血条，正在旋转 360° 搜寻并锁定目标…",
+                           {"state": "not_spawned", "sweep": sweep_steps})
+            elif not locked and step_in_count < 4 and now >= next_step_in_at:
+                step_in_count += 1
+                next_step_in_at = now + 2.0
+                try:
+                    backend.tap_key("W", hold=0.55)
+                    backend.click("middle", hold=float(boss_cfg.get("engage", {}).get("lock_click_hold_sec", 0.04)))
+                    tracker.notify_lock_clicked(now)
+                except Exception:
+                    backend.emergency_stop()
+            engage_timeout = max(12.0, min(20.0, float(boss_cfg.get("engage_grace_sec", 15.0))))
+            if now - not_spawned_since >= engage_timeout:
+                backend.emergency_stop()
+                report(f"搜寻 {engage_timeout:.0f} 秒未发现 {target.name}，退出本轮避免卡死",
+                       {"state": "not_spawned", "elapsed": round(now - not_spawned_since, 1)})
+                reason = "not_spawned"
+                break
+            continue
+        else:
+            not_spawned_since = None
         if event.state == "identity_unknown":
             if identity_unknown_since is None:
                 identity_unknown_since = now
@@ -352,6 +579,73 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                 combo += 1
                 next_action_at = now + 0.45
                 continue
+            # 米蒂（移植 OK-AP）：E -> Q -> 长按重击 1.4s 叠雷印记 -> R 全队超限会心 -> 立刻切主 C
+            if spec == "char:mitty":
+                if "E" not in used and now - last_e[current_slot] >= 3.0:
+                    backend.tap_key("E", hold=0.08)
+                    last_e[current_slot] = now; used.add("E"); casts["skill"] += 1
+                    next_action_at = now + 0.35
+                    continue
+                if "Q" not in used and now - last_q >= 4.0:
+                    backend.tap_key("Q", hold=0.08)
+                    last_q = now; used.add("Q"); casts["kibo"] += 1
+                    next_action_at = now + 0.25
+                    continue
+                if "mitty_heavy" not in used:
+                    backend.click("left", hold=1.40)
+                    used.add("mitty_heavy")
+                    combo += 1
+                    next_action_at = now + 0.30
+                    continue
+                if "R" not in used and now - last_r[current_slot] >= 8.0:
+                    backend.tap_key("R", hold=0.08)
+                    last_r[current_slot] = now; last_r_any = now; used.add("R"); casts["ult"] += 1
+                    next_action_at = now + 0.85
+                    continue
+                simple_idx = (simple_idx + 1) % len(active_cycle)
+                if simple_idx == 0:
+                    rotation_number += 1
+                used.clear(); slot_attacks = 0; next_action_at = now + 0.12
+                continue
+            # 末音（移植 OK-AP）：Q -> A*3 -> E -> A*3 -> R(重置E) -> E -> A*3；无大招时多打一轮 E -> A*5
+            if spec == "char:morwyn":
+                if "Q" not in used and now - last_q >= 4.0:
+                    backend.tap_key("Q", hold=0.08)
+                    last_q = now; used.add("Q"); casts["kibo"] += 1
+                    next_action_at = now + 0.25
+                    continue
+                if slot_attacks < 3:
+                    backend.click("left", hold=float(rotation.get("light_hold_sec", 0.06)))
+                    slot_attacks += 1; combo += 1; next_action_at = now + 0.18
+                    continue
+                if "E1" not in used and now - last_e[current_slot] >= 2.5:
+                    backend.tap_key("E", hold=0.08)
+                    last_e[current_slot] = now; used.add("E1"); casts["skill"] += 1
+                    next_action_at = now + 0.35
+                    continue
+                if slot_attacks < 6:
+                    backend.click("left", hold=float(rotation.get("light_hold_sec", 0.06)))
+                    slot_attacks += 1; combo += 1; next_action_at = now + 0.18
+                    continue
+                if "R" not in used and now - last_r[current_slot] >= 8.0:
+                    backend.tap_key("R", hold=0.08)
+                    last_r[current_slot] = now; last_r_any = now; used.add("R"); casts["ult"] += 1
+                    next_action_at = now + 0.55
+                    continue
+                if "E2" not in used:
+                    backend.tap_key("E", hold=0.08)
+                    last_e[current_slot] = now; used.add("E2"); casts["skill"] += 1
+                    next_action_at = now + 0.35
+                    continue
+                if slot_attacks < (10 if "R" in used else 11):
+                    backend.click("left", hold=float(rotation.get("light_hold_sec", 0.06)))
+                    slot_attacks += 1; combo += 1; next_action_at = now + 0.18
+                    continue
+                simple_idx = (simple_idx + 1) % len(active_cycle)
+                if simple_idx == 0:
+                    rotation_number += 1
+                used.clear(); slot_attacks = 0; next_action_at = now + 0.12
+                continue
             if "E" not in used and now - last_e[current_slot] >= 3.0:
                 backend.tap_key("E", hold=0.08)
                 last_e[current_slot] = now; used.add("E"); casts["skill"] += 1
@@ -369,8 +663,30 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                 last_q = now; used.add("Q"); casts["kibo"] += 1
                 next_action_at = now + 0.25
                 continue
-            # 源千代：放完技能后先重击一下，然后一直平 A
-            if spec == "char:minamoto_chiyo" and "post_skill_heavy" not in used:
+            # 米砂（移植 OK-AP）：放完 E/R/Q 后长按重击 0.65s 聚怪挂风印记后立刻切人
+            if spec == "char:metsa":
+                if "metsa_heavy" not in used:
+                    backend.click("left", hold=0.65)
+                    used.add("metsa_heavy"); combo += 1; next_action_at = now + 0.35
+                    continue
+                simple_idx = (simple_idx + 1) % len(active_cycle)
+                if simple_idx == 0:
+                    rotation_number += 1
+                used.clear(); slot_attacks = 0; next_action_at = now + 0.12
+                continue
+            # 寒悠悠：放完技能后长按重击 0.8s 挂火印记聚怪后立刻切主 C
+            if spec == "char:han_youyou":
+                if "hyy_heavy" not in used:
+                    backend.click("left", hold=0.80)
+                    used.add("hyy_heavy"); combo += 1; next_action_at = now + 0.30
+                    continue
+                simple_idx = (simple_idx + 1) % len(active_cycle)
+                if simple_idx == 0:
+                    rotation_number += 1
+                used.clear(); slot_attacks = 0; next_action_at = now + 0.12
+                continue
+            # 源千代 / 夏儿 / 忒拉拉 / 破防位：放完技能后补一次重击再打普攻
+            if spec in ("char:minamoto_chiyo", "char:shalle", "char:terara", "char:abby", "char:lan_xiangzi", "char:faridah", "char:peipei") and "post_skill_heavy" not in used:
                 backend.click("left", hold=heavy_hold)
                 used.add("post_skill_heavy")
                 combo += 1
@@ -426,6 +742,10 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                     next_action_at = now + 0.30
                     slot_attacks += 1
                     continue
+            elif spec in ("char:maple", "char:starborn", "char:cathbelle", "char:luruka", "char:anais",
+                          "char:katalua", "char:lily", "char:nono", "char:pengpeng", "char:symphoria"):
+                # 速切增幅/辅助位：技能放完只补 2 下普攻立刻把站场时间让给主 C
+                target_attacks = 2
             else:
                 target_attacks = 8 if current_slot == 1 else 4
             if slot_attacks < target_attacks:
@@ -536,12 +856,17 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
         reason = "stopped"
     backend.emergency_stop()
     dead_slots: set[int] = set()
-    if seen_alive_slots and reason != "stopped":
+    if seen_alive_slots and reason not in ("stopped", "party_wiped", "player_dead"):
         # Only check slots previously seen alive, so unused slots do not trigger recovery.
         sample_at = clock()
         samples = 0
-        deadline = sample_at + 0.9
+        deadline = sample_at + 1.2
         while clock() < deadline and not stop_event.is_set() and not (session and session.cancelled):
+            paused_sec = wait_for_focus(backend, stop_event=stop_event, session=session, clock=clock, sleep=sleep)
+            if paused_sec > 0.0:
+                deadline += paused_sec
+                sample_at += paused_sec
+                continue
             frame = bus.wait_next(last_seq, timeout=0.08)
             if frame is None:
                 sleep(0.01)
@@ -553,7 +878,26 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
             if snap.loading:
                 samples = 0
                 continue
-            missing = seen_alive_slots - set(snap.party.get("alive_slots_raw", ()))
+            wipe_after = getattr(snap, "wipe", None) or {}
+            if not wipe_after.get("wiped") and not snap.party.get("alive_slots_raw") and ocr is not None and hasattr(hud, "detect_wipe_screen"):
+                wipe_after = hud.detect_wipe_screen(frame.image, ocr=ocr, party=snap.party, boss=snap.boss)
+            if wipe_after.get("wiped"):
+                revive_pos = wipe_after.get("revive_pos") or DEFAULT_WIPE_REVIVE_POS
+                revive_clicked, last_seq = _click_revive_and_wait(
+                    bus=bus, backend=backend, hud=hud, ocr=ocr, revive_pos=revive_pos,
+                    last_seq=last_seq, stop_event=stop_event, session=session,
+                    clock=clock, sleep=sleep, report=report,
+                )
+                reason = "party_wiped"
+                killed = False
+                dead_slots.clear()
+                break
+            alive_now = set(snap.party.get("alive_slots_raw", ()))
+            if not alive_now:
+                # Transient full HUD hide (e.g. kill cam / cutscene); wait for HUD to return.
+                samples = 0
+                continue
+            missing = seen_alive_slots - alive_now
             dead_slots = missing if samples == 0 else dead_slots & missing
             samples += 1
             sample_at = clock() + 0.18
@@ -561,5 +905,7 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                 break
         if samples < 3:
             dead_slots.clear()
-    return {"dead_slots": sorted(dead_slots), "victory": bool(killed), "reason": reason, "duration": round(clock() - started, 2), **casts,
+    return {"dead_slots": sorted(dead_slots), "victory": bool(killed), "reason": reason,
+            "wiped": reason == "party_wiped", "revive_clicked": bool(revive_clicked),
+            "duration": round(clock() - started, 2), **casts,
             "tracker_state": tracker.state.state, "kill_confirmed": killed}

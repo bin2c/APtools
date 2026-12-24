@@ -306,7 +306,8 @@ class SteeringController:
         desired_deg = max(-limit, min(limit, desired_deg))
         exact_counts = desired_deg / max(1e-6, self.gain) + self._fractional
         counts = int(math.trunc(exact_counts))
-        counts = max(-self.max_counts, min(self.max_counts, counts))
+        cap = min(self.max_counts, 240) if mode == "fly" else self.max_counts
+        counts = max(-cap, min(cap, counts))
         self._fractional = exact_counts - counts
         if counts == 0 and abs(error) > self.deadband:
             self._fractional = max(-2.0, min(2.0, self._fractional))

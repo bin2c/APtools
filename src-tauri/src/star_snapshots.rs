@@ -1,15 +1,25 @@
 //! Star-map markers, dated snapshot metadata and safe snapshot-file access.
 
 use crate::db::current_game_day_bjt;
-use crate::models::{StarCalendarSnapshot, StarMapMarker};
+use crate::models::{StarCalendarSnapshot, StarMapMarker, StarSnapshotDirInfo};
 use crate::AppState;
 use base64::Engine as _;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-fn snapshot_root(state: &AppState) -> PathBuf {
+fn default_snapshot_root(state: &AppState) -> PathBuf {
     state.data_dir.join("star_snapshots")
+}
+
+fn snapshot_root(state: &AppState) -> PathBuf {
+    if let Some(custom) = state.db.get_star_snapshot_dir() {
+        let p = PathBuf::from(custom);
+        if p.is_absolute() {
+            return p;
+        }
+    }
+    default_snapshot_root(state)
 }
 
 fn string_field(value: &Value, key: &str) -> String {
@@ -97,7 +107,78 @@ pub fn read_star_snapshot_data_url(
     state: State<'_, AppState>,
     file_path: String,
 ) -> Result<String, String> {
-    read_snapshot_data_url_at(&snapshot_root(&state), &file_path)
+    let primary = snapshot_root(&state);
+    if let Ok(url) = read_snapshot_data_url_at(&primary, &file_path) {
+        return Ok(url);
+    }
+    let fallback = default_snapshot_root(&state);
+    if fallback != primary {
+        if let Ok(url) = read_snapshot_data_url_at(&fallback, &file_path) {
+            return Ok(url);
+        }
+    }
+    read_snapshot_data_url_at(&primary, &file_path)
+}
+
+#[tauri::command]
+pub fn get_star_snapshot_dir(state: State<'_, AppState>) -> Result<StarSnapshotDirInfo, String> {
+    let default_dir = default_snapshot_root(&state);
+    let custom = state.db.get_star_snapshot_dir();
+    let is_custom = custom.is_some();
+    let active = snapshot_root(&state);
+    Ok(StarSnapshotDirInfo {
+        path: active.to_string_lossy().to_string(),
+        default_path: default_dir.to_string_lossy().to_string(),
+        is_custom,
+    })
+}
+
+#[tauri::command]
+pub fn set_star_snapshot_dir(
+    state: State<'_, AppState>,
+    dir_path: Option<String>,
+) -> Result<StarSnapshotDirInfo, String> {
+    let cleaned = dir_path.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(p) = cleaned {
+        let candidate = PathBuf::from(p);
+        if !candidate.is_absolute() {
+            return Err("请输入完整的绝对文件夹路径（例如 D:\\APtools_Snapshots）".into());
+        }
+        std::fs::create_dir_all(&candidate).map_err(|err| format!("无法创建目标文件夹: {err}"))?;
+    }
+    state.db.set_star_snapshot_dir(cleaned).map_err(|e| e.to_string())?;
+    get_star_snapshot_dir(state)
+}
+
+#[tauri::command]
+pub fn pick_star_snapshot_dir(state: State<'_, AppState>) -> Result<Option<StarSnapshotDirInfo>, String> {
+    #[cfg(windows)]
+    {
+        let current = snapshot_root(&state).to_string_lossy().replace('\'', "''");
+        let ps = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; \
+             $dlg = New-Object System.Windows.Forms.FolderBrowserDialog; \
+             $dlg.Description = '选择星彩日历快照存放文件夹'; \
+             $dlg.SelectedPath = '{}'; \
+             if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $dlg.SelectedPath }}",
+            current
+        );
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-STA", "-Command", &ps])
+            .output()
+            .map_err(|err| format!("打开文件夹选择器失败: {err}"))?;
+        let chosen = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if chosen.is_empty() {
+            return Ok(None);
+        }
+        let info = set_star_snapshot_dir(state, Some(chosen))?;
+        return Ok(Some(info));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = state;
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -154,10 +235,30 @@ pub(crate) fn handle_shiny_alert(app: &AppHandle, state: &AppState, message: &Va
     let route_id = string_field(message, "routeId");
     let route_name = string_field(message, "routeName");
     let detected_at = string_field(message, "detectedAt");
-    match state.db.insert_star_map_marker_for_uid(
-        &uid, &region, x, y, score, &route_id, &route_name, &detected_at,
+    let evidence_path = string_field(message, "evidencePath");
+    match state.db.insert_star_map_marker_with_evidence(
+        &uid, &region, x, y, score, &route_id, &route_name, &detected_at, &evidence_path,
     ) {
         Ok(Some(marker)) => {
+            if !evidence_path.is_empty() {
+                let root = snapshot_root(state);
+                let fallback = default_snapshot_root(state);
+                if let Ok(canonical) = resolve_snapshot_path(&root, &evidence_path)
+                    .or_else(|_| resolve_snapshot_path(&fallback, &evidence_path))
+                {
+                    let label = if route_name.is_empty() {
+                        "星彩证据截图".to_string()
+                    } else {
+                        format!("{route_name} · 星彩证据截图")
+                    };
+                    let path_text = canonical.to_string_lossy().to_string();
+                    if let Ok(snapshot) = state.db.upsert_star_calendar_snapshot_for_uid(
+                        &uid, &marker.game_day, &region, 1, &path_text, &label, &marker.detected_at,
+                    ) {
+                        let _ = app.emit("star-calendar-snapshots-updated", serde_json::json!({ "snapshot": snapshot }));
+                    }
+                }
+            }
             let payload = serde_json::json!({
                 "gameDay": marker.game_day,
                 "marker": marker,

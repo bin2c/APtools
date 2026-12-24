@@ -137,6 +137,19 @@ class MountController:
             return replace(snap, state="fly", flying_hint=True)
         return snap
 
+    def _walk_snapshot(self) -> MountSnapshot | None:
+        snap = self.current_snapshot()
+        if snap is None or snap.state != "unknown" or snap.flying_hint or snap.mounted_hint:
+            return snap
+        # Bright grass/terrain or post-combat dimmed skill bar can push walk_ratio outside
+        # [0.015, 0.15] while exit_text is completely absent (< 0.015) and fly_ratio is low,
+        # confirming the player is on foot (not mounted/flying).
+        r = getattr(self.vision, "last_ratios", {}) or {}
+        if (r and r.get("exit", 1.0) < 0.015 and r.get("fly", 1.0) < 0.25
+                and (r.get("walk", 0.0) >= 0.015 or r.get("gmount", 0.0) >= 0.015)):
+            return replace(snap, state="walk", walk_attack_icon=True, walk_confirmed=True)
+        return snap
+
     def _accepted(self, target: str, snapshot: MountSnapshot) -> bool:
         if target == "walk":
             return MountVision.walk_confirmed(snapshot)
@@ -162,6 +175,10 @@ class MountController:
                 # Never blindly press T when HUD state is unknown — pressing T while on foot summons a mount.
                 self._emit("mount_action", action="wait_for_walk_hud", state=snapshot.state)
                 return "wait_for_hud"
+            confirm = self._walk_snapshot()
+            if confirm is not None and confirm.state not in ("mount", "fly"):
+                self._emit("mount_action", action="wait_for_walk_hud", state=confirm.state)
+                return "wait_for_hud"
             self._emit("mount_action", action="dismount_key", state=snapshot.state)
             self.backend.tap_key(self.toggle_key, hold=self.key_hold_sec)
             return "tap_toggle"
@@ -180,7 +197,7 @@ class MountController:
             self._emit("mount_action", action="summon_mount", state=snapshot.state)
             self.backend.tap_key(self.toggle_key, hold=self.key_hold_sec)
             return "tap_toggle"
-        if snapshot.state not in ("walk", "mount", "unknown"):
+        if snapshot.state not in ("walk", "mount"):
             self._emit("mount_action", action="wait_for_hud", state=snapshot.state)
             return "wait_for_hud"
         self._emit("mount_action", action="double_jump_fly", state=snapshot.state)
@@ -202,7 +219,11 @@ class MountController:
         last_state = "unknown"
         self._tried_mount = False
         try:
-            read = self._flight_snapshot if target == "fly" else self.current_snapshot
+            read = (
+                self._flight_snapshot
+                if target == "fly"
+                else (self._walk_snapshot if target == "walk" else self.current_snapshot)
+            )
             initial = read()
             if initial is None:
                 return ModeResult(False, target, "no_frame", 0, "unknown")

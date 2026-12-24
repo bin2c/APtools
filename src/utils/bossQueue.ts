@@ -33,7 +33,7 @@ const STORAGE_KEY = "aptools.map_boss_queue.v1";
 
 export function clampBossRounds(value: number, fallback = 5): number {
   if (!Number.isFinite(value)) return fallback;
-  return Math.max(1, Math.min(99, Math.round(value)));
+  return Math.max(1, Math.min(5, Math.round(value)));
 }
 
 // The two special targets are not flagged isBoss in the general codex.

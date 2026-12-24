@@ -11,6 +11,7 @@ from typing import Any
 
 GAME_TZ = timezone(timedelta(hours=8))
 DEDUP_DISTANCE = 120.0
+SHINY_RADAR_DEDUP_DISTANCE = 650.0  # ~165m on 8192 map: covers flying past one shiny (e.g. 61m -> 88m)
 DEDUP_WINDOW_SEC = 60.0
 
 STAR_MARKERS_SQL = """
@@ -24,7 +25,8 @@ CREATE TABLE IF NOT EXISTS star_map_markers (
     score REAL NOT NULL DEFAULT 0,
     route_id TEXT NOT NULL DEFAULT '',
     route_name TEXT NOT NULL DEFAULT '',
-    detected_at TEXT NOT NULL
+    detected_at TEXT NOT NULL,
+    evidence_path TEXT NOT NULL DEFAULT ''
 )
 """
 STAR_MARKERS_INDEX_SQL = (
@@ -129,6 +131,7 @@ def _marker_from_payload(payload: dict) -> dict | None:
         "routeId": str(payload.get("routeId") or ""),
         "routeName": str(payload.get("routeName") or ""),
         "detectedAt": wall_iso(when),
+        "evidencePath": str(payload.get("evidencePath") or ""),
         "_when": when,
     }
 
@@ -145,12 +148,71 @@ def _active_uid(conn: sqlite3.Connection) -> str:
     return "default"
 
 
-def _is_duplicate(existing: list[tuple], x: float, y: float, when: datetime) -> bool:
+def _is_duplicate(
+    existing: list[tuple],
+    x: float,
+    y: float,
+    when: datetime,
+    *,
+    max_dist: float = DEDUP_DISTANCE,
+    max_sec: float = DEDUP_WINDOW_SEC,
+) -> bool:
     for ex, ey, raw_at in existing:
         delta = abs((when - parse_wall_time(raw_at)).total_seconds())
-        if delta <= DEDUP_WINDOW_SEC and math.hypot(float(ex) - x, float(ey) - y) <= DEDUP_DISTANCE:
+        if delta <= max_sec and math.hypot(float(ex) - x, float(ey) - y) <= max_dist:
             return True
     return False
+
+
+def _marker_group(route_id: str, screen_count: int | None = None) -> tuple[str, float]:
+    """Return (dedup_group_key, dedup_distance_canvas).
+
+    Multi-marker simultaneous detections use distinct slot prefixes (`egg:2:`, `shiny:2:`)
+    so two genuinely close shinies seen on the same frame are BOTH recorded immediately,
+    while a single confirmed on-screen shiny (`screenCount == 1`) fading from 61m -> 88m
+    as the player flies past is deduplicated across the full radar visibility range.
+    """
+    if route_id.startswith("egg:"):
+        if route_id[4:5] in tuple("23456789") and route_id[5:6] == ":":
+            return route_id[:6], DEDUP_DISTANCE
+        return "egg:", DEDUP_DISTANCE
+    dist = SHINY_RADAR_DEDUP_DISTANCE if screen_count == 1 else DEDUP_DISTANCE
+    if route_id.startswith("shiny:") and route_id[6:7] in tuple("23456789") and route_id[7:8] == ":":
+        return route_id[:8], dist
+    return "", dist
+
+
+def _is_db_duplicate(db_path: Path | str | None, payload: dict, *, uid: str | None = None) -> bool:
+    if not db_path:
+        return False
+    marker = _marker_from_payload(payload)
+    if marker is None:
+        return False
+    path = Path(db_path)
+    if not path.is_file():
+        return False
+    conn = sqlite3.connect(str(path), timeout=3.0)
+    try:
+        conn.execute(STAR_MARKERS_SQL)
+        target_uid = uid or marker["uid"] or _active_uid(conn)
+        sc = payload.get("screenCount")
+        group, max_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
+        rows = conn.execute(
+            """SELECT x, y, detected_at FROM star_map_markers
+               WHERE uid = ? AND region = ? AND game_day = ?
+               AND CASE
+                   WHEN route_id GLOB 'egg:[2-9]:*' THEN substr(route_id,1,6)
+                   WHEN route_id LIKE 'egg:%' THEN 'egg:'
+                   WHEN route_id GLOB 'shiny:[2-9]:*' THEN substr(route_id,1,8)
+                   ELSE ''
+               END = ?""",
+            (target_uid, marker["region"], marker["gameDay"], group),
+        ).fetchall()
+        return _is_duplicate(rows, marker["x"], marker["y"], marker["_when"], max_dist=max_dist)
+    except Exception:
+        return False
+    finally:
+        conn.close()
 
 
 def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str | None = None) -> bool:
@@ -166,26 +228,58 @@ def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str |
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(STAR_MARKERS_SQL)
+        try:
+            conn.execute("ALTER TABLE star_map_markers ADD COLUMN evidence_path TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
         conn.execute(STAR_MARKERS_INDEX_SQL)
         target_uid = uid or marker["uid"] or _active_uid(conn)
-        route = marker["routeId"]
-        group = "egg:" if route.startswith("egg:") else ""
-        if group and route[4:5] in tuple("23456789") and route[5:6] == ":":
-            group = route[:6]
+        sc = payload.get("screenCount")
+        group, max_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
         rows = conn.execute(
             """SELECT x, y, detected_at FROM star_map_markers
-               WHERE uid = ? AND region = ? AND game_day = ? AND CASE WHEN route_id GLOB 'egg:[2-9]:*' THEN substr(route_id,1,6) WHEN route_id LIKE 'egg:%' THEN 'egg:' ELSE '' END = ?""",
+               WHERE uid = ? AND region = ? AND game_day = ?
+               AND CASE
+                   WHEN route_id GLOB 'egg:[2-9]:*' THEN substr(route_id,1,6)
+                   WHEN route_id LIKE 'egg:%' THEN 'egg:'
+                   WHEN route_id GLOB 'shiny:[2-9]:*' THEN substr(route_id,1,8)
+                   ELSE ''
+               END = ?""",
             (target_uid, marker["region"], marker["gameDay"], group),
         ).fetchall()
-        if _is_duplicate(rows, marker["x"], marker["y"], marker["_when"]):
+        if _is_duplicate(rows, marker["x"], marker["y"], marker["_when"], max_dist=max_dist):
             return False
         conn.execute(
             """INSERT INTO star_map_markers
-               (uid, game_day, region, x, y, score, route_id, route_name, detected_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               (uid, game_day, region, x, y, score, route_id, route_name, detected_at, evidence_path)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (target_uid, marker["gameDay"], marker["region"], marker["x"], marker["y"],
-             marker["score"], marker["routeId"], marker["routeName"], marker["detectedAt"]),
+             marker["score"], marker["routeId"], marker["routeName"], marker["detectedAt"],
+             marker["evidencePath"]),
         )
+        if marker["evidencePath"]:
+            try:
+                conn.execute(
+                    """CREATE TABLE IF NOT EXISTS star_calendar_snapshots (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        uid TEXT NOT NULL DEFAULT 'default',
+                        game_day TEXT NOT NULL,
+                        region TEXT NOT NULL,
+                        marker_count INTEGER NOT NULL DEFAULT 0,
+                        file_path TEXT NOT NULL,
+                        route_name TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    )"""
+                )
+                label = f"{marker['routeName']} · 星彩证据截图" if marker["routeName"] else "星彩证据截图"
+                conn.execute(
+                    """INSERT INTO star_calendar_snapshots
+                       (uid, game_day, region, marker_count, file_path, route_name, created_at)
+                       VALUES (?, ?, ?, 1, ?, ?, ?)""",
+                    (target_uid, marker["gameDay"], marker["region"], marker["evidencePath"], label, marker["detectedAt"]),
+                )
+            except Exception:
+                pass
         conn.commit()
         return True
     finally:
@@ -201,8 +295,33 @@ def prepare_star_payload(
     db_path: Path | str | None = None,
     session: "StarRunSession | None" = None,
     detected_at: Any = None,
+    frame: Any = None,
+    snapshot_dir: Path | str | None = None,
 ) -> dict:
     payload = enrich_star_payload(base, pose=pose, route_id=route_id, route_name=route_name, detected_at=detected_at)
+    # Check duplicate BEFORE cropping/saving evidence PNG so flying past the same shiny
+    # (e.g. 61m -> 88m) never creates a duplicate evidence screenshot on disk!
+    is_dup = pose is not None and db_path and _is_db_duplicate(db_path, payload)
+    if is_dup:
+        payload["duplicate"] = True
+        return payload
+    if frame is not None and not payload.get("evidencePath") and not str(payload.get("routeId", "")).startswith("egg:"):
+        try:
+            from .star_snapshot import save_shiny_evidence_crop
+            ev = save_shiny_evidence_crop(
+                frame,
+                cx=payload.get("x"),
+                cy=payload.get("y"),
+                region=str(payload.get("region") or (pose[0] if pose else "xysg")),
+                route_name=payload.get("routeName", ""),
+                game_day=payload.get("gameDay"),
+                output_dir=snapshot_dir,
+                db_path=db_path,
+            )
+            if ev and ev.get("filePath"):
+                payload["evidencePath"] = ev["filePath"]
+        except Exception:
+            pass
     if pose is not None and db_path:
         try:
             persist_star_marker(db_path, payload)

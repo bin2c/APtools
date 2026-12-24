@@ -182,6 +182,27 @@ class LocatorService:
                     break
         return best
 
+    def _nearby_proposal(self, crop, now):
+        """Reacquire a recent detailed lock locally, then require another live frame."""
+        tracker = self.tracker
+        last = getattr(tracker, "last", None)
+        if not getattr(last, "detailed", False) or self._landing_hint is not None:
+            return None
+        age = now - tracker.last_at
+        if not tracker.HOLD_SECONDS < age <= tracker.NEARBY_RECOVERY_SECONDS:
+            return None
+        if now < getattr(self, "_next_nearby_at", 0.):
+            return None
+        self._next_nearby_at = now + .35
+        image, mask, _, fogged = tracker._prepare(crop)
+        if fogged:
+            return None
+        hit = tracker._local(image, mask, last, 21.)
+        if (hit is not None and hit.region == last.region and hit.score >= .55
+                and (hit.x - last.x)**2 + (hit.y - last.y)**2 <= 21.**2):
+            return hit
+        return None
+
     def locate(self, frame: np.ndarray, ts: float | None = None) -> LocatorFix | None:
         if frame is None or frame.size == 0 or self._closed:
             return None
@@ -196,19 +217,28 @@ class LocatorService:
             if self.future is not None:
                 self.future[0].cancel()
                 self.future = None
+        self.last_miss = "minimap_crop_unavailable"
         crop = tracker.minimap(frame, self.circle)
         if crop is None:
             return None
         fix = tracker.track(crop, now)
         if not tracker.visible:
+            self.last_miss = "minimap_hidden"
             tracker.candidate = None
             return None
+        self.last_miss = "terrain_unmatched"
         if fix is None and tracker.candidate is not None:
             proposal, sampled = tracker.candidate
             if now - sampled > tracker.HOLD_SECONDS:
                 tracker.candidate = None
             else:
                 fix = tracker.confirm(proposal, crop, sampled, now)
+        if fix is None and tracker.candidate is None:
+            proposal = self._nearby_proposal(crop, now)
+            if proposal is not None:
+                tracker.candidate = (proposal, now)
+                self.last_miss = "nearby_confirming"
+                return None
         if (fix is None and tracker.candidate is None and getattr(self,"_landing_hint",None)
                 and now >= self._next_hint_at):
             self._next_hint_at = now + .65
@@ -220,7 +250,7 @@ class LocatorService:
         if self.future is not None and self.future[0].done():
             task, sampled = self.future
             self.future = None
-            if fix is None and sampled is not None:
+            if fix is None and tracker.candidate is None and sampled is not None:
                 try:
                     fix = tracker.confirm(task.result(), crop, sampled, now)
                 except Exception:
@@ -229,6 +259,7 @@ class LocatorService:
             self.future = (self._pool.submit(tracker.find, crop.copy()), now)
             self.next_search = now + self.search_retry_sec
         if fix is not None:
+            self.last_miss = ""
             return self._to_fix(fix, now, crop)
         return None
 
@@ -237,6 +268,7 @@ class LocatorService:
 
     def reset(self) -> None:
         self.tracker.reset()
+        self._next_nearby_at = 0.
         self._landing_hint = None
         if self.future is not None:
             self.future[0].cancel()

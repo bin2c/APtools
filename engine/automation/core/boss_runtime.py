@@ -16,7 +16,7 @@ from .boss_combat_runtime import run_combat_round
 from .boss_engagement import BossTargetCatalog, EngagementTracker
 from .boss_follow import approach_tracked as _approach_tracked
 from .boss_follow import follow_plan as _follow_plan
-from .boss_io import CaptureFrameBus, LegacyBoxOcrAdapter, load_preset_for
+from .boss_io import CaptureFrameBus, LegacyBoxOcrAdapter, load_preset_for, wait_for_focus
 from .config_schema import ConfigStore, default_store
 from .exploration_session import ExplorationSession, WindowBusyError
 from .interrupts import InterruptManager, InterruptPriority
@@ -181,19 +181,19 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 return result_summary
             emit("DONE", total, total, f"自动刷地图Boss 队列全部完成（{counts}）", False)
             result_summary.update(victory=True, completed=completed, reason="finished"); return result_summary
-        # Round-robin queue order: fight every Boss once per cycle before repeating any Boss.
-        max_rounds = max((rounds for _name, rounds in queue_list), default=0)
+        # Sequential per-Boss queue order: finish all target rounds of one Boss
+        # (waiting in place for respawn) before moving to the next Boss.
         steps = [
             (name, r)
-            for r in range(1, max_rounds + 1)
             for name, rounds in queue_list
-            if r <= rounds
+            for r in range(1, rounds + 1)
         ]
         respawn_wait_sec = max(0.0, float(tasks_cfg.get("boss", {}).get("respawn_wait_sec", 60.0)))
         in_place_target: str | None = None
         confirmed = unconfirmed = 0
         daily_remaining: dict[str, int] = {}
         daily_limits: dict[str, int] = {}
+        wiped_targets: set[str] = set()
         steps = [steps[i] for i in order]
         failed = []
         while completed < total:
@@ -203,20 +203,33 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 emit("SUSPENDED_CHECKPOINT", completed, total,
                      f"已手动暂停（已完成 {completed}/{total} 轮）", True, detail_for(completed))
                 result_summary.update(reason="stopped", completed=completed); return result_summary
+            wait_for_focus(
+                backend,
+                stop_event=stop_event,
+                session=session,
+                clock=clock,
+                sleep=sleep,
+                on_pause=lambda: emit("RUNNING", completed, total, "游戏窗口失焦，已自动暂停，切回游戏窗口后将无缝继续", False, detail_for(completed)),
+                on_resume=lambda dt: emit("RUNNING", completed, total, f"游戏窗口已切回前台，继续执行队列（暂停 {dt:.1f}s）", False, detail_for(completed)),
+            )
+            if stop_event.is_set() or session.cancelled:
+                emit("SUSPENDED_CHECKPOINT", completed, total,
+                     f"已手动暂停（已完成 {completed}/{total} 轮）", True, detail_for(completed))
+                result_summary.update(reason="stopped", completed=completed); return result_summary
             target = catalog.resolve(raw_name)
             prefix = f"[{step_index + 1}/{total} {raw_name} 第{round_no}轮]"
+            if target.name in wiped_targets:
+                in_place_target = None
+                completed = step_index + 1
+                emit("RUNNING", completed, total,
+                     f"{prefix} {target.name} 本轮已全灭跳过，直接前往下一个 Boss",
+                     True, detail_for(completed))
+                continue
             if target.name in daily_remaining and daily_remaining[target.name] <= 0:
                 in_place_target = None
                 completed = step_index + 1
                 emit("RUNNING", completed, total,
                      f"{prefix} {target.name} 今日剩余挑战次数已为 0，跳过等待与战斗",
-                     True, detail_for(completed))
-                continue
-            if daily_remaining.get(target.name) == 0:
-                in_place_target = None
-                completed = step_index + 1
-                emit("RUNNING", completed, total,
-                     f"{prefix} {target.name} 今日剩余挑战次数已为 0，直接跳过",
                      True, detail_for(completed))
                 continue
             branch = "预设路线" if target.preset_key else ("两点近似方案待校验" if target.name == "森彩灵蝶" else "无预设追踪")
@@ -226,25 +239,42 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 emit("RUNNING", completed, total, f"{prefix} {msg}", False, detail_for(completed))
                 session.record_event("boss", "progress", observation={"target": target.name, "branch": branch},
                                      decision=dict(fields or {}), outcome=msg)
-            count_from_target_card = False
-            if in_place_target == target.name:
-                ok, reason = True, "in_place_respawn"
-                report("原地等待刷新完成，直接接战下一轮")
-            else:
-                data, key = load_preset_for(target)
-                ok, reason = False, "preset_missing"
-                if data is not None:
-                    plan = from_preset(data, key=key, region=target.region)
-                    ok, reason = _follow_plan(plan=plan, target=target, bus=bus, backend=backend, locator=locator,
-                                              mount=mount, session=session, teleport=teleport, stop_event=stop_event,
-                                              clock=clock, sleep=sleep, report=report, on_event=persist_log,
-                                              task_cfg=tasks_cfg, nav_cfg=nav_cfg)
+            try:
+                count_from_target_card = False
+                if in_place_target == target.name:
+                    ok, reason = True, "in_place_respawn"
+                    report("原地等待刷新完成，直接接战下一轮")
                 else:
-                    count_from_target_card = True
-                    ok, reason = _approach_tracked(target=target, teleport=teleport, bus=bus, backend=backend,
-                                                   ocr=ocr, locator=locator, session=session, stop_event=stop_event,
-                                                   clock=clock, sleep=sleep, report=report, nav_cfg=nav_cfg,
-                                                   task_cfg=tasks_cfg, held=set())
+                    data, key = load_preset_for(target)
+                    ok, reason = False, "preset_missing"
+                    if data is not None:
+                        plan = from_preset(data, key=key, region=target.region)
+                        ok, reason = _follow_plan(plan=plan, target=target, bus=bus, backend=backend, locator=locator,
+                                                  mount=mount, session=session, teleport=teleport, stop_event=stop_event,
+                                                  clock=clock, sleep=sleep, report=report, on_event=persist_log,
+                                                  task_cfg=tasks_cfg, nav_cfg=nav_cfg)
+                    else:
+                        count_from_target_card = True
+                        ok, reason = _approach_tracked(target=target, teleport=teleport, bus=bus, backend=backend,
+                                                       ocr=ocr, locator=locator, session=session, stop_event=stop_event,
+                                                       clock=clock, sleep=sleep, report=report, nav_cfg=nav_cfg,
+                                                       task_cfg=tasks_cfg, held=set())
+            except Exception as step_exc:
+                try:
+                    backend.emergency_stop()
+                except Exception:
+                    pass
+                in_place_target = None
+                if stop_event.is_set() or session.cancelled:
+                    emit("SUSPENDED_CHECKPOINT", completed, total, "已停止并保存进度", True, detail_for(completed))
+                    result_summary.update(reason="stopped", completed=completed)
+                    return result_summary
+                failed.append({"target": target.name, "round": round_no, "reason": f"exception:{type(step_exc).__name__}"})
+                completed = step_index + 1
+                emit("RUNNING", completed, total,
+                     f"{prefix} 接近阶段异常（{type(step_exc).__name__}: {step_exc}），已跳过并继续下一个目标",
+                     True, detail_for(completed))
+                continue
             if stop_event.is_set() or session.cancelled:
                 emit("SUSPENDED_CHECKPOINT", completed, total, "已停止并保存进度", True, detail_for(completed))
                 result_summary.update(reason="stopped", completed=completed)
@@ -300,8 +330,18 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 if prev_rem is not None:
                     daily_remaining[target.name] = prev_rem
                     daily_limits[target.name] = int(pre_limit or daily_limits.get(target.name) or 5)
-                    report(f"战前核对：{target.name} 剩余挑战次数 {prev_rem}/{daily_limits[target.name]}",
-                           {"remainingBefore": prev_rem})
+                    planned_left = sum(
+                        1 for r_name, _ in steps[step_index:]
+                        if catalog.resolve(r_name).name == target.name
+                    )
+                    if 0 < prev_rem < planned_left:
+                        report(
+                            f"战前核对：{target.name} 剩余挑战次数 {prev_rem}/{daily_limits[target.name]}（队列设定剩余 {planned_left} 次，将自动钳制为 {prev_rem} 次）",
+                            {"remainingBefore": prev_rem, "plannedLeft": planned_left, "clamped": True},
+                        )
+                    else:
+                        report(f"战前核对：{target.name} 剩余挑战次数 {prev_rem}/{daily_limits[target.name]}",
+                               {"remainingBefore": prev_rem})
             if stop_event.is_set() or session.cancelled:
                 emit("SUSPENDED_CHECKPOINT", completed, total, "已停止并保存进度", True, detail_for(completed))
                 result_summary.update(reason="stopped", completed=completed)
@@ -315,21 +355,51 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                      True, detail_for(completed))
                 continue
             tracker = EngagementTracker(target)
-            combat = run_combat_round(bus=bus, backend=backend, hud=bus.hud, encounter=EncounterVision(nav_cfg),
-                                      tracker=tracker, target=target, ocr=ocr, class_slots_raw=slot_classes_raw,
-                                      stop_event=stop_event, clock=clock, sleep=sleep,
-                                      report=lambda m, f=None: report(m, f), session=session,
-                                      known_names=known_names,
-                                      max_duration_sec=float(tasks_cfg["boss"].get("max_combat_sec", 240.0)),
-                                      auto_loot=False, boss_config=tasks_cfg["boss"])
+            try:
+                combat = run_combat_round(bus=bus, backend=backend, hud=bus.hud, encounter=EncounterVision(nav_cfg),
+                                          tracker=tracker, target=target, ocr=ocr, class_slots_raw=slot_classes_raw,
+                                          stop_event=stop_event, clock=clock, sleep=sleep,
+                                          report=lambda m, f=None: report(m, f), session=session,
+                                          known_names=known_names,
+                                          max_duration_sec=float(tasks_cfg["boss"].get("max_combat_sec", 240.0)),
+                                          auto_loot=False, boss_config=tasks_cfg["boss"])
+            except Exception as combat_exc:
+                try:
+                    backend.emergency_stop()
+                except Exception:
+                    pass
+                in_place_target = None
+                if stop_event.is_set() or session.cancelled:
+                    emit("SUSPENDED_CHECKPOINT", completed, total, "已停止并保存进度", True, detail_for(completed))
+                    result_summary.update(reason="stopped", completed=completed)
+                    return result_summary
+                unconfirmed += 1
+                completed = step_index + 1
+                emit("RUNNING", completed, total,
+                     f"{prefix} 战斗阶段异常（{type(combat_exc).__name__}: {combat_exc}），已松键跳过并继续队列下一个目标",
+                     True, detail_for(completed))
+                continue
             victory = bool(combat.get("victory"))
             combat_reason = str(combat.get("reason", "kill_unconfirmed"))
+            if combat_reason in ("party_wiped", "player_dead"):
+                in_place_target = None
+                wiped_targets.add(target.name)
+                if not combat.get("revive_clicked") and not (stop_event.is_set() or session.cancelled):
+                    report("检测到全灭/角色倒地，正在传送到任意传送点复活并跳过当前 Boss",
+                           {"reason": combat_reason})
+                    _revive_via_waypoint(teleport, backend, target, session, sleep)
+                unconfirmed += 1
+                completed = step_index + 1
+                emit("RUNNING", completed, total,
+                     f"{prefix} 全灭，已点击「复苏」并跳过 {target.name} 剩余轮次，前往下一个 Boss",
+                     True, detail_for(completed))
+                continue
             should_probe_map = victory or combat_reason in (
                 "target_vanished", "kill_unconfirmed", "timeout", "target_mismatch",
                 "identity_unconfirmed", "lock_lost", "attack_unconfirmed")
             if should_probe_map and not (stop_event.is_set() or session.cancelled):
                 pending = (catalog.resolve(raw).name for raw, _ in steps[step_index + 1:])
-                next_target = next((name for name in pending if daily_remaining.get(name, 1) > 0), None)
+                next_target = next((name for name in pending if daily_remaining.get(name, 1) > 0 and name not in wiped_targets), None)
                 reuse_map = next_target is not None and next_target != target.name
                 probed_rem, probed_limit = probe_boss_daily_remaining(
                     teleport, target.name, region_hint=target.region, previous_remaining=prev_rem,
@@ -363,43 +433,25 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 emit("SUSPENDED_CHECKPOINT", completed, total, "已手动暂停", True, detail_for(completed))
                 result_summary.update(reason="stopped", completed=completed)
                 return result_summary
+            dead_slots = combat.get("dead_slots", [])
+            if dead_slots:
+                report(f"战后检查：队伍 {', '.join(map(str, dead_slots))} 号位疑似阵亡",
+                       {"dead_slots": dead_slots})
+            revived_after_combat = False
+            if dead_slots and not (stop_event.is_set() or session.cancelled):
+                report("检测到战后角色阵亡，正在传送到任意传送点复活后再继续",
+                       {"reason": combat_reason, "dead_slots": dead_slots})
+                revived_after_combat = _revive_via_waypoint(teleport, backend, target, session, sleep)
+                if revived_after_combat:
+                    in_place_target = None
+                report("复活传送已完成，继续执行队列" if revived_after_combat else "复活传送未完全确认，仍继续尝试后续队列",
+                       {"revived": revived_after_combat})
             if should_probe_map and not victory:
                 unconfirmed += 1
                 completed = step_index + 1
                 in_place_target = None
                 emit("RUNNING", completed, total,
                      f"{prefix} 未确认击杀（{_reason_cn(combat_reason)}），不计击杀，继续队列",
-                     True, detail_for(completed))
-                continue
-            dead_slots = combat.get("dead_slots", [])
-            if dead_slots:
-                report(f"战后检查：队伍 {', '.join(map(str, dead_slots))} 号位疑似阵亡",
-                       {"dead_slots": dead_slots})
-            revived_after_combat = False
-            if combat_reason == "player_dead" or dead_slots:
-                if not (stop_event.is_set() or session.cancelled):
-                    report("检测到角色阵亡，正在传送到任意传送点复活并继续任务",
-                           {"reason": combat_reason, "dead_slots": dead_slots})
-                    revived_after_combat = _revive_via_waypoint(teleport, backend, target, session, sleep)
-                    if revived_after_combat:
-                        in_place_target = None
-                    report("复活传送已完成，继续执行队列" if revived_after_combat else "复活传送未完全确认，仍继续尝试后续队列",
-                           {"revived": revived_after_combat})
-            if combat_reason == "player_dead":
-                in_place_target = None
-                original = order[step_index]
-                if original not in deferred:
-                    deferred.add(original)
-                    order.append(order.pop(step_index))
-                    steps.append(steps.pop(step_index))
-                    emit("RUNNING", completed, total,
-                         f"{prefix} 角色倒地，已传送复活并将 {target.name} 排到队尾重试",
-                         True, detail_for(completed))
-                    continue
-                unconfirmed += 1
-                completed = step_index + 1
-                emit("RUNNING", completed, total,
-                     f"{prefix} 角色倒地，已传送复活并继续队列剩余目标",
                      True, detail_for(completed))
                 continue
             if victory:
@@ -433,6 +485,22 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                                      f"等待刷新时已手动暂停（已完成 {completed}/{total} 轮）", True, detail_for(completed))
                                 result_summary.update(reason="stopped", completed=completed)
                                 return result_summary
+                            paused_sec = wait_for_focus(
+                                backend,
+                                stop_event=stop_event,
+                                session=session,
+                                clock=clock,
+                                sleep=sleep,
+                                on_pause=lambda: emit("RUNNING", completed, total,
+                                                      f"{prefix} 游戏窗口失焦，暂停等待 {target.name} 刷新，切回窗口后自动继续",
+                                                      False, detail_for(completed)),
+                                on_resume=lambda dt: emit("RUNNING", completed, total,
+                                                          f"{prefix} 窗口已切回前台，继续等待 {target.name} 刷新（暂停 {dt:.1f}s）",
+                                                          False, detail_for(completed)),
+                            )
+                            if paused_sec > 0.0:
+                                wait_until += paused_sec
+                                continue
                             remaining = max(0.0, wait_until - clock())
                             rem_bucket = int(remaining // 10) * 10
                             if rem_bucket > 0 and rem_bucket != last_announced and remaining < respawn_wait_sec - 1.0:
@@ -533,7 +601,8 @@ _REASON_CN = {
     "daily_count_not_decreased": "地图剩余挑战次数未能确认减少 1",
     "target_mismatch": "目标名称与队列不符", "identity_unconfirmed": "未能确认目标身份",
     "target_vanished": "目标消失，未确认击杀", "lock_lost": "锁定丢失，未确认击杀",
-    "switch_unconfirmed": "未能确认切换角色", "player_dead": "角色倒地", "stopped": "任务已停止",
+    "switch_unconfirmed": "未能确认切换角色", "player_dead": "角色倒地", "party_wiped": "队伍全灭",
+    "not_spawned": "未发现首领目标（可能尚未刷新或位置偏移）", "stopped": "任务已停止",
     "no_teleport": "已选择不传送", "attack_unconfirmed": "攻击未确认", "kill_unconfirmed": "未确认击杀",
     "approach_timeout": "接近目标超时", "timeout": "超时未完成",
 }
@@ -556,14 +625,9 @@ _NEXT_CN = {
 
 def _revive_via_waypoint(teleport: Any, backend: Any, target: Any, session: Any,
                          sleep: Callable[[float], None]) -> bool:
-    """Best-effort revive: dismiss death overlay and teleport to any reachable waypoint."""
+    """Best-effort revive: teleport to any reachable waypoint without blindly pressing ESC on main HUD."""
     try:
         backend.keyguard.release_all()
-    except Exception:
-        pass
-    try:
-        backend.tap_key("ESC", hold=0.06)
-        sleep(0.4)
     except Exception:
         pass
     candidates: list[tuple[str, str]] = []

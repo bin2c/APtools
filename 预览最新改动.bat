@@ -2,6 +2,38 @@
 setlocal
 cd /d "%~dp0"
 
+findstr /L /C:"def _walk_target(" "engine\automation\core\navigator.py" >nul
+if errorlevel 1 (
+  echo [X] Local route follower missing. Check the project folder.
+  pause
+  exit /b 1
+)
+findstr /L /C:"class ExplorationSession" "engine\automation\core\exploration_session.py" >nul
+if errorlevel 1 (
+  echo [X] Shared exploration controller missing. Check the project folder.
+  pause
+  exit /b 1
+)
+findstr /L /C:"class TeleportController" "engine\automation\core\teleport_v2.py" >nul
+if errorlevel 1 (
+  echo [X] Start teleport controller missing. Check the project folder.
+  pause
+  exit /b 1
+)
+if /I "%~1"=="--check-route" (
+  echo [OK] Local route follower and shared exploration controller found.
+  exit /b 0
+)
+set "APTOOLS_ROUTE_PREVIEW=1"
+set "APTOOLS_ROUND005_V2=1"
+rem Debug rollback switch is opt-in only; preview defaults to the shared controller.
+if defined APTOOLS_LEGACY_ROUND005 (
+  if "%APTOOLS_LEGACY_ROUND005%"=="1" (
+    echo [OK] Legacy comparison control requested.
+  )
+)
+echo [OK] Local route follow preview (shared exploration control)
+
 rem ---- admin (needed for window binding / input into the game) ----
 net session >nul 2>&1
 if %errorlevel% neq 0 (

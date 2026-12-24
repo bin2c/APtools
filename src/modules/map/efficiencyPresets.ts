@@ -953,6 +953,126 @@ export const efficiencyPresets: Record<string, PresetDefinition> = {
         }
       }
     ]
+  },
+  "新芽山谷·骑乘扫图（3段）": {
+    "region": "xysg",
+    "drawings": [
+      {
+        "id": "hzr-xysg-split3-0",
+        "color": "#ef4444",
+        "points": [
+          [2664, 5254], [2810, 4520], [2150, 4280], [1820, 4800], [1340, 3960],
+          [1980, 3680], [2770, 4120], [3100, 2810], [1430, 3280], [2875, 1625]
+        ],
+        "startInfo": {
+          "badge": "1起",
+          "kind": "teleport",
+          "label": "灰石遗迹·简易节点"
+        },
+        "endInfo": {
+          "badge": "1终",
+          "label": "菇噜噜"
+        }
+      },
+      {
+        "id": "hzr-xysg-split3-1",
+        "color": "#f59e0b",
+        "points": [
+          [3866, 1065], [5040, 1780], [4410, 1980], [3390, 1380], [3220, 1940],
+          [3690, 1960], [3380, 2530], [4520, 2560], [5110, 3040], [5230, 3960],
+          [5790, 3580], [6460, 3890]
+        ],
+        "startInfo": {
+          "badge": "2起",
+          "kind": "teleport",
+          "label": "幽湾白陵·简易节点"
+        },
+        "endInfo": {
+          "badge": "2终",
+          "label": "日渡塔遗迹"
+        }
+      },
+      {
+        "id": "hzr-xysg-split3-2",
+        "color": "#8b5cf6",
+        "points": [
+          [3979, 6230], [3560, 7730], [2670, 5880], [3480, 5780], [3410, 4980],
+          [4410, 5340], [4140, 6590], [5040, 6460], [4810, 4810], [5640, 5730],
+          [5840, 4240], [6460, 4460]
+        ],
+        "startInfo": {
+          "badge": "3起",
+          "kind": "teleport",
+          "label": "残迹深涧·简易节点"
+        },
+        "endInfo": {
+          "badge": "3终",
+          "label": "炎晶甲"
+        }
+      }
+    ]
+  },
+  "弗利斯·骑乘扫图（3段）": {
+    "region": "fls",
+    "drawings": [
+      {
+        "id": "hzr-fls-split3-0",
+        "color": "#ef4444",
+        "points": [
+          [4256, 5766], [4520, 5850], [4520, 6440], [3340, 6440], [3380, 5880],
+          [3680, 5150], [4260, 5300], [4440, 4650], [4220, 3860], [3980, 3860],
+          [3980, 4840], [3280, 4820], [2850, 5200], [2560, 5020], [2800, 4680],
+          [3720, 4660], [3720, 4170], [2900, 4240], [2350, 4880], [2820, 5820],
+          [2520, 5940], [2120, 5400], [2120, 4220], [1740, 4050], [990, 4340],
+          [1150, 4880], [1550, 4880], [1660, 5350], [1680, 6480], [750, 6430],
+          [750, 6820]
+        ],
+        "startInfo": {
+          "badge": "1起",
+          "kind": "teleport",
+          "label": "终战之痕·星脉节点"
+        },
+        "endInfo": {
+          "badge": "1终",
+          "label": "花林幽境南"
+        }
+      },
+      {
+        "id": "hzr-fls-split3-1",
+        "color": "#f59e0b",
+        "points": [
+          [3426, 1295], [3980, 1740], [3680, 2720], [4220, 2720], [3860, 3780],
+          [2950, 1520], [1760, 1980], [1760, 2680], [2740, 2680], [2520, 3580],
+          [980, 3580], [980, 4180]
+        ],
+        "startInfo": {
+          "badge": "2起",
+          "kind": "teleport",
+          "label": "融冬飞瀑·简易节点"
+        },
+        "endInfo": {
+          "badge": "2终",
+          "label": "西侧谷地"
+        }
+      },
+      {
+        "id": "hzr-fls-split3-2",
+        "color": "#8b5cf6",
+        "points": [
+          [4347, 2483], [4440, 2940], [5820, 2080], [5480, 1780], [4680, 2120],
+          [4580, 1640], [5640, 1340], [6320, 1680], [6620, 1240], [7040, 1080]
+        ],
+        "startInfo": {
+          "badge": "3起",
+          "kind": "teleport",
+          "label": "执言者祭坛·简易节点"
+        },
+        "endInfo": {
+          "badge": "3终",
+          "label": "东北高地"
+        }
+      }
+    ]
   }
 };
 
@@ -960,14 +1080,16 @@ export const efficiencyImages: Record<string, string> = {
   "新芽山谷·极致效率（4段）": "/map-assets/route-maps/xysg95split4.jpg",
   "新芽山谷·均衡效率（4段）": "/map-assets/route-maps/xysg99split4.jpg",
   "弗利斯·极致效率（3段）": "/map-assets/route-maps/fls95split3.jpg",
-  "弗利斯·均衡效率（4段）": "/map-assets/route-maps/fls99split4.jpg"
+  "弗利斯·均衡效率（4段）": "/map-assets/route-maps/fls99split4.jpg",
+  "新芽山谷·骑乘扫图（3段）": "/map-assets/route-maps/xysg-hzr-split3.jpg",
+  "弗利斯·骑乘扫图（3段）": "/map-assets/route-maps/fls-hzr-split3.jpg"
 };
 
 export function matchingEfficiencySource(id: string, region: RegionId) {
   if (!id.startsWith("preset:")) return;
   const current = efficiencyPresets[id.slice(7)];
   if (!current) return;
-  const mode = id.includes("极致") ? "极致" : "均衡";
+  const mode = id.includes("极致") ? "极致" : id.includes("骑乘扫图") ? "骑乘扫图" : "均衡";
   const key = Object.keys(efficiencyPresets).find(k =>
     efficiencyPresets[k].region === region && k.includes(mode));
   return key ? "preset:" + key : undefined;

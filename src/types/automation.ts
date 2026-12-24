@@ -18,6 +18,8 @@ export interface AltitudeEvent {
   x: number;
   y: number;
   atWaypoint?: number;
+  endWaypoint?: number;
+  endScene?: string;
   duration?: number;
 }
 
@@ -161,6 +163,7 @@ export type RecorderAction =
   | "get_state";
 
 export interface RecorderEventPayload {
+  quality?: { accepted: number; rejected: number; lostCount: number; maxLostSec: number };
   type?: string;
   event?: string;
   segment?: RouteSegment;

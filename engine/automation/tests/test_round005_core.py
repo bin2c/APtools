@@ -328,6 +328,117 @@ def test_shiny_clear_site_4side_completes_even_without_minimap_heading():
     assert "fight_start" in stages and "fight_done" in stages and "done" in stages
     assert not any(e == "segment_action_failed" for e, _p in events)
 
+
+def test_shiny_pre_fight_check_stops_and_finishes_without_attacking():
+    from engine.automation.core.navigator import Route
+    from engine.automation.tasks.auto_shiny import AutoShinyTask
+    from engine.automation.tests.conftest import FakeClock
+    from engine.automation.tests.helpers import FakeBackend, FakeLocator, Fix, StubHub
+    from engine.automation.tests.test_round2_boss_shiny import NEUTRAL, red_lock_frame
+
+    class StubMount:
+        def ensure_mode(self, mode, **_kw):
+            return SimpleNamespace(ok=True, mode=mode, reason="ok", attempts=0, state=mode)
+
+    holder: dict = {}
+
+    class PreFightShinyStar:
+        def scan(self, frame, ts=None, seq=None, frame_ts=None):
+            task = holder.get("task")
+            if task is not None and task.mode_controller.phase == "clear_pre_fight_check":
+                return SimpleNamespace(triggered=True, score=0.96, full_x=480.0, full_y=240.0, x=320.0, y=160.0,
+                                       latency_ms=12.0, reason="immediate")
+            return SimpleNamespace(triggered=False, score=0.0, full_x=0.0, full_y=0.0, x=0.0, y=0.0,
+                                   latency_ms=1.0, reason=None)
+        def clear_alert(self): pass
+        def reset(self): pass
+
+    clock = FakeClock(); start = clock.now
+    route = Route.from_dict({"id": "shv2_prefight", "name": "shv2_prefight", "region": "xysg", "type": "shiny", "loop": False, "segments": [
+        {"index": 0, "mode": "walk", "action": "scan_and_fight", "scanDirs": 4, "timeoutSec": 30,
+         "waypoints": [{"x": 2000, "y": 4000}, {"x": 2100, "y": 4000}]}]})
+    events = []; backend = FakeBackend()
+
+    class LockedHub(StubHub):
+        def _next(self):
+            mid_clicks = sum(1 for o in backend.ops if o == ("mouse", "middle", True))
+            self.image = red_lock_frame() if mid_clicks >= 1 else NEUTRAL
+            return super()._next()
+
+    task = AutoShinyTask(hub=LockedHub(clock, image=NEUTRAL),
+                         locator=FakeLocator(lambda c, ts: Fix(min(2100, 2000 + (ts - start) * 80), 4000, 0.0)),
+                         backend=backend, route=route, star=PreFightShinyStar(), notify=lambda _p: None, clock=clock,
+                         sleep=clock.sleep, mount_controller=StubMount(), control_v2=True, mode="clear",
+                         finish_on_shiny=True, on_event=lambda e, p: events.append((e, p)))
+    task._is_cutscene = lambda _f: False
+    holder["task"] = task
+    result = task.run(max_rounds=1, timeout_sec=30)
+    assert result.status == "finished", result
+    assert ("mouse", "left", True) not in backend.ops
+    assert not any(e == "shiny_scan" and p.get("stage") == "fight_start" for e, p in events)
+    assert any("发现闪光奇波" in str(p.get("message", "")) for _e, p in events)
+    assert backend.keyguard.empty
+
+
+def test_save_shiny_capture_screenshot_saves_full_frame_for_calendar(tmp_path):
+    from pathlib import Path
+    import numpy as np
+    from PIL import Image
+    from engine.automation.core.star_snapshot import save_shiny_capture_screenshot
+
+    frame = np.full((720, 1280, 3), (40, 80, 200), dtype=np.uint8)
+    meta = save_shiny_capture_screenshot(
+        frame, region="xysg", route_name="蝶族清图", game_day="2026-12-21", output_dir=tmp_path
+    )
+    assert meta is not None
+    saved = Path(meta["filePath"])
+    assert saved.is_file() and saved.name.endswith("_shiny.png")
+    assert meta["gameDay"] == "2026-12-21" and meta["region"] == "xysg" and meta["markerCount"] == 1
+    assert "闪光实机全图" in meta["routeName"]
+    with Image.open(saved) as img:
+        assert img.size == (1280, 720)
+        assert img.getpixel((10, 10)) == (200, 80, 40)
+
+
+def test_fly_fast_clearance_backoff_and_camera_locked_strafe():
+    from engine.automation.core.config_schema import default_store
+    from engine.automation.core.navigator import Navigator, Pose, Route
+
+    nav_cfg = default_store().load("navigation")
+    route = Route.from_dict({
+        "id": "fly_okap_test", "name": "fly_okap_test", "region": "xysg", "type": "route", "loop": False,
+        "segments": [{"index": 0, "mode": "fly", "action": "move",
+                      "waypoints": [{"x": 2000, "y": 4000}, {"x": 2400, "y": 4000}]}],
+    })
+    nav = Navigator(nav_cfg, control_v2=True)
+    nav.set_route(route)
+    # 1) Stalled at 1.5s triggers fast W+SPACE lift; at 3.8s triggers horizontal backoff with yaw=0.
+    nav.update(Pose(2000.0, 4000.0, 0.0, 0.0, 1.0), None, 0.0)
+    cmd_lift = nav.update(Pose(2000.0, 4000.0, 0.0, 1.5, 1.0), None, 1.5)
+    assert cmd_lift.extra.get("fly_action") == "clearance_lift"
+    assert cmd_lift.extra.get("fly_keys") == ["W", "SPACE"]
+    cmd_backoff = nav.update(Pose(2000.0, 4000.0, 0.0, 3.8, 1.0), None, 3.8)
+    assert cmd_backoff.extra.get("fly_action") == "backoff"
+    assert cmd_backoff.extra.get("fly_keys") == ["S"] and cmd_backoff.yaw_delta == 0
+
+    turn = Navigator(nav_cfg, control_v2=True)
+    turn.set_route(route)
+    for t in (0., 1.5, 3.8, 13.):
+        cmd = turn.update(Pose(2000., 4050., 90., t, 1.), None, t)
+        assert "SPACE" not in cmd.extra.get("fly_keys", [])
+        assert cmd.escape != "jump"
+
+    # 2) Overshoot off-track with >70 deg angle triggers camera-locked WASD strafe (yaw=0).
+    nav2 = Navigator(nav_cfg, control_v2=True)
+    nav2.set_route(route)
+    nav2.update(Pose(2100.0, 4000.0, 0.0, 0.0, 1.0), None, 0.0)
+    cmd_strafe = nav2.update(Pose(2100.0, 4040.0, 90.0, 0.2, 1.0), None, 0.2)
+    assert cmd_strafe.extra.get("fly_action") == "strafe_rejoin"
+    assert cmd_strafe.yaw_delta == 0 and cmd_strafe.extra.get("fly_keys")
+    for t in (.45, .7):
+        diverged = nav2.update(Pose(2100., 4050., 90., t, 1.), None, t)
+        assert diverged.extra["fly_action"] != "strafe_rejoin"
+
 def test_altitude_timer_does_not_press_again_on_next_tick(monkeypatch):
     import threading
     import time
@@ -386,3 +497,68 @@ def test_follow_input_failure_does_not_loop_through_locate():
         assert AutoRouteTask._state_follow_timeout(task, ctx) == "follow"
     assert task.control_failure == "follow_exception"
     assert "RuntimeError: input" in events[-1][1]["traceback"]
+
+
+def test_facility_spawns_and_actual_mufeng_landing():
+    import json
+    from engine.automation.core.anchor_catalog import TELEPORTS
+    from engine.automation.core.teleport_v2 import TeleportController
+    catalog = AnchorCatalog()
+    regions = json.loads(TELEPORTS.read_text(encoding="utf-8-sig"))["regions"]
+    for region, entries in regions.items():
+        tf = map_transform(region)
+        for i, item in enumerate(entries, 1):
+            a = catalog.lookup(region, item.get("id", f"tp_{region}_{i:02d}"))
+            assert math.dist(tf.world_to_canvas(*a.icon_xy), (item["x"], item["y"])) < .2
+            assert math.dist(tf.world_to_canvas(*a.spawn_xy), (item["spawnX"], item["spawnY"])) < .2
+    a = catalog.lookup("xysg", "tp_xysg_08")
+    ctrl = TeleportController(hub=None, backend=None)
+    ctrl.hud = SimpleNamespace(is_loading_or_transition=lambda frame: False)
+    ctrl.locator = SimpleNamespace(expect_landing=lambda *args: None, locate=lambda frame, ts: frame)
+    def replay(x, y):
+        frames = iter(SimpleNamespace(seq=i, ts=float(i), image=Fix(x, y)) for i in (1, 2))
+        ctrl._next_fresh = lambda deadline: next(frames, None)
+        return ctrl._verify_landing(a, "xysg", 1)
+    assert replay(4406, 5214).ok
+    assert replay(4456, 5230).reason == "landing_too_far"
+
+
+def test_moving_climb_guard_and_live_steering():
+    for end, case in [(None, "lift_endpoint"), (2, "lift_endpoint"), (2, "lift_turn_or_brake"),
+                      (2, "lift_no_progress"), (0, "hover")]:
+        event = dict(kind="climb", x=1000, y=1000, atWaypoint=0, duration=7.27)
+        if end is not None:
+            event["endWaypoint"] = end
+        plan = from_route_dict(dict(id="test", name="test", region="xysg", segments=[
+            dict(index=0, mode="fly", action="move", waypoints=[[1000,1000],[1050,1000],[1100,1000]],
+                 altitudeEvents=[event])]))
+        clock, backend = FakeClock(), FakeBackend()
+        flight = FlightController(plan, backend=backend, clock=clock)
+        p = RouteProgress(plan)
+        tf = map_transform("xysg")
+        p.reset(tf.canvas_to_world(1000,1000))
+        def tick(x, dt, forward=True):
+            clock.advance(dt)
+            p.update(tf.canvas_to_world(x,1000),clock(),requested_motion=True)
+            flight.tick(clock(),progress=p,forward=forward)
+        tick(1000,.1)
+        assert ("down","SPACE") in backend.ops
+        if case=="hover":
+            tick(1000,.7,False)
+            assert flight.records[0].status=="executing"
+            flight.cancel()
+        else:
+            tick(1030,.2)
+            assert tf.world_to_canvas(*p.lookahead_world(4))[0] > 1030
+            if case=="lift_endpoint":
+                tick(1050,.15)
+                if end==2:
+                    assert flight.records[0].status=="executing"
+                    tick(1100,.2)
+            elif case=="lift_no_progress":
+                tick(1030,.6)
+            else:
+                tick(1035,.1,False)
+            assert flight.records[0].reason==case
+            assert not p.pending_event
+        assert backend.keyguard.empty

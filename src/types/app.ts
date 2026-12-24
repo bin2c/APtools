@@ -52,6 +52,13 @@ export interface StarMapMarker {
   routeId: string;
   routeName: string;
   detectedAt: string;
+  evidencePath?: string;
+}
+
+export interface StarSnapshotDirInfo {
+  path: string;
+  defaultPath: string;
+  isCustom: boolean;
 }
 
 export interface StarCalendarSnapshot {

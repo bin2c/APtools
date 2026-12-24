@@ -7,6 +7,7 @@ actions (collect/scan/fight hooks) and lost-lock 3 s protection with cutscene wa
 
 from __future__ import annotations
 
+from collections import deque
 import json
 import math
 import time
@@ -70,10 +71,15 @@ class AutoRouteTask:
         pre_tick_hook: Callable[[RouteContext], None] | None = None,
         control_v2: bool = False,
         scene_verifier: Any | None = None,
+        route_combat_handler: Any | None = None,
     ):
         self.hub = hub
+        self._trace = deque(maxlen=900)
+        self._last_lock_dump = float("-inf")
         self.control_v2 = bool(control_v2)
         self.scene_verifier = scene_verifier
+        self.route_combat_handler = route_combat_handler
+        self._active_stop_event: Any | None = None
         self.control_failure: str | None = None
         self.lease_touch: Callable[[], None] | None = None
         self.locator = locator
@@ -112,6 +118,7 @@ class AutoRouteTask:
         self._held_forward = False
         self._held_sprint = False
         self._held_strafe: str | None = None
+        self._held_fly_keys: set[str] = set()
         self._last_report = float("-inf")
         self._last_save = float("-inf")
         self._last_alert_at = float("-inf")
@@ -119,6 +126,13 @@ class AutoRouteTask:
     # -- keys / motion ---------------------------------------------------
     def _release_motion(self, *, force_all: bool = False) -> None:
         try:
+            if self._held_fly_keys:
+                for key in list(self._held_fly_keys):
+                    try:
+                        self.backend.key_up(key)
+                    except Exception:
+                        pass
+                self._held_fly_keys.clear()
             if self._held_strafe:
                 try:
                     self.backend.key_up(self._held_strafe)
@@ -148,8 +162,46 @@ class AutoRouteTask:
         setattr(self, attr, down)
     def _apply_motion(self, cmd) -> None:
         follow = self.nav_cfg["follow"]
-        self._set_key(follow["forward_key"], bool(cmd.forward), "_held_forward")
-        self._set_key(follow["sprint_key"], bool(cmd.forward and cmd.sprint), "_held_sprint")
+        fly_keys = cmd.extra.get("fly_keys") if isinstance(getattr(cmd, "extra", None), dict) else None
+        if fly_keys:
+            wanted = {str(k).upper() for k in fly_keys}
+            self._set_key(follow["sprint_key"], False, "_held_sprint")
+            fwd_key = str(follow["forward_key"]).upper()
+            if fwd_key not in wanted:
+                self._set_key(follow["forward_key"], False, "_held_forward")
+            for key in list(self._held_fly_keys - wanted):
+                try:
+                    self.backend.key_up(key)
+                except Exception:
+                    pass
+                self._held_fly_keys.discard(key)
+            for key in wanted:
+                if key == fwd_key:
+                    self._set_key(follow["forward_key"], True, "_held_forward")
+                elif key not in self._held_fly_keys:
+                    self.backend.key_down(key)
+                    self._held_fly_keys.add(key)
+        else:
+            if self._held_fly_keys:
+                for key in list(self._held_fly_keys):
+                    try:
+                        self.backend.key_up(key)
+                    except Exception:
+                        pass
+                self._held_fly_keys.clear()
+            self._set_key(follow["forward_key"], bool(cmd.forward), "_held_forward")
+            climbing_now = bool(
+                getattr(self, "v2", None) is not None
+                and getattr(self.v2, "flight", None) is not None
+                and (
+                    getattr(self.v2.flight, "_held_key", None) == "SPACE"
+                    or (
+                        getattr(self.v2.flight, "_active", None) is not None
+                        and getattr(self.v2.flight._active, "direction", "") == "up"
+                    )
+                )
+            )
+            self._set_key(follow["sprint_key"], bool(cmd.forward and cmd.sprint and not climbing_now), "_held_sprint")
         if cmd.yaw_delta:
             total = int(cmd.yaw_delta)
             if abs(total) <= 90:
@@ -183,10 +235,19 @@ class AutoRouteTask:
                 self.bridge.send_status(state, task="auto_route", taskId=self.task_id, **fields)
             except Exception:
                 pass
+    def dump_lock_loss(self, ctx):
+        now = self.clock()
+        if now - self._last_lock_dump >= 30:
+            self._last_lock_dump = now
+            self._blackbox("route_lost_lock", {"lockReason": getattr(ctx, "lock_reason", "")})
+
     def _blackbox(self, reason: str, extra: dict | None = None) -> None:
         try:
             if hasattr(self.hub, "trigger_blackbox"):
-                self.hub.trigger_blackbox(reason, {"task": self.task_name, "stateStack": self.hfsm.stack(), **(extra or {})})
+                self.hub.trigger_blackbox(reason, {
+                    "task": self.task_name, "stateStack": self.hfsm.stack(),
+                    "route": self.route.id, "trace": json.loads(json.dumps(list(self._trace), default=float)),
+                    "altitudes": self.v2.transcript(), **(extra or {})})
         except Exception:
             pass
     def _detail(self, ctx: RouteContext, extra: dict | None = None) -> dict:
@@ -292,6 +353,7 @@ class AutoRouteTask:
             return None
         ok, reason = self.frame_gate.accept_recognition(token, frame, self.clock())
         if not ok:
+            ctx.lock_reason = reason
             self._emit("locate_discarded", reason=reason, seq=int(getattr(frame, "seq", -1)))
             return None
         quality = _fix_confidence(fix)
@@ -316,14 +378,136 @@ class AutoRouteTask:
             self._emit("start_align", stage="verified", distance=round(gap, 1), nextStep="开始沿路线移动")
         if fix.region and self.route.region and fix.region != self.route.region:
             self.frame_gate.invalidate_inflight("region_mismatch")
+            if (self.route.is_v2 and self.navigator.index > 0 and self.beacon_teleport_handler is not None
+                    and hasattr(self, "v2")):
+                ordered = self.route.ordered_segments()
+                offsets = self.route.segment_offsets()
+                pos = self.v2.current_segment_pos(ctx)
+                if pos > 0 and getattr(ordered[pos], "teleport_id", None):
+                    seg_start = offsets[pos][0]
+                    seg_tp = str(ordered[pos].teleport_id)
+                    self._emit(
+                        "locating",
+                        message=f"当前在 {fix.region}（路线属于 {self.route.region}），保留前 {pos} 段进度，自动切图传送至第 {pos + 1}/{len(ordered)} 段起点",
+                        region=fix.region,
+                        segment=ordered[pos].index,
+                    )
+                    self.navigator.index = seg_start
+                    self.navigator._escape_level = 0
+                    self.navigator.stuck_detector.reset()
+                    progress = getattr(self.navigator, "progress", None)
+                    if self.control_v2 and progress is not None:
+                        try:
+                            progress.set_global_edge(seg_start)
+                        except Exception:
+                            pass
+                    self.v2.cancel_altitude("cross_region_resume_segment")
+                    self.v2.flight = None
+                    self.v2._flight_plan_key = None
+                    try:
+                        outcome = self.beacon_teleport_handler(seg_tp, ctx.pose)
+                        ok = bool(getattr(outcome, "ok", outcome is True)) or getattr(outcome, "reason", "") == "dry_run"
+                        if ok:
+                            self.v2._teleported_segments.add((self.navigator.rounds_completed, ordered[pos].index))
+                            ctx.prepared_segment_key = None
+                            ctx.active_segment_pos = pos
+                            ctx.start_aligned = True
+                            ctx.pose = None
+                            if hasattr(self.locator, "reset"):
+                                self.locator.reset()
+                            return None
+                    except Exception:
+                        pass
+            if self.start_teleport_handler is not None:
+                self._emit("locating", message=f"当前在 {fix.region}（路线属于 {self.route.region}），自动切换地图并传送到起点", region=fix.region)
+                self.navigator.index = 0
+                progress = getattr(self.navigator, "progress", None)
+                if self.control_v2 and progress is not None:
+                    try:
+                        progress.set_global_edge(0)
+                        progress.pending_event = None
+                    except Exception:
+                        pass
+                if hasattr(self, "v2") and hasattr(self.v2, "_teleported_segments"):
+                    self.v2._teleported_segments.clear()
+                ctx.start_aligned = False
+                return "start_align"
             self._emit("locating", message=f"当前在 {fix.region}，但所选路线属于 {self.route.region}，请切换对应区域路线或传送到起点", region=fix.region)
             return None
+        # If resuming from an old checkpoint while the player is far away from the saved waypoint,
+        # automatically reset to start_align instead of failing with route_too_far.
+        if (ctx.pose is None and ctx.start_aligned
+                and not ctx.restart_after_landing and not ctx.rejoin_on_locate
+                and self.navigator.index > 0
+                and self.start_teleport_handler is not None
+                and (self.route.start_teleport_id or self.route.start_teleport_steps)
+                and self.navigator.index < len(self.route.waypoints)):
+            wp = self.route.waypoints[self.navigator.index]
+            if math.hypot(float(fix.x) - wp.x, float(fix.y) - wp.y) > 260.0:
+                # On multi-segment V2 routes with per-segment beacons, resume at the CURRENT segment's
+                # starting beacon instead of throwing away all earlier completed segments!
+                seg_resumed = False
+                if self.route.is_v2 and self.beacon_teleport_handler is not None and hasattr(self, "v2"):
+                    ordered = self.route.ordered_segments()
+                    offsets = self.route.segment_offsets()
+                    pos = self.v2.current_segment_pos(ctx)
+                    if pos > 0 and getattr(ordered[pos], "teleport_id", None):
+                        seg_start = offsets[pos][0]
+                        self._emit(
+                            "locating",
+                            message=f"当前位置距离旧断点较远，保留前 {pos} 段进度，自动传送至第 {pos + 1}/{len(ordered)} 段起点继续",
+                            region=fix.region,
+                            segment=ordered[pos].index,
+                        )
+                        self.navigator.index = seg_start
+                        self.navigator._escape_level = 0
+                        self.navigator.stuck_detector.reset()
+                        progress = getattr(self.navigator, "progress", None)
+                        if self.control_v2 and progress is not None:
+                            try:
+                                progress.set_global_edge(seg_start)
+                            except Exception:
+                                pass
+                        self.v2.cancel_altitude("resume_current_segment")
+                        self.v2.flight = None
+                        self.v2._flight_plan_key = None
+                        self.v2._teleported_segments.discard((self.navigator.rounds_completed, ordered[pos].index))
+                        ctx.prepared_segment_key = None
+                        ctx.active_segment_pos = pos
+                        seg_resumed = True
+                if not seg_resumed:
+                    self._emit("locating", message="当前位置距离旧断点过远，自动传送到起点重新开始", region=fix.region)
+                    self.navigator.index = 0
+                    self.navigator._escape_level = 0
+                    self.navigator.stuck_detector.reset()
+                    progress = getattr(self.navigator, "progress", None)
+                    if self.control_v2 and progress is not None:
+                        try:
+                            progress.set_global_edge(0)
+                            progress.pending_event = None
+                        except Exception:
+                            pass
+                    if hasattr(self, "v2"):
+                        self.v2.cancel_altitude("reset_to_start")
+                        self.v2.flight = None
+                        self.v2._flight_plan_key = None
+                        if hasattr(self.v2, "_teleported_segments"):
+                            self.v2._teleported_segments.clear()
+                    ctx.start_aligned = False
+                    return "start_align"
         now = self.clock()
         ctx.pose = Pose(float(fix.x), float(fix.y), fix.heading, now, quality)
         ctx.last_fix_wall = now
         ctx.locate_timeouts = 0
+        if ctx.restart_after_landing and not self.v2.restart_verified(ctx):
+            self.control_failure = "restart_rejected"
+            return None
         if ctx.rejoin_on_locate:
             self.navigator.notify_relocated(ctx.pose)
+            rewound = getattr(self.navigator, "_last_rewound_actions", None)
+            if rewound and getattr(self.v2, "flight", None) is not None:
+                self.navigator._last_rewound_actions = []
+                self.v2.flight.rewind_actions(rewound, reason="teleport_rollback")
             ctx.rejoin_on_locate = False
         self._emit("following", round=self.navigator.rounds_completed + 1, waypoint=self.navigator.index, region=fix.region)
         return "follow"
@@ -353,7 +537,15 @@ class AutoRouteTask:
     def _state_follow_tick(self, ctx: RouteContext) -> str | None:
         now = self.clock()
         frame = self._latest_frame(ctx, timeout=0.075)
+        received = self.clock()
+        row = {"ts": received, "seq": getattr(frame, "seq", None), "state": "no_frame"}
+        self._trace.append(row)
+        while self._trace and received - self._trace[0]["ts"] > 30:
+            self._trace.popleft()
         if frame is None:
+            ctx.lock_reason = getattr(ctx, "last_frame_reason", "") or "no_new_frame"
+            if ctx.lock_reason == "ok":
+                ctx.lock_reason = "no_new_frame"
             # No fresh trusted frame: stop motion, never renew the lease, never advance altitude time.
             self.v2.pause_altitude()
             self._release_motion()
@@ -365,7 +557,11 @@ class AutoRouteTask:
             return None
         token = self.frame_gate.begin_recognition()
         waiting, fix = self._route_observation(frame)
+        row.update(ageMs=round((received - frame.ts)*1000, 2),
+                   locateMs=round((self.clock()-received)*1000, 2),
+                   state="overlay" if waiting else "candidate")
         if waiting:
+            ctx.lock_reason = self._scene_hint or "overlay"
             # Cutscene overlays hide the minimap: release movement but do not count as stuck.
             self.v2.pause_altitude()
             self._release_motion()
@@ -377,6 +573,8 @@ class AutoRouteTask:
         now = self.clock()
         ok, reason = self.frame_gate.accept_recognition(token, frame, now)
         if not ok:
+            ctx.lock_reason = reason
+            row["state"] = reason
             self._emit("locate_discarded", reason=reason, seq=int(getattr(frame, "seq", -1)))
             self.v2.pause_altitude()
             self._release_motion()
@@ -392,12 +590,39 @@ class AutoRouteTask:
             ctx.last_fix_wall = now
         else:
             self.v2.pause_altitude()
+            ctx.lock_reason = (getattr(self.locator, "last_miss", "") or "no_match") if fix is None else (
+                "low_confidence" if quality is None else "region_mismatch")
+            row["state"] = ctx.lock_reason
             missing = self._lost_lock_tick(ctx, now)
             if missing is not None:
                 return missing
             return None
         if ctx.pose is None:
             return "locate"
+        row.update(state="located", x=ctx.pose.x, y=ctx.pose.y, confidence=quality)
+        # Check for forced Boss combat (e.g. pulled off mount by a world Boss mid-route).
+        combat_handler = getattr(self, "route_combat_handler", None)
+        if combat_handler is not None and getattr(combat_handler, "enabled", True):
+            seg_mode = "fly"
+            try:
+                seg_mode = self.v2.current_segment(ctx).mode
+            except Exception:
+                pass
+            mv = getattr(self.mount_controller, "vision", None)
+            if combat_handler.detect_forced_combat(frame, expected_mode=seg_mode, mount_vision=mv):
+                self.v2.pause_altitude()
+                self._release_motion(force_all=True)
+                self._emit("route_combat_start", waypoint=self.navigator.index,
+                           message="检测到被强制进入 Boss 战斗，正在四周旋转锁定并自动战斗")
+                res = combat_handler.engage_and_kill(stop_event=self._active_stop_event, region=self.route.region)
+                after = self.clock()
+                ctx.last_fix_wall = after
+                ctx.prepared_segment_key = None  # Force re-summon flying mount on next tick!
+                self.frame_gate.bump("combat_done", at_seq=ctx.last_seq)
+                self.navigator.reset_progress(ctx.pose, after)
+                self._emit("route_combat_done", victory=bool(res.get("victory")), reason=str(res.get("reason", "")),
+                           duration=res.get("duration", 0.0), message="自动战斗结束，正在重新起飞继续跑图")
+                return "locate"
         previous_segment = ctx.prepared_segment_key
         if not self.v2.prepare(ctx):
             self._release_motion()
@@ -420,18 +645,58 @@ class AutoRouteTask:
         camera_deg, camera_quality, camera_edges = camera_from_frame(frame, self.locator)
         now = self.clock()
         if self.control_v2 and not self.frame_gate.accept_recognition(token, frame, now)[0]:
+            row["state"] = "discarded_after_heading"
             self.v2.pause_altitude()
             self._release_motion()
             return None
         cmd = self.navigator.update(ctx.pose, frame if self.control_v2 else frame.image, now, camera_deg=camera_deg,
                                    camera_quality=camera_quality, camera_edges_supported=camera_edges)
         ctx.last_cmd = cmd
+        progress = getattr(self.navigator, "progress", None)
+        row.update(state="planned", camera=camera_deg, waypoint=cmd.target_index,
+                   yaw=cmd.yaw_delta, forward=cmd.forward, escape=cmd.escape,
+                   flyAction=cmd.extra.get("fly_action"), flyKeys=cmd.extra.get("fly_keys"),
+                   error=cmd.heading_error_deg, crossTrack=getattr(progress, "cross_track", None),
+                   pending=getattr(progress, "pending_event", None))
         if self.route.is_v2 and self.control_v2:
+            if progress is not None and progress.cross_track > 40:
+                self.v2.pause_altitude()
+                self._release_motion(force_all=True)
+                self.control_failure = "route_too_far"
+                self._blackbox("route_too_far", {"distance": float(progress.cross_track)})
+                return None
             self.v2.tick_altitude(ctx, frame)
+            if self.v2.flight is not None and getattr(self.v2.flight, "pending_low_altitude_debt", 0.0) > 0.0:
+                self.navigator._altitude_debt_sec = float(getattr(self.navigator, "_altitude_debt_sec", 0.0)) + float(self.v2.flight.pending_low_altitude_debt)
+                self.v2.flight.pending_low_altitude_debt = 0.0
             if self.control_failure or not self.frame_gate.accept_recognition(token, frame, self.clock())[0]:
                 self.v2.pause_altitude()
                 self._release_motion()
                 return None
+            # Real-time anti-landing ground-floor guard: if CTRL descent ever drops out of flight HUD,
+            # immediately cancel CTRL, zero altitude debt, and bounce gently back up with SPACE.
+            if cmd.extra.get("mode") == "fly" and self.mount_controller is not None and frame is not None:
+                fk = list(cmd.extra.get("fly_keys") or [])
+                ctrl_active = ("CTRL" in fk) or (self.v2.flight is not None and getattr(self.v2.flight, "_held_key", None) == "CTRL")
+                if ctrl_active:
+                    try:
+                        msnap = self.mount_controller.vision.inspect(frame.image)
+                    except Exception:
+                        msnap = None
+                    if msnap is not None and msnap.state in ("mount", "walk"):
+                        if self.v2.flight is not None and getattr(self.v2.flight, "_held_key", None) == "CTRL":
+                            active_rec = getattr(self.v2.flight, "_active", None)
+                            if active_rec is not None and getattr(active_rec, "direction", "") == "down":
+                                self.v2.flight._finish(active_rec, "executed_unverified", "ground_floor_guard", "ground_floor_guard")
+                            else:
+                                self.v2.flight.release_vertical("ground_floor_guard")
+                        self.navigator._altitude_debt_sec = 0.0
+                        self.navigator._descend_until = 0.0
+                        self.navigator._cruise_since_low_probe = 0.0
+                        self.navigator._low_floor_hop_until = self.clock() + 0.40
+                        cmd.extra["fly_keys"] = ["W", "SPACE"]
+                        cmd.extra["fly_action"] = "low_floor_hop"
+                        self._emit("low_floor_guard", mountState=msnap.state, waypoint=cmd.target_index)
         if cmd.escape == "jump":
             return "escape_jump"
         if cmd.escape in ("strafe_left", "strafe_right"):
@@ -451,6 +716,16 @@ class AutoRouteTask:
                     self._release_motion()
                     return None
                 self._apply_motion(cmd)
+                pitch = cmd.extra.pop("view_pitch", 0)
+                if pitch and self.control_v2 and self.frame_gate.accept_recognition(token, frame, self.clock())[0]:
+                    self.backend.move_rel(0, pitch)
+                    row["viewPitch"] = pitch
+                action = cmd.extra.get("fly_action")
+                if action != getattr(self, "_logged_fly_action", None):
+                    self._logged_fly_action = action
+                    self._emit("flight_input", waypoint=cmd.target_index, action=action or "normal",
+                               keys=cmd.extra.get("fly_keys", []), seq=frame.seq)
+                row.update(state="applied", totalMs=round((self.clock()-frame.ts)*1000, 2))
                 self._report_follow(ctx, cmd, now)
             return None
         if cmd.finished:
@@ -472,6 +747,7 @@ class AutoRouteTask:
                 self.hfsm.finish(ctx)
                 return None
         self._apply_motion(cmd)
+        row.update(state="applied", totalMs=round((self.clock()-frame.ts)*1000, 2))
         self._report_follow(ctx, cmd, now)
         self._save(ctx, "RUNNING")
         return None
@@ -545,6 +821,16 @@ class AutoRouteTask:
     def _state_segment_action_enter(self, ctx: RouteContext) -> None:
         self._release_motion()
         self.v2.begin_action(ctx, ctx.active_segment_pos)
+    def _state_segment_action_exit(self, ctx: RouteContext) -> None:
+        now = self.clock()
+        ctx.last_fix_wall = now
+        ctx.lost_started_at = None
+        ctx.relock_started_at = None
+        if getattr(ctx, "action_controller", None) == "shiny_scan" and hasattr(self.locator, "reset"):
+            try:
+                self.locator.reset()
+            except Exception:
+                pass
     def _state_segment_action_tick(self, ctx: RouteContext) -> str | None:
         return self.v2.tick_action(ctx)
     def _state_segment_action_timeout(self, ctx: RouteContext) -> str:
@@ -586,7 +872,8 @@ class AutoRouteTask:
             StateSpec("lost_lock", safety.lost_lock_tick, float(timeouts.get("lost_lock", 60.0)), safety.lost_lock_timeout,
                       on_enter=safety.lost_lock_enter),
             StateSpec("segment_action", self._state_segment_action_tick, float(timeouts.get("segment_action", 20.0)),
-                      self._state_segment_action_timeout, on_enter=self._state_segment_action_enter),
+                      self._state_segment_action_timeout, on_enter=self._state_segment_action_enter,
+                      on_exit=self._state_segment_action_exit),
             StateSpec("escape_jump", safety.jump_tick, timeouts["escape_jump"], safety.jump_timeout, on_enter=safety.jump_enter),
             StateSpec("escape_strafe", safety.strafe_tick, timeouts["escape_strafe"], safety.strafe_timeout,
                       on_enter=safety.strafe_enter, on_exit=safety.strafe_exit),
@@ -597,6 +884,7 @@ class AutoRouteTask:
         return Hfsm(f"route:{self.route.id}", states, initial, clock=self.clock)
     # -- preemption / hooks ----------------------------------------------
     def _pre_tick(self, ctx: RouteContext) -> None:
+        self._current_ctx = ctx
         if self.pre_tick_hook is not None:
             try:
                 self.pre_tick_hook(ctx)
@@ -636,21 +924,43 @@ class AutoRouteTask:
             index = int(record.get("step_index", 0))
             if 0 <= index < len(self.route.waypoints):
                 self.navigator.index = index
+                progress = getattr(self.navigator, "progress", None)
+                if self.control_v2 and progress is not None and index > 0:
+                    try:
+                        progress.set_global_edge(index)
+                        progress.pending_event = None
+                    except Exception:
+                        pass
+                # Mark the current segment's beacon as already teleported when resuming mid-segment,
+                # so prepare_segment does not teleport back to seg_start and trigger route_too_far.
+                if self.route.is_v2 and index > 0:
+                    ordered = self.route.ordered_segments()
+                    offsets = self.route.segment_offsets()
+                    for seg, (seg_start, seg_end) in zip(ordered, offsets):
+                        if seg_start <= index <= seg_end:
+                            if index > seg_start and hasattr(self, "v2") and hasattr(self.v2, "_teleported_segments"):
+                                self.v2._teleported_segments.add((rounds, seg.index))
+                            break
         ctx.start_aligned = bool(detail.get("startAligned")) or rounds > 0 or self.navigator.index > 0
+        if ctx.start_aligned and self.navigator.index > 0:
+            self._emit("resuming", message=f"已恢复断点，从路点 {self.navigator.index}/{len(self.route.waypoints)} 继续",
+                       waypoint=self.navigator.index, round=self.navigator.rounds_completed + 1)
         return record
     # -- public run ------------------------------------------------------
     def run(self, *, max_rounds: int | None = None, timeout_sec: float | None = None, stop_event: Any | None = None,
             resume: bool = True, max_ticks: int = 200_000) -> TaskResult:
         self._set_max_rounds(max_rounds if max_rounds is not None else int(self.route_cfg["default_max_rounds"]))
+        self._active_stop_event = stop_event
         if timeout_sec is None:
             timeouts = self.route_cfg["state_timeouts"]; timeout_sec = max(30.0, (sum(float(v) for v in timeouts.values()) + float(self.nav_cfg["follow"]["tick_sec"])) * max(1, self._max_rounds) + 30.0)
         started = self.clock()
         deadline = started + float(timeout_sec)
         ctx = RouteContext()
-        if self.hfsm.initial == "start_align":
-            self.navigator.set_route(self.route)
-        elif resume:
+        self.navigator.set_route(self.route)
+        if resume:
             self._restore_checkpoint(ctx)
+        if ctx.start_aligned and self.navigator.index > 0 and self.hfsm.initial == "start_align":
+            self.hfsm.initial = "locate"
         self.hfsm.reset()
         self._emit("starting", route=self.route.id, routeName=self.route.name, region=self.route.region, totalRounds=self._max_rounds, routeType=self.route.type, segments=len(self.route.segments), isV2=self.route.is_v2)
         result_status = "deadline"
@@ -675,7 +985,12 @@ class AutoRouteTask:
                     if was_paused and request.priority >= InterruptPriority.EMERGENCY_STOP:
                         action = "break"
                     if action == "break":
-                        result_status = "emergency_stop" if request.priority >= InterruptPriority.EMERGENCY_STOP else "interrupted"
+                        if request.priority >= InterruptPriority.EMERGENCY_STOP:
+                            result_status = "emergency_stop"
+                        elif request.priority == InterruptPriority.SHINY_FOUND and getattr(self, "finish_on_shiny", False):
+                            result_status = "finished"
+                        else:
+                            result_status = "interrupted"
                         self._on_interrupt(request, ctx, action)
                         break
                     if self.hfsm.current != "paused":
@@ -690,12 +1005,26 @@ class AutoRouteTask:
                         self.v2.pause_altitude()
                         self._release_motion(force_all=True)
                         self._emit("paused", reason="请切回游戏窗口，跑图将自动继续")
+                        focus_lost_at = self.clock()
                         waiting_focus = True
                     self.sleep(0.1)
                     continue
                 if waiting_focus and request is None:
                     waiting_focus = False
-                    self._emit("resumed", reason="游戏窗口已恢复前台")
+                    paused_for = max(0., self.clock() - focus_lost_at)
+                    deadline += paused_for
+                    ctx.last_fix_wall += paused_for
+                    if ctx.relock_started_at is not None:
+                        ctx.relock_started_at += paused_for
+                    if ctx.lost_started_at:
+                        ctx.lost_started_at += paused_for
+                    prog = getattr(self.navigator, "progress", None)
+                    if prog is not None and getattr(prog, "_progress_at", None) is not None:
+                        prog._progress_at += paused_for
+                    if getattr(self.hfsm, "_state_entered_at", None) is not None:
+                        self.hfsm._state_entered_at += paused_for
+                    self.frame_gate.bump("focus_resumed", at_seq=ctx.last_seq)
+                    self._emit("resumed", reason="游戏窗口已恢复前台", pausedSec=round(paused_for, 1))
                 self.hfsm.tick(ctx)
                 ticks += 1
                 if ctx.alignment_failed:

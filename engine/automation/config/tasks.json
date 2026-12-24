@@ -231,6 +231,7 @@
   },
   "shiny": {
     "default_route_id": "xysg_scan_01",
+    "finish_on_shiny": true,
     "alert_sound": true,
     "alert_repeat": 3,
     "takeover_wait_sec": 0.0,

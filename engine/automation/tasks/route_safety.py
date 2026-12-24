@@ -12,6 +12,7 @@ from .route_context import RouteContext
 class RouteSafetyController:
     def __init__(self, task: Any):
         self.task = task
+        self._relock_sample = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.task, name)
@@ -106,14 +107,36 @@ class RouteSafetyController:
         task._release_motion()
         stuck = task.nav_cfg["stuck"]
         key = ctx.strafe_key or stuck["strafe_keys"][0]
-        task._held_strafe = key
-        task._emit("escape", level=2, action="strafe", round=task.navigator.rounds_completed + 1)
-        task._save(ctx, "RUNNING", force=True, extra={"escape": "strafe", "escapeLevel": 2})
+        is_fly = False
         try:
-            task.backend.key_down(key)
+            seg = task.v2.current_segment(ctx)
+            is_fly = getattr(seg, "mode", "") == "fly"
         except Exception:
-            task._release_motion(force_all=True)
-        ctx.escape_done_at = task.clock() + float(stuck["strafe_hold_sec"])
+            pass
+        task._held_strafe = key
+        hold_sec = float(stuck["strafe_hold_sec"])
+        if is_fly:
+            hold_sec = max(hold_sec, 0.85)
+            task._emit("escape", level=2, action="spiral_strafe_climb", key=key, round=task.navigator.rounds_completed + 1)
+            task._save(ctx, "RUNNING", force=True, extra={"escape": "spiral_strafe_climb", "escapeLevel": 2})
+            try:
+                task.backend.key_down("S")
+                task.backend.key_down(key)
+                task.backend.key_down("SPACE")
+                task._held_fly_keys.update({"S", key, "SPACE"})
+                task.backend.move_rel(-24 if str(key).upper() == "A" else 24, 0)
+                task.navigator._altitude_debt_sec = float(getattr(task.navigator, "_altitude_debt_sec", 0.0)) + hold_sec
+                task.navigator._no_sprint_until = task.clock() + hold_sec + 2.0
+            except Exception:
+                task._release_motion(force_all=True)
+        else:
+            task._emit("escape", level=2, action="strafe", round=task.navigator.rounds_completed + 1)
+            task._save(ctx, "RUNNING", force=True, extra={"escape": "strafe", "escapeLevel": 2})
+            try:
+                task.backend.key_down(key)
+            except Exception:
+                task._release_motion(force_all=True)
+        ctx.escape_done_at = task.clock() + hold_sec
 
     def strafe_tick(self, ctx: RouteContext) -> str | None:
         if self.task.clock() >= ctx.escape_done_at:
@@ -153,6 +176,92 @@ class RouteSafetyController:
         task.backend.keyguard.release_all()
         to_start = bool(ctx.teleport_to_start) and getattr(task, "start_teleport_handler", None) is not None
         ctx.teleport_to_start = False
+        route = getattr(task, "route", None)
+        segments = getattr(route, "segments", ()) if route is not None else ()
+        ctx.segment_recovery_target = None
+        # Smart local-segment recovery on multi-segment V2 routes:
+        # Never discard 10+ minutes of earlier completed segments by jumping back to segment 0!
+        # 1st stall on segment P -> teleport to segment P's own starting beacon (keep segments 0..P-1).
+        # 2nd stall on segment P -> skip obstacle and advance to segment P+1's starting beacon.
+        beacon_tp = getattr(task, "beacon_teleport_handler", None)
+        if getattr(route, "is_v2", False) and beacon_tp is not None and len(segments) > 1 and hasattr(task, "v2"):
+            ordered = route.ordered_segments()
+            offsets = route.segment_offsets()
+            pos = task.v2.current_segment_pos(ctx)
+            rounds = task.navigator.rounds_completed
+            seg_key = (rounds, pos)
+            tries = int(ctx.segment_escape_counts.get(seg_key, 0))
+            target_info: tuple[int, int, str, int, bool] | None = None
+            if tries == 0 and getattr(ordered[pos], "teleport_id", None):
+                target_info = (pos, ordered[pos].index, str(ordered[pos].teleport_id), offsets[pos][0], False)
+            else:
+                for nxt in range(pos + 1, len(ordered)):
+                    if getattr(ordered[nxt], "teleport_id", None):
+                        target_info = (nxt, ordered[nxt].index, str(ordered[nxt].teleport_id), offsets[nxt][0], True)
+                        break
+            if target_info is not None:
+                t_pos, t_seg_idx, t_beacon, t_start_wp, skipped = target_info
+                ctx.segment_escape_counts[seg_key] = tries + 1
+                ctx.restart_after_landing = False
+                action_label = "teleport_next_segment" if skipped else "teleport_segment"
+                msg = (
+                    f"第 {pos + 1} 段连续卡顿，自动跳过障碍前往第 {t_pos + 1}/{len(ordered)} 段继续"
+                    if skipped
+                    else f"第 {t_pos + 1}/{len(ordered)} 段卡顿，传送回本段起点继续（保留前 {t_pos} 段进度）"
+                )
+                task._emit("escape", level=3, action=action_label, segment=t_seg_idx, beacon=t_beacon,
+                           round=rounds + 1, message=msg)
+                task._save(ctx, "RUNNING", force=True, extra={"escape": action_label, "escapeLevel": 3, "segment": t_seg_idx})
+                ctx.teleport_ok = False
+                ctx.teleport_pose = None
+                try:
+                    outcome = beacon_tp(t_beacon, ctx.pose)
+                    self._apply_teleport_result(ctx, outcome)
+                    if getattr(outcome, "reason", "") == "dry_run":
+                        ctx.teleport_ok = True
+                    ctx.expected_anchor = getattr(outcome, "beacon", None)
+                    if ctx.teleport_ok:
+                        if hasattr(task.locator, "reset"):
+                            task.locator.reset()
+                        task.navigator.index = t_start_wp
+                        task.navigator._escape_level = 0
+                        if hasattr(task.navigator, "stuck_detector"):
+                            task.navigator.stuck_detector.reset()
+                        progress = getattr(task.navigator, "progress", None)
+                        if getattr(task, "control_v2", False) and progress is not None:
+                            try:
+                                progress.set_global_edge(t_start_wp)
+                            except Exception:
+                                pass
+                        task.v2.cancel_altitude("segment_escape_teleport")
+                        task.v2.flight = None
+                        task.v2._flight_plan_key = None
+                        task.v2._prepare_attempts.clear()
+                        task.v2._teleported_segments.add((rounds, t_seg_idx))
+                        ctx.segment_recovery_target = (t_pos, t_start_wp)
+                        ctx.active_segment_pos = t_pos
+                        ctx.prepared_segment_key = None
+                        ctx.pending_segment_action = None
+                    else:
+                        task._emit("escape", level=3, action="teleport_failed", segment=t_seg_idx, beacon=t_beacon)
+                except Exception as exc:
+                    task._emit("start_align", stage="exception", reason=str(exc))
+                    if getattr(task.backend, "focus_lost", False):
+                        ctx.retry_teleport_on_focus = True
+                    task._blackbox("teleport_exception", {"error": str(exc)})
+                ctx.escape_done_at = task.clock() + 0.25
+                return
+        ctx.restart_after_landing = bool(to_start and getattr(task, "control_v2", False) and getattr(route, "is_v2", False))
+        unsafe_action = any(s.action not in ("move", "scan_and_fight", "scan_only") for s in segments)
+        is_shiny_clear = any(s.action in ("scan_and_fight", "scan_only") for s in segments)
+        max_restarts = 3 if is_shiny_clear else 1
+        restart_count = int(getattr(ctx, "restart_count_in_round", 0) if ctx.restart_round == task.navigator.rounds_completed else 0)
+        if ctx.restart_after_landing and (unsafe_action or restart_count >= max_restarts):
+            task.control_failure = "restart_unsafe_or_exhausted"
+            task._emit("recovery_stopped", reason=task.control_failure)
+            return
+        if ctx.restart_after_landing:
+            ctx.restart_count_in_round = restart_count + 1
         handler = task.start_teleport_handler if to_start else task.teleport_handler
         task._emit("escape", level=3, action="teleport_start" if to_start else "teleport", round=task.navigator.rounds_completed + 1)
         task._save(ctx, "RUNNING", force=True, extra={"escape": "teleport_start" if to_start else "teleport", "escapeLevel": 3})
@@ -188,9 +297,26 @@ class RouteSafetyController:
         if task.clock() < ctx.escape_done_at:
             return None
         if ctx.teleport_ok:
-            if ctx.teleport_pose is not None:
+            if ctx.segment_recovery_target is not None:
+                ctx.segment_recovery_target = None
+                ctx.rejoin_on_locate = False
+                ctx.pose = None
+                ctx.start_aligned = True
+            elif ctx.restart_after_landing:
+                # Verify a fresh post-load observation before resetting the lap.
+                ctx.rejoin_on_locate = False
+                ctx.pose = None
+                ctx.start_aligned = False
+                if not ctx.expected_anchor:
+                    task.control_failure = "unverified_restart_anchor"
+                    return None
+            elif ctx.teleport_pose is not None:
                 ctx.pose = ctx.teleport_pose
                 task.navigator.notify_relocated(ctx.pose)
+                rewound = getattr(task.navigator, "_last_rewound_actions", None)
+                if rewound and getattr(task.v2, "flight", None) is not None:
+                    task.navigator._last_rewound_actions = []
+                    task.v2.flight.rewind_actions(rewound, reason="teleport_rollback")
             else:
                 ctx.pose = None
                 ctx.rejoin_on_locate = True
@@ -225,10 +351,47 @@ class RouteSafetyController:
         task = self.task
         task._release_motion(force_all=True)
         now = task.clock()
+        if hasattr(task, "dump_lock_loss"):
+            task.dump_lock_loss(ctx)
+        self._relock_sample = None
         ctx.lost_started_at = now
         ctx.relock_started_at = None
         ctx.cutscene_waiting = False
-        task._emit("lost_lock", stage="enter", round=task.navigator.rounds_completed + 1, message="定位丢失，已松开全部移动键")
+        if hasattr(task.locator, "reset"):
+            try:
+                task.locator.reset()
+            except Exception:
+                pass
+        task._emit("lost_lock", stage="enter", reason=getattr(ctx, "lock_reason", "unknown"),
+                   gapSec=round(now - ctx.last_fix_wall, 3), seq=ctx.last_seq, round=task.navigator.rounds_completed + 1, message="定位丢失，已松开全部移动键")
+
+    def _confirm_rejoin(self, fix, frame, now):
+        task = self.task
+        progress = getattr(task.navigator, "progress", None)
+        if not getattr(task, "control_v2", False) or progress is None:
+            return True
+        if fix.confidence < .4 or fix.region != task.route.region:
+            self._relock_sample = None
+            return False
+        world = progress.canvas_to_world((fix.x, fix.y))
+        previous = self._relock_sample
+        self._relock_sample = (frame.seq, now, world)
+        if previous is None or frame.seq <= previous[0] or not 0 < now - previous[1] <= .6:
+            return False
+        if math.dist(previous[2], world) > 2.0 + 12 * (now - previous[1]):
+            return False
+        before = progress.s
+        is_shiny_clear = any(s.action in ("scan_and_fight", "scan_only") for s in task.route.segments)
+        # Combat lunges on clear-mob shiny routes can displace the player 10-20 world units off-line.
+        if is_shiny_clear:
+            hit = progress.rejoin(world, max_cross=25.0, window_before=18.0, window_after=25.0)
+        else:
+            hit = progress.rejoin(world, max_cross=4.5, window_before=6., window_after=14.)
+        if hit is None:
+            return False
+        task.navigator.index = progress.global_edge + 1
+        task._emit("route_rejoin", fromS=before, toS=progress.s, edge=progress.global_edge)
+        return True
 
     def lost_lock_tick(self, ctx: RouteContext) -> str | None:
         task = self.task
@@ -241,6 +404,7 @@ class RouteSafetyController:
         now = task.clock()
         if waiting:
             task._release_motion(force_all=True)
+            self._relock_sample = None
             ctx.relock_started_at = None
             if not ctx.cutscene_waiting or now - ctx.last_cutscene_emit >= 8.0:
                 ctx.cutscene_waiting = True
@@ -253,19 +417,15 @@ class RouteSafetyController:
                 return "escape_teleport"
             return None
         ctx.cutscene_waiting = False
+        if fix is None:
+            self._relock_sample = None
         if (fix is not None and (not fix.region or fix.region == task.route.region)
                 and task.frame_gate.accept_recognition(token, frame, now)[0]
                 and isinstance(getattr(fix, "confidence", None), (int, float))
-                and math.isfinite(fix.confidence) and fix.confidence > 0):
+                and math.isfinite(fix.confidence) and fix.confidence > 0
+                and self._confirm_rejoin(fix, frame, now)):
             ctx.pose = Pose(float(fix.x), float(fix.y), fix.heading, now, fix.confidence)
             ctx.last_fix_wall = now
-            progress = getattr(task.navigator, "progress", None)
-            if progress is not None and hasattr(progress, "rejoin"):
-                try:
-                    world = progress.canvas_to_world((ctx.pose.x, ctx.pose.y))
-                    progress.rejoin(world, max_cross=4.5, window_before=4.0, window_after=14.0)
-                except Exception:
-                    pass
             task.navigator.reset_progress(ctx.pose, now)
             task._emit("relocked", round=task.navigator.rounds_completed + 1,
                        pose=[round(ctx.pose.x, 1), round(ctx.pose.y, 1)])

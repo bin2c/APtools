@@ -1,4 +1,5 @@
 import { MapBossPanel } from "../autotask/MapBossPanel";
+import { loadAutoCombatConfig } from "../autotask/autoCombatConfig";
 import { useTaskPanel } from "../autotask/useTaskPanel";
 import { autoTaskBridge } from "@/services/autoTaskBridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,36 @@ import { errorText } from "./automationUi";
 import { isActiveSession, levelLabel, taskLabel, validateRoutesFile } from "./routeEditorMath";
 
 type PanelTab = "route" | "boss" | "shiny" | "editor";
+
+const AUTOMATION_SELECTION_KEY = "aptools_automation_selection_v1";
+
+interface SavedAutomationSelection {
+  routeId?: string;
+  shinyRouteId?: string;
+  shinyMode?: "fast" | "clear";
+  maxRounds?: number;
+  shinyRounds?: number;
+  shinyInfinite?: boolean;
+}
+
+function loadSavedSelection(): SavedAutomationSelection {
+  try {
+    const raw = localStorage.getItem(AUTOMATION_SELECTION_KEY);
+    if (raw) return JSON.parse(raw) as SavedAutomationSelection;
+  } catch {
+    // ignore corrupted storage
+  }
+  return {};
+}
+
+function saveSelection(patch: SavedAutomationSelection): void {
+  try {
+    const prev = loadSavedSelection();
+    localStorage.setItem(AUTOMATION_SELECTION_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function AutomationView({ tab }: { tab: PanelTab }) {
   const notify = useAppStore((state) => state.notify);
@@ -53,11 +84,17 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
     setLiveLogs((prev) => [...prev.slice(-119), { id, time: `${hh}:${mm}:${ss}`, level, text }]);
   }, []);
   const [levelChoice, setLevelChoice] = useState("auto");
-  const [routeId, setRouteId] = useState("");
-  const [shinyRouteId, setShinyRouteId] = useState("");
-  const [maxRounds, setMaxRounds] = useState(1);
-  const [shinyRounds, setShinyRounds] = useState(20);
-  const [shinyMode, setShinyMode] = useState<"fast" | "clear">("fast");
+  const initialSel = useMemo(() => loadSavedSelection(), []);
+  const [routeId, setRouteId] = useState(() => initialSel.routeId ?? "");
+  const [shinyRouteId, setShinyRouteId] = useState(() => initialSel.shinyRouteId ?? "");
+  const [maxRounds, setMaxRounds] = useState(() => initialSel.maxRounds ?? 1);
+  const [shinyRounds, setShinyRounds] = useState(() => initialSel.shinyRounds ?? 20);
+  const [shinyInfinite, setShinyInfinite] = useState(() => initialSel.shinyInfinite ?? true);
+  const [shinyMode, setShinyMode] = useState<"fast" | "clear">(() => initialSel.shinyMode ?? "clear");
+
+  useEffect(() => {
+    saveSelection({ routeId, shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite });
+  }, [routeId, shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite]);
   const [startTeleportChoice, setStartTeleportChoice] = useState("route");
   const [autoSwitchTeam, setAutoSwitchTeam] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -119,10 +156,21 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
         if (!alive) return;
         setCaps(capabilities);
         setRoutesFile(file);
-        const first = file.routes.find((item) => item.region === "xysg") ?? file.routes[0];
+        const normalRoutes = file.routes.filter((item) => item.type !== "shiny" && item.id !== "xysg_butterfly_shiny");
+        const shinyRoutes = file.routes.filter((item) => item.type === "shiny" || item.id === "xysg_butterfly_shiny");
+        const savedSel = loadSavedSelection();
+        const savedRoute = savedSel.routeId ? normalRoutes.find((item) => item.id === savedSel.routeId) : undefined;
+        const first = savedRoute ?? normalRoutes.find((item) => item.region === "xysg") ?? normalRoutes[0];
         setRouteId(first?.id ?? "");
-        const shinyDefault = file.routes.find((item) => item.type === "shiny") ?? first;
+        const savedShiny = savedSel.shinyRouteId ? shinyRoutes.find((item) => item.id === savedSel.shinyRouteId) : undefined;
+        const shinyDefault =
+          savedShiny
+          ?? shinyRoutes.find((item) => item.id === "xysg_butterfly_shiny")
+          ?? shinyRoutes[0];
         setShinyRouteId(shinyDefault?.id ?? "");
+        if (!savedSel.shinyMode && shinyDefault?.segments?.some((seg) => seg.action === "scan_and_fight")) {
+          setShinyMode("clear");
+        }
         setSessions(list);
         if (list[0]) setSelectedSessionId(list[0].id);
       } catch (error) {
@@ -305,13 +353,26 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
     setStarting(true);
     setMessage(null);
     try {
+      const combatCfg = loadAutoCombatConfig();
+      const activeRoute = routesFile?.routes.find((r) => r.id === (task === "route" ? routeId : shinyRouteId));
+      const effectiveShinyMode: "fast" | "clear" =
+        task === "shiny" && activeRoute?.segments?.some((seg) => seg.action === "scan_and_fight") && shinyMode === "clear"
+          ? "clear"
+          : shinyMode;
+      if (task === "shiny" && effectiveShinyMode === "clear" && !combatCfg.enabled) {
+        throw new Error("清怪刷闪需要开启「自动战斗」全局总开关，请先在侧栏最下方「自动战斗」页开启");
+      }
+      const classSlotsForTask =
+        task === "shiny"
+          ? (combatCfg.enabled ? combatCfg.slotClasses.join(",") : "disabled")
+          : (combatCfg.enabled && combatCfg.enableInAutoRoute ? combatCfg.slotClasses.join(",") : "disabled");
       const request: AutomationStartRequest = {
         task,
         level: levelChoice,
         autoSwitchTeam,
         freshStart,
+        classSlots: classSlotsForTask,
       };
-      const activeRoute = routesFile?.routes.find((r) => r.id === (task === "route" ? routeId : shinyRouteId));
       const hasExplicitSegments = Boolean(activeRoute?.segments?.length);
       const firstSegMode = activeRoute?.segments?.[0]?.mode;
       if (task === "route") {
@@ -323,10 +384,9 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
       } else if (task === "shiny") {
         if (!shinyRouteId) throw new Error("请先选择或新建一条路线");
         request.routeId = shinyRouteId;
-        request.maxRounds = Math.max(1, Math.floor(shinyRounds));
+        request.maxRounds = shinyInfinite ? 99999 : Math.max(1, Math.floor(shinyRounds));
         request.shinyMode = shinyMode;
         if (!hasExplicitSegments) request.mountMode = "fly";
-        if (startTeleportChoice !== "route") request.startTeleportId = startTeleportChoice;
       }
       {
         const effectiveTp = startTeleportChoice === "none" ? "原地开跑" : (startTeleportChoice !== "route" ? startTeleportChoice : (activeRoute?.startTeleportId || "无固定信标"));
@@ -504,6 +564,7 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               routeId={routeId} setRouteId={(id) => { setRouteId(id); setStartTeleportChoice("route"); }}
               shinyRouteId={shinyRouteId} setShinyRouteId={(id) => { setShinyRouteId(id); setStartTeleportChoice("route"); }}
               maxRounds={maxRounds} setMaxRounds={setMaxRounds} shinyRounds={shinyRounds} setShinyRounds={setShinyRounds}
+              shinyInfinite={shinyInfinite} setShinyInfinite={setShinyInfinite}
               shinyMode={shinyMode} setShinyMode={setShinyMode}
               startTeleportChoice={startTeleportChoice} setStartTeleportChoice={setStartTeleportChoice}
               autoSwitchTeam={autoSwitchTeam} setAutoSwitchTeam={setAutoSwitchTeam}

@@ -19,6 +19,7 @@ from ..perception.bigmap_features import viewport_from_registration
 from ..perception.combat_hud import CombatHud
 from ..perception.map_button_vision import detect_transport_button
 from .anchor_catalog import AnchorCatalog, TeleportChoice, default_anchor_catalog
+from .boss_io import wait_for_focus
 from .config_schema import default_store
 from .contracts import map_transform
 from .interrupts import InterruptManager, InterruptPriority
@@ -108,10 +109,24 @@ class TeleportController(TeleportSupportMixin):
         if self.session is not None and getattr(self.session, "cancelled", False):
             raise TeleportAborted(InterruptPriority.EMERGENCY_STOP, "任务已停止")
 
+    def _wait_focus(self) -> float:
+        return wait_for_focus(
+            self.backend,
+            session=self.session,
+            clock=self.clock,
+            sleep=self.sleep,
+            on_pause=lambda: self._emit("focus_paused", reason="游戏窗口失焦，传送已自动暂停，切回窗口后继续"),
+            on_resume=lambda dt: self._emit("focus_resumed", pausedSec=round(dt, 2)),
+        )
+
     def _sleep_checked(self, seconds: float) -> None:
         deadline = self.clock() + max(0.0, float(seconds))
         while True:
             self._check_abort()
+            paused = self._wait_focus()
+            if paused > 0.0:
+                deadline += paused
+                continue
             remaining = deadline - self.clock()
             if remaining <= 0:
                 return
@@ -126,6 +141,10 @@ class TeleportController(TeleportSupportMixin):
     def _next_fresh(self, deadline: float):
         while True:
             self._check_abort()
+            paused = self._wait_focus()
+            if paused > 0.0:
+                deadline += paused
+                continue
             remaining = deadline - self.clock()
             if remaining <= 0:
                 return None
@@ -367,8 +386,7 @@ class TeleportController(TeleportSupportMixin):
             if decision.reset_ui:
                 try:
                     self.backend.keyguard.release_all()
-                    self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
-                    self._sleep_checked(0.35)
+                    self._ensure_main_hud(region, max_esc=2, known_open=False)
                 except Exception:
                     pass
             self._emit("bigmap_retry", reason=outcome.reason, attempt=attempt, next=attempt + 1,
@@ -410,6 +428,7 @@ class TeleportController(TeleportSupportMixin):
                 map_open_here = True
                 switched = self._switch_region_via_world_map(frame, region)
                 if switched is None:
+                    map_open_here = False
                     raise _StageFail("region_mismatch")
                 frame, state = switched, "open_region"
             if state in ("open_region",):
@@ -417,29 +436,44 @@ class TeleportController(TeleportSupportMixin):
                 self._emit("map_open", already_open=True, region=region)
             else:
                 stage = "open_map"
+                # If a blocking overlay (e.g. ESC pause menu or World Map) is covering the HUD,
+                # close it first so M opens the map cleanly instead of timing out.
+                if self._is_main_gameplay_hud(frame, region) is False:
+                    self._ensure_main_hud(region, max_esc=2, known_open=True)
                 self._emit("map_open", already_open=False, region=region)
-                self._mark_baseline()
-                self.backend.tap_key(str(self.tp.get("map_key", "M")), hold=float(self.tp.get("map_key_hold_sec", 0.06)))
-                self._sleep_checked(float(self.tp.get("map_open_delay_sec", 0.45)))
-                deadline = self.clock() + float(self.tp.get("map_open_timeout_sec", 6.0))
                 frame = None
-                while self.clock() < deadline:
-                    candidate = self._wait_nonloading(max(0.05, deadline - self.clock()))
-                    if candidate is None:
+                for open_try in range(2):
+                    self._mark_baseline()
+                    self.backend.tap_key(str(self.tp.get("map_key", "M")), hold=float(self.tp.get("map_key_hold_sec", 0.06)))
+                    self._sleep_checked(float(self.tp.get("map_open_delay_sec", 0.45)))
+                    deadline = self.clock() + float(self.tp.get("map_open_timeout_sec", 6.0))
+                    last_candidate = None
+                    while self.clock() < deadline:
+                        candidate = self._wait_nonloading(max(0.05, deadline - self.clock()))
+                        if candidate is None:
+                            break
+                        last_candidate = candidate
+                        detected = self._detect_ui(candidate, region)
+                        if detected == "open_other" and state != "open_other":
+                            # Opening animation may momentarily resemble another map.
+                            state = detected
+                            continue
+                        if detected in ("open_region", "open_other"):
+                            frame, state = candidate, detected
+                            break
+                    if frame is not None and state in ("open_region", "open_other"):
                         break
-                    detected = self._detect_ui(candidate, region)
-                    if detected == "open_other" and state != "open_other":
-                        # Opening animation may momentarily resemble another map.
-                        state = detected
+                    if open_try == 0 and self._is_main_gameplay_hud(last_candidate, region) is False:
+                        # ESC menu or popup swallowed M; dismiss it and retry M once.
+                        self._ensure_main_hud(region, max_esc=2, known_open=True)
                         continue
-                    if detected in ("open_region", "open_other"):
-                        frame, state = candidate, detected
-                        break
+                    break
                 if frame is None or state not in ("open_region", "open_other"):
                     raise _StageFail("map_open_timeout")
                 if state == "open_other":
                     switched = self._switch_region_via_world_map(frame, region)
                     if switched is None:
+                        map_open_here = False
                         raise _StageFail("region_mismatch")
                     frame, state = switched, "open_region"
                 map_open_here = True
@@ -463,6 +497,7 @@ class TeleportController(TeleportSupportMixin):
                 if frame is None or self._detect_ui(frame, region) != "open_region":
                     raise _StageFail("map_open_timeout")
                 if rem == 0:
+                    # We just confirmed open_region two lines above, so a single ESC cleanly closes the map.
                     self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
                     self._sleep_checked(0.35)
                     return TeleportOutcome(True, "daily_limit_reached", "daily_limit")
@@ -482,12 +517,7 @@ class TeleportController(TeleportSupportMixin):
                 except Exception:
                     pass
             if boss_name and self.last_remaining_challenges == 0:
-                self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
-                self._sleep_checked(0.35)
-                check = self._fresh_frame(0.5)
-                if check is not None and self._detect_ui(check, region) in ("open_region", "open_other"):
-                    self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
-                    self._sleep_checked(0.25)
+                self._ensure_main_hud(region, max_esc=2, known_open=True)
                 return TeleportOutcome(True, "daily_limit_reached", "daily_limit")
             button_roi = self.tp.get("track_button_roi", [0.755, 0.895, 0.985, 0.955])
             transport_pos = None
@@ -590,7 +620,7 @@ class TeleportController(TeleportSupportMixin):
                     pass
             if map_open_here and stage not in ("wait_landing", "wait_dialog", "click_confirm") and reason not in ("card_mismatch", "unlocked", "button_tracking_only"):
                 try:
-                    self.backend.tap_key("ESC", hold=float(self.tp.get("map_key_hold_sec", 0.06)))
+                    self._ensure_main_hud(region, max_esc=2, known_open=True)
                 except Exception:
                     pass
             self._emit("teleport_failed", stage=stage, reason=reason, beacon=anchor.name, region=region)

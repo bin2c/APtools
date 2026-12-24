@@ -6,6 +6,7 @@ mod kibo_codex_ocr;
 mod map_overlay;
 mod models;
 mod perf_optimizer;
+mod post_actions;
 mod runtime_paths;
 mod session_commands;
 mod task_cli;
@@ -1778,7 +1779,8 @@ pub fn run() {
             TaskHudManager::precreate_hidden(app.handle());
             MapOverlayManager::precreate_hidden(app.handle());
             session_commands::init(app.handle().clone());
-            setup_tray(app.handle())?;
+            // In headless/child sessions (e.g. OK Manager), explorer tray may be absent; never abort startup.
+            let _ = setup_tray(app.handle());
 
             #[cfg(windows)]
             {
@@ -1858,6 +1860,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             perf_optimizer::perf_get_status,
             perf_optimizer::perf_apply_action,
+            post_actions::send_queue_notification,
+            post_actions::execute_post_queue_action,
             list_game_windows,
             bind_game_window,
             get_bound_window_status,
@@ -1962,7 +1966,10 @@ pub fn run() {
             star_snapshots::clear_star_map_markers,
             star_snapshots::list_star_calendar_snapshots,
             star_snapshots::read_star_snapshot_data_url,
-            star_snapshots::open_star_snapshots_dir,
+            star_snapshots::open_star_snapshots_dir,
+            star_snapshots::get_star_snapshot_dir,
+            star_snapshots::set_star_snapshot_dir,
+            star_snapshots::pick_star_snapshot_dir,
         ])
         .build(tauri::generate_context!())
         .expect("error while building APtools");

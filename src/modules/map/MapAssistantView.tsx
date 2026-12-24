@@ -1,7 +1,6 @@
 import { efficiencyImages, efficiencyPresets, matchingEfficiencySource } from "./efficiencyPresets";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown,
   Compass,
   Crosshair,
   Download,
@@ -132,8 +131,6 @@ export function MapAssistantView({
     xysg: true,
     fls: false,
   });
-  const [openToolSection, setOpenToolSection] = useState<"draw" | null>(null);
-  const drawSectionRef = useRef<HTMLElement | null>(null);
 
   // Viewport transform
   const [vp, setVp] = useState<ViewportTransform>({
@@ -192,6 +189,7 @@ export function MapAssistantView({
   const [starMarkers, setStarMarkers] = useState<StarMapMarker[]>([]);
   const [hoveredStarMarkerId, setHoveredStarMarkerId] = useState<number | null>(null);
   const [selectedStarMarkerId, setSelectedStarMarkerId] = useState<number | null>(null);
+  const [evidenceUrls, setEvidenceUrls] = useState<Record<string, string>>({});
   const activeUid = useAppStore((s) => s.settings.activeUid);
 
   // Hover readout
@@ -313,6 +311,23 @@ export function MapAssistantView({
     regionStarMarkers.find((m) => m.id === hoveredStarMarkerId) ??
     regionStarMarkers.find((m) => m.id === selectedStarMarkerId) ??
     null;
+
+  useEffect(() => {
+    const path = activeStarMarker?.evidencePath;
+    if (!path || evidenceUrls[path]) return;
+    let cancelled = false;
+    void starSnapshotBridge
+      .readStarSnapshotDataUrl(path)
+      .then((url) => {
+        if (!cancelled && url) {
+          setEvidenceUrls((prev) => (prev[path] ? prev : { ...prev, [path]: url }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStarMarker?.evidencePath, evidenceUrls]);
 
   const showPresetLayer =
     activeSource?.kind !== "base" && (!drawMode || keepPresetWhileDrawing);
@@ -1423,94 +1438,6 @@ export function MapAssistantView({
                 <img src={efficiencyImage} alt={activeSource.label} loading="lazy" className="mt-2 w-full rounded-lg" />
               </details>
             )}
-            {/* Route Start / End Legend (when active routes carry endpoint metadata) */}
-            {showPresetLayer && presetRoutes.some((r) => r.startInfo || r.endInfo) && (
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5 space-y-1.5">
-                <div className="text-[11.5px] font-semibold text-[var(--text-primary)] flex items-center justify-between">
-                  <span>起终点与奇波标注</span>
-                  <span className="text-[10.5px] font-normal text-[var(--text-muted)]">点击定位</span>
-                </div>
-                <div className="space-y-1.5">
-                  {presetRoutes.map((route, idx) => {
-                    if (route.points.length < 2) return null;
-                    const sPt = route.points[0];
-                    const ePt = route.points[route.points.length - 1];
-                    const sBadge = route.startInfo?.badge ?? `${idx + 1}起`;
-                    const eBadge = route.endInfo?.badge ?? `${idx + 1}终`;
-                    const panToPt = (pt: [number, number]) => {
-                      setFollowPlayer(false);
-                      setVp((prev) => ({
-                        cx: pt[0],
-                        cy: pt[1],
-                        scale: Math.max(prev.scale, 0.24),
-                      }));
-                    };
-                    return (
-                      <div
-                        key={route.id}
-                        className="rounded-md border border-[var(--border-subtle)]/80 bg-[var(--bg-elevated)]/40 p-1.5 space-y-1 text-[11px]"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => panToPt(sPt)}
-                          className="w-full flex items-center gap-1.5 text-left hover:bg-[var(--bg-hover)] rounded px-1 py-0.5 cursor-pointer"
-                        >
-                          <span
-                            className="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0"
-                            style={{ backgroundColor: route.color, color: "#0B111C" }}
-                          >
-                            {sBadge}
-                          </span>
-                          {route.startInfo?.iconSrc && (
-                            <img
-                              src={route.startInfo.iconSrc}
-                              alt=""
-                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-white/25"
-                            />
-                          )}
-                          <span className="truncate text-[var(--text-primary)] font-medium">
-                            {route.startInfo?.label || "起点"}
-                          </span>
-                          <span className="ml-auto text-[10px] text-[var(--text-muted)] tabular shrink-0">
-                            {Math.round(sPt[0])},{Math.round(sPt[1])}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => panToPt(ePt)}
-                          className="w-full flex items-center gap-1.5 text-left hover:bg-[var(--bg-hover)] rounded px-1 py-0.5 cursor-pointer"
-                        >
-                          <span
-                            className="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 border"
-                            style={{
-                              backgroundColor: "#0C131E",
-                              borderColor: route.color,
-                              color: "#F8FAFC",
-                            }}
-                          >
-                            {eBadge}
-                          </span>
-                          {route.endInfo?.iconSrc && (
-                            <img
-                              src={route.endInfo.iconSrc}
-                              alt=""
-                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-white/25"
-                            />
-                          )}
-                          <span className="truncate text-[var(--text-primary)] font-medium">
-                            {route.endInfo?.label || "终点"}
-                          </span>
-                          <span className="ml-auto text-[10px] text-[var(--text-muted)] tabular shrink-0">
-                            {Math.round(ePt[0])},{Math.round(ePt[1])}
-                          </span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
             {/* Saved Custom Route Maps */}
             <div className="text-[11.5px] text-[var(--text-muted)] pt-0.5">
@@ -1518,7 +1445,7 @@ export function MapAssistantView({
             </div>
             {customOptions.length === 0 ? (
               <div className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">
-                画线后展开「自定义画图」用其中的「保存与导出」保存，或导入 APBetterMap JSON
+                画线后在下方「自定义画图」中保存与导出，或导入 APBetterMap JSON
               </div>
             ) : (
               <div className="space-y-1 max-h-[120px] overflow-y-auto">
@@ -1560,23 +1487,12 @@ export function MapAssistantView({
             )}
           </section>
 
-          {/* 自定义画图：画线工具 + 保存与导出 */}
+          {/* 自定义画图：画线工具 + 保存与导出（始终展开） */}
           <section
-            ref={drawSectionRef}
             className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/45 overflow-hidden"
           >
-            <button
-              type="button"
-              onClick={() => {
-                const next = openToolSection === "draw" ? null : "draw";
-                setOpenToolSection(next);
-                if (next) {
-                  window.requestAnimationFrame(() => {
-                    drawSectionRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-                  });
-                }
-              }}
-              className="w-full h-10 px-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            <div
+              className="w-full h-10 px-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-[var(--text-primary)]"
             >
               <span className="flex items-center gap-1.5 truncate">
                 <Pencil className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
@@ -1584,16 +1500,10 @@ export function MapAssistantView({
               </span>
               <span className="flex items-center gap-1.5 text-[11px] font-normal text-[var(--text-muted)] shrink-0 tabular">
                 <span>{drawMode ? "画线中" : `${draftLines.length} 笔`}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    openToolSection === "draw" ? "rotate-180" : ""
-                  }`}
-                />
               </span>
-            </button>
+            </div>
 
-            {openToolSection === "draw" && (
-              <div className="px-3 pb-3 pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
+            <div className="px-3 pb-3 pt-2 border-t border-[var(--border-subtle)] space-y-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1767,7 +1677,6 @@ export function MapAssistantView({
                   </div>
                 </div>
               </div>
-            )}
           </section>
         </aside>
       )}
@@ -1791,7 +1700,7 @@ export function MapAssistantView({
 
         {showStarMarkers && activeStarMarker && activeStarMarkerPos && (
           <div
-            className="absolute z-20 w-[220px] rounded-xl border px-3 py-2.5 shadow-xl pointer-events-none backdrop-blur-md"
+            className="absolute z-20 w-[240px] rounded-xl border px-3 py-2.5 shadow-xl pointer-events-none backdrop-blur-md"
             style={{
               left: activeStarMarkerPos.x,
               top: activeStarMarkerPos.y,
@@ -1804,6 +1713,15 @@ export function MapAssistantView({
               {activeStarMarker.routeId.startsWith("egg:") ? <img src="/icons/egg-marker.png" alt="" className="h-6 w-auto shrink-0" /> : <img src="/icons/starcolor-marker.png" alt="" className="w-6 h-6 shrink-0" />}
               <span className="text-[13px] font-semibold text-[#FFE08A]">{activeStarMarker.routeId.startsWith("egg:") ? "奇波蛋发现位置" : "星彩出现位置"}</span>
             </div>
+            {activeStarMarker.evidencePath && evidenceUrls[activeStarMarker.evidencePath] && (
+              <div className="mt-2 overflow-hidden rounded-lg border border-purple-300/40 bg-black/50">
+                <img
+                  src={evidenceUrls[activeStarMarker.evidencePath]}
+                  alt="星彩发现证据截图"
+                  className="w-full h-[132px] object-cover block"
+                />
+              </div>
+            )}
             <div className="mt-1.5 text-[12px] text-[#E9D5FF] truncate" title={activeStarMarker.routeName || "自动任务"}>
               {activeStarMarker.routeName || "自动任务"}
             </div>
@@ -1812,6 +1730,7 @@ export function MapAssistantView({
             </div>
             <div className="mt-0.5 text-[11px] text-[#94A3B8] tabular">
               坐标：{Math.round(activeStarMarker.x)}, {Math.round(activeStarMarker.y)}
+              {activeStarMarker.score > 0 ? ` · 置信度 ${(activeStarMarker.score * 100).toFixed(0)}%` : ""}
             </div>
           </div>
         )}

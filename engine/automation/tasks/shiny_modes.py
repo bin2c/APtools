@@ -39,6 +39,7 @@ class ShinyModeController:
         self._clear_followup_done = False
         self._clear_last_dx = 0
         self._clear_prev_heading: float | None = None
+        self._clear_resets = 0
         self.turn_dx = int(cfg.get("turn_mouse_dx", 260))
         self.settle = float(cfg.get("settle_sec", 0.35))
         self.lock_key = str(cfg.get("lock_key", "middle"))
@@ -57,6 +58,8 @@ class ShinyModeController:
         self.fight_actions = 0
         self.action_count = 0
         self.combo = 0
+        self._clear_followups = 0
+        self.mob_combat: Any | None = getattr(task, "mob_combat", None)
 
     def _emit(self, event: str, **fields: Any) -> None:
         self.task._emit(event, **fields)
@@ -123,13 +126,19 @@ class ShinyModeController:
         self.next_fight_at = now
         self.fight_actions = 0
         self.combo = 0
+        engine = self.mob_combat or getattr(self.task, "mob_combat", None)
+        if engine is not None:
+            engine.begin_encounter(now)
         self._emit("shiny_scan", stage="fight_start", direction=self.action_count,
-                   round=self.task.navigator.rounds_completed + 1)
+                   round=self.task.navigator.rounds_completed + 1,
+                   autoCombat=bool(engine is not None))
 
     # -- OK-AP style 4-side clear-site loop (90 deg x 4, never stalls route) --
     def _start_clear_site(self, ctx: RouteContext, segment: Any) -> str:
         task = self.task
-        if getattr(task, "mount_controller", None) is not None:
+        # On pure-walk segments we are already on foot; skip ensure_mode('walk') so bright
+        # combat VFX cannot cause a false 'fly' detection that presses T and summons a mount.
+        if getattr(segment, "mode", "") != "walk" and getattr(task, "mount_controller", None) is not None:
             try:
                 result = task.mount_controller.ensure_mode("walk")
             except Exception as exc:
@@ -151,12 +160,32 @@ class ShinyModeController:
         self._clear_followup_done = False
         self._clear_last_dx = 0
         self._clear_prev_heading = None
+        self._clear_resets = 0
         self.phase = "clear_observe"
         self.next_at = task.clock()
         self._emit("shiny_scan", stage="start", mode=task.mode, fight=True,
                    algorithm="okap-4side-clear", directions=self._clear_total_sides,
                    action=getattr(segment, "action", "scan_and_fight"))
         return "running"
+
+    def _clear_target_visible(self, frame: Any, *, in_battle: bool = False) -> tuple[bool, bool, bool]:
+        """Return (any_visible, locked_or_cross, upper_locked) combining lock star, upper lock, and wild mob HP bars."""
+        if frame is None or getattr(frame, "image", None) is None:
+            return False, False, False
+        img = frame.image
+        enc = self.task.encounter
+        locked, _ = enc.detect_lock_marker(img)
+        upper = bool(enc.detect_upper_lock_marker(img)) if hasattr(enc, "detect_upper_lock_marker") else False
+        cross = bool(in_battle and not locked and hasattr(enc, "detect_combat_cross_lock") and enc.detect_combat_cross_lock(img))
+        wild_bar = False
+        if not locked and not upper and not cross:
+            hud = getattr(getattr(self, "mob_combat", None), "hud", None) or getattr(enc, "combat", None)
+            if hud is not None and hasattr(hud, "battle_visible"):
+                try:
+                    wild_bar = bool(hud.battle_visible(img))
+                except Exception:
+                    wild_bar = False
+        return bool(locked or upper or cross or wild_bar), bool(locked or cross), upper
 
     def _clear_turn_next(self, now: float) -> str | None:
         if self._clear_side + 1 >= self._clear_total_sides:
@@ -180,6 +209,7 @@ class ShinyModeController:
         self._clear_side += 1
         self._clear_fought_side = False
         self._clear_followup_done = False
+        self._clear_followups = 0
         self.action_count += 1
         self.phase = "clear_turn_settle"
         self.next_at = now + min(0.22, max(0.10, self.settle * 0.6))
@@ -221,10 +251,14 @@ class ShinyModeController:
                 if valid and h is not None:
                     self._clear_first_heading = float(h)
                     self._clear_heading = float(h)
-            locked, _ratio = task.encounter.detect_lock_marker(frame.image)
-            if locked:
+            visible, _locked, _upper = self._clear_target_visible(frame)
+            if visible:
+                # Re-check shiny marker on the target before throwing any attack.
+                if self._check_star(frame):
+                    return "aborted"
                 self._clear_fought_side = True
-                self._enter_fight(now)
+                self.phase = "clear_pre_fight_check"
+                self.next_at = now + 0.12
                 return None
             self._safe_click(self.lock_key, hold=self.lock_hold)
             self._emit("shiny_scan", stage="lock_request", side=self._clear_side,
@@ -241,12 +275,23 @@ class ShinyModeController:
                 return self._clear_turn_next(now)
             if self._check_star(frame):
                 return "aborted"
-            locked, _ratio = task.encounter.detect_lock_marker(frame.image)
-            if locked:
+            visible, _locked, _upper = self._clear_target_visible(frame)
+            if visible:
+                # Wait briefly for camera to center on the locked mob and verify it is NOT shiny.
                 self._clear_fought_side = True
-                self._enter_fight(now)
+                self.phase = "clear_pre_fight_check"
+                self.next_at = now + 0.12
                 return None
             return self._clear_turn_next(now)
+
+        if self.phase == "clear_pre_fight_check":
+            if now < self.next_at:
+                return None
+            frame = task._latest_frame(ctx, timeout=0.025)
+            if frame is not None and self._check_star(frame):
+                return "aborted"
+            self._enter_fight(now)
+            return None
 
         if self.phase == "clear_post_fight":
             if now < self.next_at:
@@ -258,19 +303,65 @@ class ShinyModeController:
                 h, valid, _ = self._measure_direction(frame)
                 if valid and h is not None:
                     self._clear_heading = float(h)
-                if not self._clear_followup_done:
-                    locked, _ratio = task.encounter.detect_lock_marker(frame.image)
-                    if locked:
-                        self._clear_followup_done = True
-                        self._enter_fight(now)
-                        return None
+                visible, _locked, _upper = self._clear_target_visible(frame)
+                if visible and self._clear_followups < 4:
+                    if self._check_star(frame):
+                        return "aborted"
+                    self._clear_followups += 1
+                    self._clear_followup_done = self._clear_followups >= 4
+                    self.phase = "clear_pre_fight_check"
+                    self.next_at = now + 0.12
+                    return None
+            # After clearing a mob/pack, combat moved & spun the camera — reset the 360-deg sweep
+            # (up to 3 resets per site, matching OK-AP butterfly/meta.py) so zero nearby mobs are missed!
+            if self._clear_fought_side and self._clear_resets < 3:
+                self._clear_resets += 1
+                self._clear_side = 0
+                self._clear_first_heading = self._clear_heading
+                self._clear_fought_side = False
+                self._clear_followups = 0
+                self._clear_followup_done = False
+                self.phase = "clear_observe"
+                self.next_at = now + 0.10
+                self._emit("shiny_scan", stage="resweep", reset=self._clear_resets,
+                           direction=round(self._clear_heading or 0.0, 1))
+                return None
             return self._clear_turn_next(now)
 
         if self.phase == "fight":
             frame = task._latest_frame(ctx, timeout=0.025)
+            if frame is not None and self._check_star(frame):
+                self.task.backend.emergency_stop()
+                return "aborted"
+            engine = self.mob_combat or getattr(self.task, "mob_combat", None)
+            if engine is not None:
+                locked = False
+                upper = False
+                if frame is not None:
+                    _, locked, upper = self._clear_target_visible(frame, in_battle=True)
+                outcome = engine.step(frame, now, locked=locked, upper_locked=upper)
+                self.fight_actions = engine.actions
+                if outcome in ("killed", "timeout"):
+                    dead_slots = list(getattr(engine, "last_dead_slots", []) or [])
+                    self._emit("shiny_scan", stage="fight_done", reason=outcome,
+                               actions=engine.actions, casts=dict(engine.casts),
+                               deadSlots=dead_slots)
+                    if dead_slots and callable(getattr(task, "on_mob_dead_slots", None)):
+                        try:
+                            task.on_mob_dead_slots(dead_slots)
+                        except Exception:
+                            pass
+                    self.phase = "clear_post_fight"
+                    self.next_at = now + 0.45
+                    return None
+                if outcome == "wiped":
+                    self._emit("shiny_scan", stage="party_wiped", reason="party_wiped",
+                               reviveClicked=bool(getattr(engine, "revive_clicked", False)),
+                               actions=engine.actions)
+                    self.phase = "idle"
+                    return "done"
+                return None
             if frame is not None:
-                if self._check_star(frame):
-                    return "aborted"
                 locked, _ratio = task.encounter.detect_lock_marker(frame.image)
                 if locked:
                     self.fight_lost_since = None

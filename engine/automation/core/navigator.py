@@ -46,11 +46,17 @@ class AltitudeEvent:
     y: float
     at_waypoint: int | None = None
     duration: float | None = None
+    end_waypoint: int | None = None
+    end_scene: str | None = None
 
     def to_dict(self) -> dict:
         result = {"kind": self.kind, "x": round(self.x, 2), "y": round(self.y, 2)}
         if self.at_waypoint is not None:
             result["atWaypoint"] = int(self.at_waypoint)
+        if self.end_scene:
+            result["endScene"] = self.end_scene
+        if self.end_waypoint is not None:
+            result["endWaypoint"] = int(self.end_waypoint)
         if self.duration is not None and float(self.duration) > 0:
             result["duration"] = round(float(self.duration), 2)
         return result
@@ -66,7 +72,7 @@ class AltitudeEvent:
             val = float(raw_dur)
             if val > 0:
                 duration = round(min(10.0, val), 2)
-        event = cls(kind, float(data["x"]), float(data["y"]), data.get("atWaypoint"), duration)
+        event = cls(kind, float(data["x"]), float(data["y"]), data.get("atWaypoint"), duration, data.get("endWaypoint"), data.get("endScene"))
         if not (0 <= event.x <= CANVAS and 0 <= event.y <= CANVAS):
             raise ValueError("高度事件坐标超出 8192 画布")
         return event

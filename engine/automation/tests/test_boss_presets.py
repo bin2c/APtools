@@ -126,5 +126,5 @@ def test_mythical_bosses_use_registered_waypoint_ids():
             ocr=None, locator=None, session=None, stop_event=None, clock=None,
             sleep=None, report=Mock(), nav_cfg={}, task_cfg={}, held=set(),
         )
-        controller.teleport.assert_called_once_with("fls", choice=waypoint)
+        controller.teleport.assert_called_once_with("fls", choice=waypoint, boss_name=name)
         assert result == (False, "landing_timeout")

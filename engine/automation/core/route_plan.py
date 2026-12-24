@@ -146,15 +146,20 @@ def _leg_events(legs: tuple[RouteLeg, ...], raw_segments: list[dict[str, Any]], 
             at_wp = raw.get("atWaypoint")
             if at_wp is not None:
                 local_index = max(0, min(len(leg.points_world) - 1, int(at_wp)))
+            end = raw.get("endWaypoint")
+            if end is not None and not (local_index <= int(end) < len(leg.points_world)):
+                raise ValueError("高度动作结束点超出本段")
+            end_index = local_index if end is None else int(end)
+            stationary = end is not None and end_index == local_index
             duration = float(raw.get("durationSec", raw.get("duration", 0.0)) or (0.35 if kind == "takeoff" else 0.55))
             out.append(RouteAction(
                 action_id=f"{route_id}:v{version}:leg{leg.index}:alt{event_index}:{kind}",
                 kind=kind, direction=direction, duration=duration,
                 leg=leg.index, sample_start=leg.start_waypoint_index + local_index,
-                sample_end=leg.start_waypoint_index + local_index, arc_s=_point_arc(leg, local_index),
-                mode="hover" if kind in ("takeoff", "land") else "move",
+                sample_end=leg.start_waypoint_index + end_index, arc_s=_point_arc(leg, local_index),
+                mode="hover" if stationary or kind in ("takeoff", "land") else "move",
                 key="SPACE" if direction == "up" else "CTRL", required=True, verify="mode",
-                original_indices=(leg.start_waypoint_index + local_index,),
+                original_indices=(leg.start_waypoint_index + local_index,), end_scene=raw.get("endScene"),
             ))
     return out
 

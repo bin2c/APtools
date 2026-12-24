@@ -108,7 +108,8 @@ def run_record_session(
                     segment = recorder.finish_segment()
                     route = recorder.build_route()
                     updated = save_route_record(routes_path, seed_path, route)
-                    send_recorder("segment_finished", segment=segment, route=route, routesFile=updated)
+                    send_recorder("segment_finished", segment=segment, route=route, routesFile=updated,
+                                  quality=recorder.segment_quality(segment["index"]))
                 elif action == "rerecord_segment":
                     if "index" not in payload:
                         raise ValueError("缺少要重录的分段序号")

@@ -210,3 +210,61 @@ def test_masked_scene_quality_tracking_and_boss_preset_export(clock):
     built = recorder.build_route()
     schema = json.loads((ConfigStore().schema_dir / "routes.schema.json").read_text(encoding="utf-8"))
     assert validate({"version": 1, "canvas": 8192, "routes": [built]}, schema) == []
+
+
+def test_lift_start_and_release_survive_simplification_and_plan(clock):
+    from engine.automation.core.route_plan import from_route
+    r = make_recorder(clock, region="xysg")
+    r.start_segment("fly", "scan_only")
+    r.sample_pose(100, 100)
+    r.sample_pose(112, 100)
+    r._observe_lift(True, False)
+    clock.advance(7.53)
+    r.sample_pose(280, 100)
+    r._observe_lift(False, False)
+    r.sample_pose(287, 100)
+    s = r.finish_segment()
+    assert [p["x"] for p in s["waypoints"]] == [100, 112, 280, 287]
+    assert s["altitudeEvents"] == [dict(x=112, y=100, atWaypoint=1, endWaypoint=2, kind="climb", duration=7.53)]
+    e, = from_route(Route.from_dict(r.build_route())).events
+    assert (e.sample_start, e.duration, e.mode) == (1, 7.53, "move")
+
+
+def test_lift_return_to_same_position_and_finish_held(clock):
+    r = make_recorder(clock, region="xysg")
+    r.start_segment("fly", "scan_only")
+    for x in (100, 160, 100):
+        r.sample_pose(x, 100)
+    r._observe_lift(False, True)
+    clock.advance(.23)
+    r._observe_lift(False, False)
+    r._observe_lift(False, True)
+    clock.advance(.21)
+    r.sample_pose(110, 100)
+    events = r.finish_segment()["altitudeEvents"]
+    assert [(e["atWaypoint"], e["duration"]) for e in events] == [(2, .23), (2, .21)]
+
+
+def test_no_stale_or_ground_or_tap_lifts(clock):
+    for mode in ("walk", "fly"):
+        r = make_recorder(clock, region="xysg")
+        r.start_segment(mode, "scan_only")
+        r.sample_pose(100, 100)
+        r._observe_lift(True, False)
+        clock.advance(.06)
+        r._observe_lift(False, False)
+        clock.advance(2)
+        r._observe_lift(False, True)
+        clock.advance(.6)
+        r.sample_pose(160, 100)
+        assert not r.finish_segment()["altitudeEvents"]
+
+
+
+def test_smooth_bend_short_reversal_and_straight_noise():
+    import math
+    curve = [(20 * math.cos(i * math.pi / 16), 20 * math.sin(i * math.pi / 16))
+             for i in range(17)]
+    assert max(p.y for p in simplify_waypoints(curve)) == 20
+    assert [p.x for p in simplify_waypoints([(0, 0), (10, 0), (0, 0)])] == [0, 10, 0]
+    assert len(simplify_waypoints([(i, i % 2) for i in range(11)])) == 2

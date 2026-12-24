@@ -7,6 +7,7 @@ Legacy flat routes keep the original simple single-pass behavior.
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from ..core.flight_control import FlightController
@@ -22,6 +23,7 @@ class RouteV2Support:
         self._flight_plan_key: tuple | None = None
         self._prepare_attempts: dict[tuple, int] = {}
         self._teleported_segments: set[tuple[int, int]] = set()
+        self._walk_verified_round: int | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.task, name)
@@ -48,6 +50,8 @@ class RouteV2Support:
                 horizontal_release=task._release_motion,
                 on_event=lambda ev, fields: task._emit(ev, **fields),
             )
+            from ..core.view_track import ViewTracker
+            self.views = ViewTracker()
             self._flight_plan_key = key
         return self.flight
 
@@ -59,7 +63,26 @@ class RouteV2Support:
         if progress is None:
             return
         active = getattr(self.task, "hfsm", None) is None or self.task.hfsm.current not in ("paused", "segment_action")
-        flight.tick(self.task.clock(), frame, progress, active=active, seq=int(getattr(frame, "seq", 0)) if frame is not None else None)
+        rewound = getattr(self.task.navigator, "_last_rewound_actions", None)
+        if rewound:
+            self.task.navigator._last_rewound_actions = []
+            flight.rewind_actions(rewound, reason="route_rollback")
+            self.task._emit("route_rollback", rewoundActions=len(rewound), edge=progress.global_edge, s=round(progress.s, 2))
+        cmd = ctx.last_cmd
+        forward = bool(cmd.forward and not cmd.escape) if cmd is not None else False
+        flight.tick(self.task.clock(), frame, progress, active=active, forward=forward, seq=int(getattr(frame, "seq", 0)) if frame is not None else None)
+        if frame is not None and hasattr(progress, "metrics") and hasattr(self, "views"):
+            eligible = (active and forward and not progress.pending_event and not flight._active
+                        and (cmd.extra.get("fly_keys") or []) in ([], ["W"]) and not cmd.yaw_delta
+                        and abs(cmd.heading_error_deg or 0) <= 5)
+            was_aborted = getattr(self.views, "aborted", False)
+            view = self.views.observe(progress, frame, self.task.clock(), eligible)
+            if not was_aborted and getattr(self.views, "aborted", False):
+                self.task._emit("view_alignment_abort", **getattr(self.views, "last_diag", {}))
+            if view:
+                self.task._emit("view_alignment", **view)
+                if os.getenv("APTOOLS_VIEW_PITCH") == "1":
+                    cmd.extra["view_pitch"] = view["pitch"]
         for failure in flight.failures():
             if failure.leg == progress.current_leg().index:
                 if not getattr(self.task, "control_failure", None):
@@ -78,6 +101,36 @@ class RouteV2Support:
     def cancel_altitude(self, reason: str = "task_stopped") -> None:
         if self.flight is not None:
             self.flight.cancel(reason)
+
+    def restart_verified(self, ctx: RouteContext) -> bool:
+        task = self.task
+        nav = task.navigator
+        is_shiny_clear = any(s.action in ("scan_and_fight", "scan_only") for s in task.route.segments)
+        max_restarts = 3 if is_shiny_clear else 1
+        used_restarts = int(getattr(ctx, "verified_restart_count", 0) if ctx.restart_round == nav.rounds_completed else 0)
+        if (not ctx.restart_after_landing or not ctx.start_aligned or ctx.pose is None
+                or used_restarts >= max_restarts or ctx.expected_anchor is not None
+                or any(segment.action not in ("move", "scan_and_fight", "scan_only") for segment in task.route.segments)):
+            return False
+        ctx.restart_round = nav.rounds_completed
+        ctx.verified_restart_count = used_restarts + 1
+        ctx.restart_after_landing = False
+        self.cancel_altitude("verified_restart")
+        self.flight = None
+        self._flight_plan_key = None
+        self._prepare_attempts.clear()
+        self._teleported_segments.clear()
+        self._walk_verified_round = None
+        completed = nav.rounds_completed
+        nav.set_route(task.route)
+        nav.rounds_completed = completed
+        nav.progress.reset(nav.progress.canvas_to_world((ctx.pose.x, ctx.pose.y)), task.clock(), lap=completed)
+        ctx.prepared_segment_key = ctx.pending_segment_action = ctx.last_cmd = None
+        ctx.completed_action_keys.clear()
+        ctx.altitude_done.clear()
+        ctx.active_segment_pos = 0
+        task._emit("restart_verified", round=completed + 1, waypoint=0)
+        return True
 
     def current_segment(self, ctx: RouteContext):
         route = self.task.route
@@ -108,14 +161,17 @@ class RouteV2Support:
     def prepare(self, ctx: RouteContext) -> bool:
         """Ensure the current segment's mode; a failed switch never marks the segment ready."""
         task = self.task
-        if not task.route.is_v2 and getattr(task, "mount_controller", None) is None:
+        route = task.route
+        if not route.is_v2 and getattr(task, "mount_controller", None) is None:
             return True
-        segment = self.current_segment(ctx)
+        ordered = route.ordered_segments()
+        pos = self.current_segment_pos(ctx)
+        segment = ordered[pos]
         key = (task.navigator.rounds_completed, segment.index)
         if ctx.prepared_segment_key == key:
             return True
         seg_tp = getattr(segment, "teleport_id", None)
-        tp_done = getattr(self, "_teleported_segments", set())
+        tp_done = self._teleported_segments
         if seg_tp and key not in tp_done:
             # Skip redundant teleport on round 0 segment 0 if start_align already landed at this beacon.
             already_at_start = (
@@ -154,9 +210,31 @@ class RouteV2Support:
                         from ..core.navigator import Pose
                         ctx.pose = Pose(float(beacon["actualX"]), float(beacon["actualY"]),
                                         getattr(ctx.pose, "heading_deg", 0.0), task.clock(), 1.0)
+                    # After teleporting to a segment's starting beacon, align progress to seg_start
+                    # so a stale mid-segment index never triggers route_too_far.
+                    offsets = route.segment_offsets()
+                    seg_start = offsets[pos][0]
+                    task.navigator.index = seg_start
+                    progress = getattr(task.navigator, "progress", None)
+                    if getattr(task, "control_v2", False) and progress is not None:
+                        try:
+                            progress.rollback_to(seg_start)
+                        except Exception:
+                            progress.set_global_edge(seg_start)
                     task._emit("segment_teleport", segment=segment.index, beacon=seg_tp, ok=True, stage="done")
         controller = getattr(task, "mount_controller", None)
-        if controller is not None:
+        is_pure_walk = segment.mode == "walk" and all(s.mode == "walk" for s in ordered)
+        already_walking_lap = (
+            is_pure_walk
+            and (
+                self._walk_verified_round == task.navigator.rounds_completed
+                or (
+                    ctx.prepared_segment_key is not None
+                    and ctx.prepared_segment_key[0] == task.navigator.rounds_completed
+                )
+            )
+        )
+        if controller is not None and not already_walking_lap:
             round_cfg = task.nav_cfg.get("round005", {}) if isinstance(getattr(task, "nav_cfg", None), dict) else {}
             max_attempts = max(1, int(round_cfg.get("prepare_max_attempts", 2)))
             attempts = int(self._prepare_attempts.get(key, 0)) + 1
@@ -195,6 +273,43 @@ class RouteV2Support:
                 self._halt_prepare(segment.mode, code)
                 return False
             self._prepare_attempts.pop(key, None)
+        if is_pure_walk:
+            self._walk_verified_round = task.navigator.rounds_completed
+        # Butterfly route segment 11 valley-floor bypass (from OK-AP 0012.jsonl):
+        # Melee combat at segment 10 often carries the player down the cliff onto the valley floor.
+        # Skip the upper-ledge waypoints (wp 109..111) directly to join_index=3 (wp 112) so the
+        # character walks smoothly along the valley ramp instead of stalling against the cliff face.
+        if (route.id == "xysg_butterfly_shiny" and segment.index == 11 and ctx.pose is not None):
+            try:
+                import cv2
+                import numpy as np
+                from ..core.contracts import map_transform
+                tf = map_transform("xysg")
+                wx, wz = tf.canvas_to_world(ctx.pose.x, ctx.pose.y)
+                valley_poly = np.float32([
+                    [-641, -68], [-645, -63], [-645, -60], [-647, -56], [-647, -49],
+                    [-648, -48], [-648, -29], [-605, -29], [-605, -31], [-608, -34],
+                    [-610, -41], [-613, -41], [-614, -40], [-619, -40], [-621, -44],
+                    [-621, -53], [-618, -56], [-610, -56], [-609, -57], [-608, -56],
+                    [-605, -56], [-605, -68],
+                ])
+                if cv2.pointPolygonTest(valley_poly, (float(wx), float(wz)), False) >= 0:
+                    offsets = route.segment_offsets()
+                    seg_start, seg_end = offsets[pos]
+                    join_idx = min(seg_end, seg_start + 3)
+                    if task.navigator.index < join_idx:
+                        task.navigator.index = join_idx
+                        progress = getattr(task.navigator, "progress", None)
+                        if getattr(task, "control_v2", False) and progress is not None:
+                            try:
+                                progress.set_global_edge(join_idx)
+                                progress.pending_event = None
+                            except Exception:
+                                pass
+                        task._emit("valley_floor_rejoin", segment=segment.index, joinWaypoint=join_idx,
+                                   world=[round(wx, 1), round(wz, 1)])
+            except Exception:
+                pass
         ctx.prepared_segment_key = key
         task._emit("segment_ready", segment=segment.index, mode=segment.mode, action=segment.action,
                    round=task.navigator.rounds_completed + 1)
@@ -262,10 +377,33 @@ class RouteV2Support:
                 task.control_failure = "height_action_failed"
                 return None
             world = progress.canvas_to_world((ctx.pose.x, ctx.pose.y))
-            stopped = not getattr(task.navigator, "_v2_last_forward", False) or getattr(task.navigator, "_v2_speed", 0.0) <= 0.8
-            if not progress.segment_complete(world, tail_tol=float(task.nav_cfg.get("round005", {}).get("segment_tail_tol_world", 1.2)),
-                                             cross_tol=float(task.nav_cfg.get("round005", {}).get("segment_cross_tol_world", 1.8)),
-                                             stopped=stopped, speed=getattr(task.navigator, "_v2_speed", 0.0), stop_speed=0.8):
+            round_cfg = task.nav_cfg.get("round005", {})
+            tail_tol = float(round_cfg.get("segment_tail_tol_world", 1.2))
+            cross_tol = float(round_cfg.get("segment_cross_tol_world", 1.8))
+            speed = float(getattr(task.navigator, "_v2_speed", 0.0))
+            stopped = not getattr(task.navigator, "_v2_last_forward", False) or speed <= 0.8
+            fly_passthrough = (segment.mode == "fly" and segment.action == "move")
+            if fly_passthrough:
+                # Flying mounts cannot brake to 0.8 m/s mid-air and have a ~6-8 m turn radius;
+                # requiring a 1.2 m stopped stop causes infinite orbital circling around segment joints.
+                tail_tol = max(tail_tol, 7.0)
+                cross_tol = max(cross_tol, 10.0)
+                stopped = True
+            elif segment.mode == "fly":
+                tail_tol = max(tail_tol, 3.5)
+                cross_tol = max(cross_tol, 4.5)
+            reached = progress.segment_complete(
+                world, tail_tol=tail_tol, cross_tol=cross_tol,
+                stopped=stopped, speed=speed, stop_speed=0.8,
+            )
+            if not reached and fly_passthrough:
+                # Also accept direct proximity to the segment end waypoint when flying through a hairpin turn.
+                leg = progress.current_leg()
+                if leg.points_world:
+                    ex, ey = leg.points_world[-1]
+                    if math.hypot(world[0] - ex, world[1] - ey) <= max(tail_tol, 7.0) and progress.local_edge >= max(0, len(leg.points_world) - 3):
+                        reached = True
+            if not reached:
                 return None
             if key in ctx.completed_action_keys:
                 return None
@@ -359,7 +497,7 @@ class RouteV2Support:
                     task.navigator.steering.reset(keep_gain=True, reason="segment_change")
                 if getattr(task.navigator, "heading_estimator", None) is not None:
                     task.navigator.heading_estimator.reset("segment_change")
-                self._flight_plan_key = None
+                # Keep this lap’s action acknowledgements across segment boundaries.
                 return "follow"
             rounds = task.navigator.rounds_completed + 1
             task.navigator.rounds_completed = rounds

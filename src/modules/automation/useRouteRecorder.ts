@@ -84,7 +84,12 @@ export function useRouteRecorder(onRoute: (route: AutomationRoute) => void): Rou
         break;
       }
       case "segment_finished": {
-        const message = payload.segment ? `已保存第 ${payload.segment.index + 1} 段。` : "已保存本段。";
+        const q = payload.quality;
+        let message = payload.segment ? `已保存第 ${payload.segment.index + 1} 段。` : "已保存本段。";
+        if (q) {
+          message += ` 有效采样 ${q.accepted} 次，剔除 ${q.rejected} 次。`;
+          if (q.lostCount) message += ` 定位中断 ${q.lostCount} 次，最长 ${q.maxLostSec} 秒，请检查本段或重录。`;
+        }
         update({ activeSegment: null, liveTrail: [], notice: message, error: null });
         if (payload.route) {
           const parsed = routeFromRaw(payload.route);
