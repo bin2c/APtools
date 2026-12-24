@@ -1,37 +1,37 @@
 {
-  "version": "0.2.13",
-  "channel": "stable",
-  "notes": "新增 OK 管家命令行任务。请先在同一桌面打开游戏，使用自定义脚本选择 APtools.exe。刷闪示例 --task shiny --route xysg_butterfly_shiny --rounds 1，跑图使用 --task route --route 路线ID，地图首领使用 --task boss --queue \"火岩卫×1\"，家园派驻使用 --task homestead（会调整派驻）。成功退出码 0，任务失败返回非零。首次请有人值守，子会话全流程仍待实机验证。\n更新自动探索、地图首领队列、蝶族路线、图鉴及地图功能。已安装用户请在设置中检查更新。首次使用下载 win64-lite.zip 完整解压，勿手动解压差分包。",
-  "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-win64-lite.zip",
-  "size": 168136944,
-  "sha256": "07385d9d96d1b81fab8f929765f931c4dd0267b4831377a9a6418b0fbc61036d",
-  "minVersion": "0.1.0",
-  "publishedAt": "2026-12-21T01:47:41.7474757+08:00",
-  "dataPackVersion": "2026.12.21",
-  "patch": {
-    "fromVersion": "0.2.12",
-    "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-patch-from-v0.2.12.zip",
-    "size": 35848462,
-    "sha256": "fb56b2b2c55fcdc313d341e8df572747f6280076ee25f678e2207557cacc2701"
-  },
-  "deltas": [
-    {
-      "fromVersion": "0.2.12",
-      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-from-v0.2.12.apdelta.zip",
-      "size": 4390648,
-      "sha256": "8295731e91e6f2525969135d1e768511e3303fd10539f76198620a09349c42cf"
-    },
-    {
-      "fromVersion": "0.2.11",
-      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-from-v0.2.11.apdelta.zip",
-      "size": 4415768,
-      "sha256": "80807e2b93373146c1e061f453ea5378abb8c59641fdb07341e942beaa2e7f68"
-    },
-    {
-      "url": "https://github.com/bin2c/APtools/releases/download/v0.2.13/APtools-v0.2.13-from-v0.2.10.apdelta.zip",
-      "fromVersion": "0.2.10",
-      "size": 4428920,
-      "sha256": "5051203f7e238d1547a78be43d55ceada8604c537943aa6116ebe4151e01778e"
-    }
-  ]
+    "version":  "0.2.14",
+    "channel":  "stable",
+    "notes":  "v0.2.14 正式发布：\n1. 新增「任务队列」模块：自由串联刷地图 Boss、自动跑图、自动刷闪、家园奇波派驻、奇波技能次数，支持点击直达设置页、单步异常自动跳过，以及完成后通知（Server酱/飞书/企业微信）与完成后退出游戏/关机。\n2. 新增统一「自动战斗」模块与全 23 角色 HUD 识别、6 套主流配队及专属连招，支持跑图遇 Boss 强制下坐骑自动接战并续跑。\n3. 完整上线「蝴蝶灭族路线」自动刷闪：独立选图列表、支持自定义次数与「一直」循环、步行 8 向 WASD 防转向死锁、全视野野怪血条与锁定标确认击杀、战后 360° 防漏怪补扫及每帧星彩护航。\n4. 自动刷地图 Boss 全面升级：单 Boss 连续原地等 60s 打满目标次数（首次传送自动校验剩余次数，上限 5 次）、战后单人阵亡传传送点复活、全分辨率全灭识别自动点击「复苏」跳过当前 Boss、防误触 ESC 自动关闭与全链路失焦暂停续跑。\n5. 自动跑图全面升级：全局跨图自动切图传送、断点续跑与路线记忆、螺旋爬升禁冲刺、实时低空闭环控制与智能分段脱困，内置全新自动录制「弗利斯/新芽山谷·骑乘扫图」全图路线。\n6. 其他优化：星彩证据截图范围放大 3 倍并支持地图悬停预览与自定义目录；外置地图助手常驻展开自定义画图；修复 OK 管家子会话启动退出码 -3 问题。\n\n已安装用户请直接在「设置」中点击检查更新进行增量更新；首次使用或发给他人请直接下载 APtools-v0.2.14-win64-lite.zip 完整解压后运行（勿手动解压差分包）。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-win64-lite.zip",
+    "size":  168652003,
+    "sha256":  "4b01b903b4168b25e2d56239a47438bb3e8f8754e789642b50a0e160106ea641",
+    "minVersion":  "0.1.0",
+    "publishedAt":  "2026-12-24T17:50:11.1912244+08:00",
+    "dataPackVersion":  "2026.12.24",
+    "patch":  {
+                  "fromVersion":  "0.2.13",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-patch-from-v0.2.13.zip",
+                  "size":  38500996,
+                  "sha256":  "0aa4d70f7f375f1a78f00d204aac8f1b3db6fabf5736ac754755f3673f545c2d"
+              },
+    "deltas":  [
+                   {
+                       "fromVersion":  "0.2.13",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-from-v0.2.13.apdelta.zip",
+                       "size":  4337940,
+                       "sha256":  "0b08045d87e165791f2ed74681963a45fea4f4c00f7afb1a3d145504e617ce4c"
+                   },
+                   {
+                       "fromVersion":  "0.2.12",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-from-v0.2.12.apdelta.zip",
+                       "size":  7732268,
+                       "sha256":  "cd480876a884b8e2288c765f1ae2571b5cd3f18f527027b5db2351985c9830fa"
+                   },
+                   {
+                       "fromVersion":  "0.2.11",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-from-v0.2.11.apdelta.zip",
+                       "size":  7763266,
+                       "sha256":  "f08bc813d30bb9ac1f625141680cf7de3e32ee76705f373573283226c8b6f636"
+                   }
+               ]
 }
