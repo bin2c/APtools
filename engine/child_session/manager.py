@@ -713,6 +713,26 @@ def _find_csc() -> Path | None:
     return None
 
 
+def _decode_console_output(raw: bytes | str | None) -> str:
+    """Decode csc.exe output without failing under PYTHONUTF8=1.
+
+    csc.exe writes its messages in the system ANSI code page (GBK on Chinese
+    Windows) even when the parent Python runs in UTF-8 mode.  Decoding that
+    text as UTF-8 kills subprocess' reader thread and hides the real compiler
+    error behind an empty "编译子会话宿主失败" message.
+    """
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw.strip()
+    for enc in ("mbcs", "utf-8", "gbk"):
+        try:
+            return raw.decode(enc).strip()
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return raw.decode("utf-8", errors="replace").strip()
+
+
 def ensure_host_exe(runtime_dir: Path | None = None) -> Path:
     """Compile ChildSessionHost.cs once using Windows built-in .NET 4.x csc.exe."""
     rdir = runtime_dir or default_runtime_dir()
@@ -738,6 +758,9 @@ def ensure_host_exe(runtime_dir: Path | None = None) -> Path:
         "/optimize+",
         "/target:winexe",
         "/platform:x64",
+        # 源码固定为无 BOM 的 UTF-8；显式声明代码页，避免中文 Windows 的 csc
+        # 按 GBK 解读导致 CS1010（常量中有换行符）编译失败。
+        "/codepage:65001",
         f"/out:{exe_path}",
         "/r:System.dll",
         "/r:System.Drawing.dll",
@@ -747,10 +770,10 @@ def ensure_host_exe(runtime_dir: Path | None = None) -> Path:
         str(HOST_CS),
     ]
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.run(cmd, capture_output=True, text=True, creationflags=creationflags)
+    proc = subprocess.run(cmd, capture_output=True, creationflags=creationflags)
     if proc.returncode != 0 or not exe_path.is_file():
-        detail = (proc.stderr or proc.stdout or "").strip()
-        raise RuntimeError(f"编译子会话宿主失败：{detail[:400]}")
+        detail = _decode_console_output(proc.stderr or proc.stdout or b"")[:400]
+        raise RuntimeError(f"编译子会话宿主失败（csc 退出码 {proc.returncode}）：{detail}")
 
     hash_path.write_text(src_hash, encoding="utf-8")
     return exe_path

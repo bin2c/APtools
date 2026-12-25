@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 
+import pytest
+
 ROOT_DIR = Path(__file__).resolve().parents[3]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
@@ -90,3 +92,34 @@ def test_ensure_host_exe_compiles_cleanly(tmp_path):
     # Second call hits SHA-256 cache cleanly
     exe2 = cs.ensure_host_exe(tmp_path)
     assert exe2 == exe
+
+
+def test_decode_console_output_handles_gbk_bytes():
+    raw = "error CS1010: 常量中有换行符".encode("gbk")
+    assert "CS1010" in cs._decode_console_output(raw)
+    assert "常量中有换行符" in cs._decode_console_output(raw)
+
+
+def test_ensure_host_exe_forces_utf8_codepage_and_reports_gbk_failure_detail(tmp_path, monkeypatch):
+    class FakeProc:
+        returncode = 1
+        stderr = b""
+        stdout = b"ChildSessionHost.cs(117,25): error CS1010: " + "常量中有换行符".encode("gbk")
+
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        seen["kwargs"] = kwargs
+        return FakeProc()
+
+    monkeypatch.setattr(cs, "_find_csc", lambda: Path(r"C:\fake\csc.exe"))
+    monkeypatch.setattr(cs.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError) as exc:
+        cs.ensure_host_exe(tmp_path)
+    assert "/codepage:65001" in seen["cmd"]
+    assert "text" not in seen["kwargs"]
+    msg = str(exc.value)
+    assert "退出码 1" in msg
+    assert "CS1010" in msg
+    assert "常量中有换行符" in msg

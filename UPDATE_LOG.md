@@ -2,6 +2,15 @@
 
 ## 更新历史
 
+### 2026-12-25 v0.2.17 正式发布（修复中文 Windows 下后台子会话宿主编译失败与错误信息被吞）
+
+- **修复「后台子会话」一键启用/启动时提示 `编译子会话宿主失败：` 并弹出 `UnicodeDecodeError: 'utf-8' codec can't decode byte ...` 的问题**：
+  - `engine/child_session/manager.py` 的 `ensure_host_exe()` 调用系统自带 `csc.exe` 编译 `ChildSessionHost.cs` 时显式传入 `/codepage:65001`：源码为无 BOM 的 UTF-8，不再依赖系统 ANSI 代码页（中文 Windows 默认按 GBK 解读，会把中文常量误报为 `CS1010: 常量中有换行符` 导致编译失败）；
+  - csc 输出改为按原始字节捕获，再由新增的 `_decode_console_output()` 依次尝试 `mbcs` / `utf-8` / `gbk` 解码，退出码非零时错误信息带 `csc 退出码 N` 与真实编译错误详情，不再在 `PYTHONUTF8=1` 下读线程解码失败而只显示空错误；
+  - `engine/automation/tests/test_child_session.py` 新增 2 个回归用例（GBK 字节解码、强制 `/codepage:65001` 且失败时回传真实错误详情）。
+- 测试情况：`python -m pytest engine/automation/tests/test_child_session.py -q` ✅ 8 passed（含本机真实 csc 编译）；`python -m py_compile` 修改的 Python 文件 ✅。
+
+
 ### 2026-12-25 v0.2.16 正式发布（修复 Windows 10 图鉴/自动任务抓屏崩溃、更新器 PowerShell 失败兜底与诊断）
 
 - **修复 Windows 10 上所有 WGC 抓屏路径初始化失败**（“图志扫描异常：…Toggling the capture border is not supported by the Graphics Capture API on this platform.”、“自动打 Boss 异常：…”等）：
