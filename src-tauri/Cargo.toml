@@ -1,6 +1,6 @@
 [package]
 name = "aptools"
-version = "0.2.16"
+version = "0.2.17"
 description = "APtools - Azur Promilia desktop companion toolbox"
 authors = ["APtools Contributors"]
 edition = "2021"
