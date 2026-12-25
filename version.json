@@ -1,37 +1,37 @@
 {
-    "version":  "0.2.14",
+    "version":  "0.2.15",
     "channel":  "stable",
-    "notes":  "v0.2.14 正式发布：\n1. 新增「任务队列」模块：自由串联刷地图 Boss、自动跑图、自动刷闪、家园奇波派驻、奇波技能次数，支持点击直达设置页、单步异常自动跳过，以及完成后通知（Server酱/飞书/企业微信）与完成后退出游戏/关机。\n2. 新增统一「自动战斗」模块与全 23 角色 HUD 识别、6 套主流配队及专属连招，支持跑图遇 Boss 强制下坐骑自动接战并续跑。\n3. 完整上线「蝴蝶灭族路线」自动刷闪：独立选图列表、支持自定义次数与「一直」循环、步行 8 向 WASD 防转向死锁、全视野野怪血条与锁定标确认击杀、战后 360° 防漏怪补扫及每帧星彩护航。\n4. 自动刷地图 Boss 全面升级：单 Boss 连续原地等 60s 打满目标次数（首次传送自动校验剩余次数，上限 5 次）、战后单人阵亡传传送点复活、全分辨率全灭识别自动点击「复苏」跳过当前 Boss、防误触 ESC 自动关闭与全链路失焦暂停续跑。\n5. 自动跑图全面升级：全局跨图自动切图传送、断点续跑与路线记忆、螺旋爬升禁冲刺、实时低空闭环控制与智能分段脱困，内置全新自动录制「弗利斯/新芽山谷·骑乘扫图」全图路线。\n6. 其他优化：星彩证据截图范围放大 3 倍并支持地图悬停预览与自定义目录；外置地图助手常驻展开自定义画图；修复 OK 管家子会话启动退出码 -3 问题。\n\n已安装用户请直接在「设置」中点击检查更新进行增量更新；首次使用或发给他人请直接下载 APtools-v0.2.14-win64-lite.zip 完整解压后运行（勿手动解压差分包）。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-win64-lite.zip",
-    "size":  168652003,
-    "sha256":  "4b01b903b4168b25e2d56239a47438bb3e8f8754e789642b50a0e160106ea641",
+    "notes":  "v0.2.15 正式发布：\n1. 新增独立「后台子会话」一级模块（免安装 OK 管家）：分为「启用 / 环境检测与修复 / 子会话日志 / 使用说明」4 页，支持 7 项环境检测与一键修复、一键启用并启动独立桌面、弹出 APtools、显示鼠标、只读防误触、小窗与独立置顶、全屏顶栏悬停、静音与注销，以及不看预览窗也能查看的后台实时运行日志。\n2. 自动任务队列与全部单项自动任务新增「子会话完成后自动退出」开关，并在任务完成后自动向运行日志与子会话日志写入总结报告（含实际运行、已完成、未完成、总用时、与上次耗时提速对比、路线自我优化具体优化段落与路点）。\n3. 「启动游戏」全面升级为直启游戏本体：自动解析 `AzurPromilia.exe` 并附带 `-start=azurpromilia_launcher` 参数（主窗口与后台子会话同步生效），跳过官方启动器不再弹窗拦截；下拉菜单仍保留官方启动器用于游戏更新。\n4. 星彩日历区分「扫图」与「刷闪完成」：每日来源与快照图库新增「全部 / 扫图 / 刷闪完成」筛选与明确标签，刷闪任务结果在说明中明确标记「刷闪完成」。\n5. 新增「自动奇波对决（按图逐档清未打勾 NPC）」「AI 自定义跑图/刷闪路线」「自动跑图 3 段拆分 + 地图预览 + 路线自我优化（RouteSelfOptimizer）」「任务队列独立参数与 04:00+ 定时自动触发」。\n6. 全面提速奇波图鉴与抽卡采集（内存级 RapidOCR 批量识别、底栏连续滑扫、修复全池完整重扫卡死、修正保底为 90 抽）、全站 UI 精简清理冗余说明、设置页新增游戏数据与底图一键热更新、星彩日历 CSV 导出与星彩紫花误报拦截。\n\n已安装用户请直接在「设置」中点击检查更新进行增量更新；首次使用或发给他人请直接下载 APtools-v0.2.15-win64-lite.zip 完整解压后运行（勿手动解压差分包）。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.15/APtools-v0.2.15-win64-lite.zip",
+    "size":  168975871,
+    "sha256":  "b17ce22d1a9e5897fa8adc9a5fc21f600ed1c5080b7350f233527f0352441dc0",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-24T17:50:11.1912244+08:00",
-    "dataPackVersion":  "2026.12.24",
+    "publishedAt":  "2026-12-25T13:37:03.9813356+08:00",
+    "dataPackVersion":  "2026.12.25",
     "patch":  {
-                  "fromVersion":  "0.2.13",
-                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-patch-from-v0.2.13.zip",
-                  "size":  38500996,
-                  "sha256":  "0aa4d70f7f375f1a78f00d204aac8f1b3db6fabf5736ac754755f3673f545c2d"
+                  "fromVersion":  "0.2.14",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.15/APtools-v0.2.15-patch-from-v0.2.14.zip",
+                  "size":  38241896,
+                  "sha256":  "c6d94dc3f40d6817bcd312b54d9f7ff1efe77756db1fcdf48ca5c09fbf66150b"
               },
     "deltas":  [
                    {
+                       "fromVersion":  "0.2.14",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.15/APtools-v0.2.15-from-v0.2.14.apdelta.zip",
+                       "size":  1502735,
+                       "sha256":  "703a085773ab0e621fb6c8f90287f1097d0c095ed4a6baf3f79e65025fcbc75e"
+                   },
+                   {
                        "fromVersion":  "0.2.13",
-                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-from-v0.2.13.apdelta.zip",
-                       "size":  4337940,
-                       "sha256":  "0b08045d87e165791f2ed74681963a45fea4f4c00f7afb1a3d145504e617ce4c"
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.15/APtools-v0.2.15-from-v0.2.13.apdelta.zip",
+                       "size":  4819612,
+                       "sha256":  "9bf8373d712b0ceb5842511cf0d108947d178913a4efff097853ef7255659c21"
                    },
                    {
                        "fromVersion":  "0.2.12",
-                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-from-v0.2.12.apdelta.zip",
-                       "size":  7732268,
-                       "sha256":  "cd480876a884b8e2288c765f1ae2571b5cd3f18f527027b5db2351985c9830fa"
-                   },
-                   {
-                       "fromVersion":  "0.2.11",
-                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.14/APtools-v0.2.14-from-v0.2.11.apdelta.zip",
-                       "size":  7763266,
-                       "sha256":  "f08bc813d30bb9ac1f625141680cf7de3e32ee76705f373573283226c8b6f636"
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.15/APtools-v0.2.15-from-v0.2.12.apdelta.zip",
+                       "size":  8059054,
+                       "sha256":  "f70372bc4f81eb6749efd8111ac5b6960e478147d54f972520bf56d6d57aedbf"
                    }
                ]
 }
