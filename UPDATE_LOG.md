@@ -2,6 +2,18 @@
 
 ## 更新历史
 
+### 2026-12-25 v0.2.16 正式发布（修复 Windows 10 图鉴/自动任务抓屏崩溃、更新器 PowerShell 失败兜底与诊断）
+
+- **修复 Windows 10 上所有 WGC 抓屏路径初始化失败**（“图志扫描异常：…Toggling the capture border is not supported by the Graphics Capture API on this platform.”、“自动打 Boss 异常：…”等）：
+  - 新增 `engine/wgc_compat.py`（`wgc_capture_options()`），按系统 build 号决定是否显式覆盖 `draw_border`（需 Windows 11 22H2 / build 22621+）与 `cursor_capture`（需 Windows 10 2004 / build 19041+）；旧系统传 `None` 沿用系统默认值，不再让 `windows_capture` 在会话创建阶段抛错；
+  - 统一替换 7 处写死的 `WindowsCapture(..., cursor_capture=False, draw_border=False)`：`engine/gacha_ocr_scanner.py`（图鉴助手 / 增量更新）、`engine/auto_task_runner.py`、`engine/star_watcher.py`、`engine/live_tracker.py`、`engine/stamina_watcher.py`、`engine/home_runner.py`、`engine/automation/backends/capture_hub.py`；Windows 11 22H2+ 行为保持不变；
+  - 新增回归用例 `engine/automation/tests/test_wgc_compat.py`（4 个 build 区间断言）。
+- **软件更新器：PowerShell 下载失败时给出退出码诊断，并自动回退系统 curl.exe**：
+  - `src-tauri/src/updater.rs` 的下载错误改为 “PowerShell 退出码 N（0xXXXXXXXX）：<原因>”，不再只显示笼统的“下载失败：PowerShell 执行失败”，便于区分 0xC0000022（被安全软件/策略拦截）、0xC0000135（缺依赖）、0xC0000005（崩溃）等；
+  - PowerShell 无法启动、非零退出或空输出时自动改用 Windows 自带的 `curl.exe` 重新下载同一更新包，同样校验大小与 SHA256 并上报下载进度；两种方式都失败时同时给出两条失败原因；下载超时不回退；
+  - `src-tauri/Cargo.toml` 增加已随依赖树缓存的 `sha2 = "0.11"`，用于 curl 兜底下载后的本地 SHA256 校验。
+- 测试情况：`python -m pytest engine/automation/tests/test_wgc_compat.py -q` ✅ 4 passed；`python -m pytest engine/automation/tests/test_capture_hub.py engine/automation/tests/test_wgc_compat.py -q` ✅ 12 passed；`python -m py_compile` 修改的 8 个 Python 文件 ✅；`python -c "import ..."` 修改的 6 个引擎模块导入 ✅；`cargo check --offline`（src-tauri）✅；本机（Windows 11 build 22631）实测 `curl.exe -L --fail --silent --show-error --retry 3 --retry-delay 2 --connect-timeout 30 -o test.apdelta.zip <v0.2.15 的 delta 直链>` 退出码 0、SHA256 `703a085773ab0e621fb6c8f90287f1097d0c095ed4a6baf3f79e65025fcbc75e` 与 `version.json` 一致 ✅。Windows 10 真机抓屏与“PowerShell 被拦截 → curl 兜底”路径仍需在旧系统/受限机器上验证。
+
 ### 2026-12-25 v0.2.15 正式发布（原生后台子会话独立模块、直启游戏本体、任务总结报告、星彩日历扫图/刷闪区分、UI 全面精简、路线自优化与 3 段拆分）
 
 - **独立一级模块「后台子会话」+ 一键启用方案 + 完成后自动退出子会话 + 完整任务总结报告**：

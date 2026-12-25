@@ -229,10 +229,11 @@ def focus_key(hwnd: int, vk: int) -> None:
 # ── 抓屏 ────────────────────────────────────────────────────────────────
 def grab(hwnd: int) -> np.ndarray | None:
     from windows_capture import WindowsCapture
+    from wgc_compat import wgc_capture_options
 
     frames: list[np.ndarray] = []
     done = threading.Event()
-    capture = WindowsCapture(window_hwnd=hwnd, cursor_capture=False, draw_border=False)
+    capture = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
 
     @capture.event
     def on_frame_arrived(frame, control):

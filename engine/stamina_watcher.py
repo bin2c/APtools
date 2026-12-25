@@ -355,8 +355,9 @@ class WgcFrameGrabber:
             return
         try:
             from windows_capture import WindowsCapture
+            from wgc_compat import wgc_capture_options
 
-            target = WindowsCapture(window_hwnd=hwnd, cursor_capture=False, draw_border=False)
+            target = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
 
             @target.event
             def on_frame_arrived(frame, _control):

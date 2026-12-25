@@ -368,8 +368,12 @@ class WgcFrameSource:
         if self._started:
             return
         from windows_capture import WindowsCapture  # lazy: optional runtime dependency
+        try:
+            from wgc_compat import wgc_capture_options
+        except ImportError:  # imported as engine.automation.* with the repo root on sys.path
+            from engine.wgc_compat import wgc_capture_options
 
-        capture = WindowsCapture(window_hwnd=self.hwnd, cursor_capture=False, draw_border=False)
+        capture = WindowsCapture(window_hwnd=self.hwnd, **wgc_capture_options())
         source = self
 
         @capture.event

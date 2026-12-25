@@ -553,6 +553,228 @@ fn expand_delta(package: &Path, hash: &str) -> Result<PathBuf, String> {
     Ok(ready)
 }
 
+/// 把进程退出状态格式化成可诊断文本（十进制 + 十六进制），便于用户日志里区分
+/// 0xC0000022（拒绝访问 / 被安全软件拦截）、0xC0000135（缺依赖）、0xC0000005（崩溃）等。
+fn describe_exit_status(status: &std::process::ExitStatus) -> String {
+    match status.code() {
+        Some(code) => format!("退出码 {code}（0x{:08X}）", code as u32),
+        None => "无退出码".to_string(),
+    }
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut file = fs::File::open(path).map_err(|err| format!("读取文件失败：{err}"))?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|err| format!("读取文件失败：{err}"))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for b in digest.iter() {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{:02x}", b);
+    }
+    Ok(hex)
+}
+
+fn file_len(path: &Path) -> u64 {
+    fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+fn emit_download_progress(app: &AppHandle, downloaded: u64, total: u64) {
+    let percent = if total > 0 {
+        (downloaded as f64 / total as f64 * 100.0).min(100.0)
+    } else {
+        0.0
+    };
+    let _ = app.emit(
+        DOWNLOAD_PROGRESS_EVENT,
+        DownloadProgress {
+            downloaded,
+            total,
+            percent,
+        },
+    );
+}
+
+/// 用 PowerShell 脚本下载并校验，Ok 返回实际 SHA256（小写）。
+/// 无法启动、非零退出、空输出都返回带诊断信息的错误文本，由调用方决定是否回退 curl.exe。
+fn download_with_powershell(
+    app: &AppHandle,
+    script_file: &TempScript,
+    url: &str,
+    final_path: &Path,
+    expected: &str,
+    size: u64,
+    part_path: &Path,
+) -> Result<String, String> {
+    let mut cmd = powershell_file_command(script_file);
+    cmd.arg(url)
+        .arg(final_path)
+        .arg(expected)
+        .arg(size.to_string());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|err| format!("无法启动 PowerShell：{err}"))?;
+
+    let started = Instant::now();
+    let mut last_emit = started - Duration::from_secs(1);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut out = String::new();
+                if let Some(mut stream) = child.stdout.take() {
+                    let _ = stream.read_to_string(&mut out);
+                }
+                let mut err = String::new();
+                if let Some(mut stream) = child.stderr.take() {
+                    let _ = stream.read_to_string(&mut err);
+                }
+                if !status.success() {
+                    return Err(format!(
+                        "PowerShell {}：{}",
+                        describe_exit_status(&status),
+                        clean_powershell_error(&err, &out)
+                    ));
+                }
+                return Ok(out.trim().to_ascii_lowercase());
+            }
+            Ok(None) => {
+                if last_emit.elapsed() >= Duration::from_millis(400) {
+                    emit_download_progress(app, file_len(part_path), size);
+                    last_emit = Instant::now();
+                }
+                if started.elapsed() > Duration::from_secs(1800) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("下载超时（30 分钟），请检查网络后重试".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Err(err) => {
+                return Err(format!("等待 PowerShell 下载进程失败：{err}"));
+            }
+        }
+    }
+}
+
+/// 兜底下载：某些机器上安全软件 / 组策略会拦截后台 PowerShell（进程非零退出且无任何输出），
+/// 或者 PowerShell 组件损坏。Windows 10 1803+ 自带 curl.exe，这里直接用它重新下载。
+fn download_with_curl(
+    app: &AppHandle,
+    url: &str,
+    final_path: &Path,
+    expected: &str,
+    size: u64,
+) -> Result<String, String> {
+    let curl_part = final_path.with_extension(format!("curl.{expected}.part"));
+    let _ = fs::remove_file(&curl_part);
+
+    let mut cmd = Command::new("curl.exe");
+    cmd.args([
+        "-L",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--retry",
+        "3",
+        "--retry-delay",
+        "2",
+        "--connect-timeout",
+        "30",
+        "-o",
+    ])
+    .arg(&curl_part)
+    .arg(url);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|err| format!("无法启动 curl.exe：{err}"))?;
+
+    let started = Instant::now();
+    let mut last_emit = started - Duration::from_secs(1);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut err = String::new();
+                if let Some(mut stream) = child.stderr.take() {
+                    let _ = stream.read_to_string(&mut err);
+                }
+                if !status.success() {
+                    let _ = fs::remove_file(&curl_part);
+                    let line = err
+                        .lines()
+                        .rev()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty())
+                        .unwrap_or("curl.exe 执行失败");
+                    let line: String = line.chars().take(240).collect();
+                    return Err(format!(
+                        "curl.exe {}：{}",
+                        describe_exit_status(&status),
+                        line
+                    ));
+                }
+                break;
+            }
+            Ok(None) => {
+                if last_emit.elapsed() >= Duration::from_millis(400) {
+                    emit_download_progress(app, file_len(&curl_part), size);
+                    last_emit = Instant::now();
+                }
+                if started.elapsed() > Duration::from_secs(1800) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = fs::remove_file(&curl_part);
+                    return Err("curl.exe 下载超时（30 分钟）".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Err(err) => {
+                let _ = fs::remove_file(&curl_part);
+                return Err(format!("等待 curl.exe 失败：{err}"));
+            }
+        }
+    }
+
+    let bytes = file_len(&curl_part);
+    if size > 0 && bytes != size {
+        let _ = fs::remove_file(&curl_part);
+        return Err(format!(
+            "更新包大小校验失败：期望 {size} 字节，实际 {bytes} 字节"
+        ));
+    }
+    let actual_sha = sha256_file(&curl_part)?;
+    if !valid_sha256(&actual_sha) || actual_sha != expected {
+        let _ = fs::remove_file(&curl_part);
+        return Err("SHA256 校验失败，请重新下载".to_string());
+    }
+    if final_path.exists() {
+        let _ = fs::remove_file(final_path);
+    }
+    fs::rename(&curl_part, final_path).map_err(|err| format!("替换更新包失败：{err}"))?;
+    Ok(actual_sha)
+}
+
 /// 下载更新包并校验。下载中每 ~400ms 发一次 `update-download-progress` 事件。
 fn download_update_blocking(
     app: AppHandle,
@@ -573,63 +795,29 @@ fn download_update_blocking(
     }
     let part_path = dir.join(format!("{file_name}.{expected}.part"));
     let script_file = write_temp_ps1(include_str!("download_update.ps1"))?;
-    let mut cmd = powershell_file_command(&script_file);
-    cmd.arg(&url)
-        .arg(&final_path)
-        .arg(&expected)
-        .arg(size.to_string());
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|err| format!("无法启动下载进程：{err}"))?;
 
-    let started = Instant::now();
-    let mut last_emit = started - Duration::from_secs(1);
-    let actual_sha = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut out = String::new();
-                if let Some(mut stream) = child.stdout.take() {
-                    let _ = stream.read_to_string(&mut out);
-                }
-                let mut err = String::new();
-                if let Some(mut stream) = child.stderr.take() {
-                    let _ = stream.read_to_string(&mut err);
-                }
-                if !status.success() {
-                    return Err(format!("下载失败：{}", clean_powershell_error(&err, &out)));
-                }
-                break out.trim().to_ascii_lowercase();
+    let actual_sha = match download_with_powershell(
+        &app,
+        &script_file,
+        &url,
+        &final_path,
+        &expected,
+        size,
+        &part_path,
+    ) {
+        Ok(sha) => sha,
+        Err(ps_err) => {
+            if ps_err.starts_with("下载超时") {
+                return Err(format!("下载失败：{ps_err}"));
             }
-            Ok(None) => {
-                if last_emit.elapsed() >= Duration::from_millis(400) {
-                    let downloaded = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
-                    let percent = if size > 0 {
-                        (downloaded as f64 / size as f64 * 100.0).min(100.0)
-                    } else {
-                        0.0
-                    };
-                    let _ = app.emit(
-                        DOWNLOAD_PROGRESS_EVENT,
-                        DownloadProgress {
-                            downloaded,
-                            total: size,
-                            percent,
-                        },
-                    );
-                    last_emit = Instant::now();
+            // PowerShell 失败（被拦截 / 崩溃 / 组件损坏）时不再直接放弃，改用系统 curl.exe 兜底。
+            match download_with_curl(&app, &url, &final_path, &expected, size) {
+                Ok(sha) => sha,
+                Err(curl_err) => {
+                    return Err(format!(
+                        "下载失败：{ps_err}；备用 curl.exe 下载也失败：{curl_err}"
+                    ))
                 }
-                if started.elapsed() > Duration::from_secs(1800) {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err("下载超时（30 分钟），请检查网络后重试".to_string());
-                }
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            Err(err) => {
-                return Err(format!("等待下载进程失败：{err}"));
             }
         }
     };

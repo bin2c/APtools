@@ -116,11 +116,12 @@ def post_bg_key(hwnd: int, vk: int) -> None:
 def capture_wgc_frame(hwnd: int, timeout: float = 1.8) -> np.ndarray | None:
     try:
         from windows_capture import WindowsCapture
+        from wgc_compat import wgc_capture_options
     except ImportError:
         return None
     buf: list[np.ndarray] = []
     done = threading.Event()
-    cap = WindowsCapture(window_hwnd=hwnd, cursor_capture=False, draw_border=False)
+    cap = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
 
     @cap.event
     def on_frame_arrived(frame, control):
