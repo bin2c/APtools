@@ -17,6 +17,10 @@ mod imp {
 
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, POINT, RECT};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_ROUND,
+    };
     use windows::Win32::Graphics::Gdi::{
         ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO,
         MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
@@ -76,7 +80,6 @@ mod imp {
             "pythonw.exe",
             "aptools.exe",
             "azpr-tools.exe",
-            "apbettermap.exe",
             "qq.exe",
             "wechat.exe",
             "weixin.exe",
@@ -277,12 +280,41 @@ mod imp {
         }
     }
 
+    pub fn apply_window_chrome(hwnd_raw: isize, dark: bool) {
+        if hwnd_raw == 0 {
+            return;
+        }
+        let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+        unsafe {
+            let dark_val: i32 = if dark { 1 } else { 0 };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark_val as *const i32 as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+            let corner = DWMWCP_ROUND.0;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const i32 as *const std::ffi::c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+
     pub fn apply_window_opacity(hwnd_raw: isize, opacity: f64) -> Result<(), String> {
         let clamped = opacity.clamp(0.35, 1.0);
-        let alpha = (clamped * 255.0).round() as u8;
         let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
         unsafe {
             let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            if clamped >= 0.995 {
+                if (ex_style & WS_EX_LAYERED.0 as i32) != 0 {
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style & !(WS_EX_LAYERED.0 as i32));
+                }
+                return Ok(());
+            }
+            let alpha = (clamped * 255.0).round() as u8;
             if (ex_style & WS_EX_LAYERED.0 as i32) == 0 {
                 SetWindowLongW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_LAYERED.0 as i32);
             }
@@ -549,26 +581,99 @@ mod imp {
             .iter().any(|k| low.contains(k))
     }
 
-    fn probe_game_dir(dir: &Path, source: &str, out: &mut Vec<GameLauncherOption>, seen: &mut HashSet<String>) {
-        for folder in [dir.to_path_buf(), dir.join("AzurPromilia_Game")] {
-            let exe = folder.join("AzurPromilia.exe");
-            if !exe.is_file() || !folder.join("AzurPromilia_Data").is_dir()
-                || !folder.join("UnityPlayer.dll").is_file() {
-                continue;
+    fn is_direct_game_exe(path: &Path) -> bool {
+        path.is_file()
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| {
+                    n.eq_ignore_ascii_case("AzurPromilia.exe")
+                        || n.eq_ignore_ascii_case("AzurPromiliaJP.exe")
+                })
+                .unwrap_or(false)
+    }
+
+    pub fn direct_game_launch_args(target: &str) -> Option<&'static str> {
+        let clean = target.trim().trim_matches('"');
+        if clean.is_empty() || clean.contains("://") {
+            return None;
+        }
+        if is_direct_game_exe(Path::new(clean)) {
+            Some("-start=azurpromilia_launcher")
+        } else {
+            None
+        }
+    }
+
+    fn resolve_direct_game_exe_from_path(path: &Path) -> Option<PathBuf> {
+        if is_direct_game_exe(path) {
+            return Some(path.to_path_buf());
+        }
+        let start_dir = if path.is_dir() {
+            path.to_path_buf()
+        } else {
+            path.parent()?.to_path_buf()
+        };
+        let mut roots = vec![start_dir.clone()];
+        if let Some(p1) = start_dir.parent() {
+            roots.push(p1.to_path_buf());
+            if let Some(p2) = p1.parent() {
+                roots.push(p2.to_path_buf());
             }
-            let channel = if folder.join("rail_files").is_dir() || folder.join("WeGameLauncher").is_dir() {
-                "WeGame 版"
-            } else {
-                "独立安装"
-            };
-            let path = exe.to_string_lossy().into_owned();
-            push_unique(out, seen, format!("direct:{path}"),
-                format!("蓝色星原：旅谣（{channel}客户端）"), "direct", path, source, true);
-            for sibling in [folder.join("WeGameLauncher/launcher.exe"), folder.join("launcher.exe"), dir.join("launcher.exe")] {
-                if sibling.is_file() {
-                    let path = sibling.to_string_lossy().into_owned();
-                    push_unique(out, seen, format!("launcher:{path}"),
-                        format!("蓝色星原：旅谣（{channel}启动器）"), "official", path, source, true);
+        }
+        for root in roots {
+            for folder in [root.clone(), root.join("AzurPromilia_Game")] {
+                let exe = folder.join("AzurPromilia.exe");
+                if exe.is_file() && folder.join("AzurPromilia_Data").is_dir() {
+                    return Some(exe);
+                }
+            }
+        }
+        None
+    }
+
+    fn probe_game_dir(dir: &Path, source: &str, out: &mut Vec<GameLauncherOption>, seen: &mut HashSet<String>) {
+        let mut candidate_roots = vec![dir.to_path_buf()];
+        if let Some(parent) = dir.parent() {
+            if parent.join("AzurPromilia_Game").is_dir() {
+                candidate_roots.push(parent.to_path_buf());
+            }
+        }
+        for root in candidate_roots {
+            for folder in [root.clone(), root.join("AzurPromilia_Game")] {
+                let exe = folder.join("AzurPromilia.exe");
+                if !exe.is_file() || !folder.join("AzurPromilia_Data").is_dir()
+                    || !folder.join("UnityPlayer.dll").is_file() {
+                    continue;
+                }
+                let channel = if folder.join("rail_files").is_dir() || folder.join("WeGameLauncher").is_dir() {
+                    "WeGame 版"
+                } else {
+                    "独立安装"
+                };
+                let path = exe.to_string_lossy().into_owned();
+                push_unique(out, seen, format!("direct:{path}"),
+                    format!("蓝色星原：旅谣（{channel}客户端）"), "direct", path, source, true);
+                for sibling in [folder.join("WeGameLauncher/launcher.exe"), folder.join("launcher.exe"), root.join("launcher.exe")] {
+                    if sibling.is_file() {
+                        let path = sibling.to_string_lossy().into_owned();
+                        push_unique(out, seen, format!("launcher:{path}"),
+                            format!("蓝色星原：旅谣（{channel}启动器）"), "official", path, source, true);
+                    }
+                }
+                if let Ok(entries) = std::fs::read_dir(&root) {
+                    for entry in entries.flatten() {
+                        let sub = entry.path();
+                        if !sub.is_dir() {
+                            continue;
+                        }
+                        let ver_launcher = sub.join("launcher.exe");
+                        if ver_launcher.is_file() {
+                            let path = ver_launcher.to_string_lossy().into_owned();
+                            push_unique(out, seen, format!("launcher:{path}"),
+                                format!("蓝色星原：旅谣（{channel}启动器）"), "official", path, source, true);
+                        }
+                    }
                 }
             }
         }
@@ -667,12 +772,23 @@ mod imp {
         let trimmed_custom = custom_path.trim().trim_matches('"');
         if !trimmed_custom.is_empty() {
             let is_uri = trimmed_custom.contains("://");
-            let exists = is_uri || Path::new(trimmed_custom).is_file();
+            let custom_p = Path::new(trimmed_custom);
+            let exists = is_uri || custom_p.is_file();
+            if !is_uri {
+                if let Some(dir) = custom_p.parent() {
+                    probe_game_dir(dir, "本地游戏目录", &mut out, &mut seen);
+                }
+            }
+            let custom_name = if is_direct_game_exe(custom_p) {
+                "蓝色星原：旅谣（自定义直启）"
+            } else {
+                "自定义启动器"
+            };
             push_unique(
                 &mut out,
                 &mut seen,
                 "custom".to_string(),
-                "自定义启动器".to_string(),
+                custom_name.to_string(),
                 "custom",
                 trimmed_custom.to_string(),
                 "手动配置",
@@ -814,13 +930,30 @@ mod imp {
         }
 
         out.sort_by_key(|item| match item.kind.as_str() {
-            "custom" if item.exists => 0,
+            "custom" if item.exists && is_direct_game_exe(Path::new(&item.target)) => 0,
             "direct" => 1,
-            "official" => 2,
-            "platform" => 3,
-            _ => 4,
+            "custom" if item.exists => 2,
+            "official" => 3,
+            "platform" => 4,
+            _ => 5,
         });
         out
+    }
+
+    pub fn resolve_preferred_game_target(custom_path: &str) -> Option<String> {
+        let trimmed = custom_path.trim().trim_matches('"');
+        if !trimmed.is_empty() && !trimmed.contains("://") {
+            let p = Path::new(trimmed);
+            if let Some(direct) = resolve_direct_game_exe_from_path(p) {
+                return Some(direct.to_string_lossy().into_owned());
+            }
+        }
+        let candidates = detect_game_launchers(trimmed);
+        candidates
+            .iter()
+            .find(|c| c.exists && (c.kind == "direct" || is_direct_game_exe(Path::new(&c.target))))
+            .or_else(|| candidates.iter().find(|c| c.exists && c.kind != "platform"))
+            .map(|c| c.target.clone())
     }
 
     pub fn launch_target(target: &str) -> Result<(), String> {
@@ -835,6 +968,8 @@ mod imp {
 
         let op_w = to_wide("open");
         let file_w = to_wide(clean);
+        let params_str = direct_game_launch_args(clean).unwrap_or("");
+        let params_w = to_wide(params_str);
         let dir_str = if !is_uri {
             Path::new(clean)
                 .parent()
@@ -850,7 +985,11 @@ mod imp {
                 HWND::default(),
                 PCWSTR(op_w.as_ptr()),
                 PCWSTR(file_w.as_ptr()),
-                PCWSTR::null(),
+                if params_str.is_empty() {
+                    PCWSTR::null()
+                } else {
+                    PCWSTR(params_w.as_ptr())
+                },
                 if dir_str.is_empty() {
                     PCWSTR::null()
                 } else {
@@ -886,6 +1025,8 @@ mod imp {
             is_minimized: false,
         }
     }
+
+    pub fn apply_window_chrome(_hwnd_raw: isize, _dark: bool) {}
 
     pub fn apply_window_opacity(_hwnd_raw: isize, _opacity: f64) -> Result<(), String> {
         Ok(())
@@ -926,13 +1067,22 @@ mod imp {
         Vec::new()
     }
 
+    pub fn resolve_preferred_game_target(_custom_path: &str) -> Option<String> {
+        None
+    }
+
+    pub fn direct_game_launch_args(_target: &str) -> Option<&'static str> {
+        None
+    }
+
     pub fn launch_target(_target: &str) -> Result<(), String> {
         Err("当前平台不支持 Windows 启动器调用".to_string())
     }
 }
 
 pub use imp::{
-    apply_window_opacity, detect_game_launchers, focus_window, get_client_screen_rect,
-    get_monitor_work_area, inspect_window, launch_target, list_windows,
-    make_hud_noactivate_topmost, should_minimize_for_game,
+    apply_window_chrome, apply_window_opacity, detect_game_launchers, direct_game_launch_args,
+    focus_window, get_client_screen_rect, get_monitor_work_area, inspect_window, launch_target,
+    list_windows, make_hud_noactivate_topmost, resolve_preferred_game_target,
+    should_minimize_for_game,
 };

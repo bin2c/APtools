@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateRoutesDistanceMetres,
-  exportApBetterMapJson,
+  exportRouteJson,
   parseImportedRoutes,
 } from "./routeCodec";
 
-describe("routeCodec (APBetterMap / CSV / TXT compatibility)", () => {
-  it("parses and round-trips APBetterMap JSON format", () => {
+describe("routeCodec (JSON / CSV / TXT compatibility)", () => {
+  it("parses and round-trips standard route JSON format", () => {
     const sample = JSON.stringify({
       version: 1,
       done: {},
@@ -26,11 +26,11 @@ describe("routeCodec (APBetterMap / CSV / TXT compatibility)", () => {
       },
     });
 
-    const parsed = parseImportedRoutes("APBetterMap-fls-routes.json", sample, "xysg");
+    const parsed = parseImportedRoutes("APtools-fls-routes.json", sample, "xysg");
     expect(parsed.totalLines).toBe(1);
     expect(parsed.routesByRegion.fls?.[0].points).toHaveLength(3);
 
-    const exported = exportApBetterMapJson("fls", parsed.routesByRegion.fls!);
+    const exported = exportRouteJson("fls", parsed.routesByRegion.fls!);
     const reparsed = parseImportedRoutes("exported.json", exported, "fls");
     expect(reparsed.routesByRegion.fls?.[0].id).toBe("line-a");
   });

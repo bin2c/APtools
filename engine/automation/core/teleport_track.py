@@ -157,6 +157,22 @@ def read_daily_remaining(controller, panel: Any) -> tuple[int | None, int | None
     return None, None
 
 
+def _find_boss_anchor(controller, region: str | None, boss_name: str):
+    """Locate a Boss's own map anchor (e.g. '幻域兽·柯瑞夏') by geometry when map OCR fails."""
+    catalog = getattr(controller, "catalog", None)
+    by_region = getattr(catalog, "by_region", None)
+    clean = _compact(boss_name)
+    if not isinstance(by_region, dict) or not clean:
+        return None
+    regions = [region] if region and region in by_region else list(by_region.keys())
+    for rg in regions:
+        for anchor in by_region.get(rg, {}).values():
+            aname = _compact(getattr(anchor, "name", ""))
+            if aname and (aname == clean or clean in aname):
+                return anchor
+    return None
+
+
 def probe_boss_daily_remaining(
     controller, boss_name: str, *, region_hint: str | None = None, previous_remaining: int | None = None,
     keep_map_open: bool = False, open_frame: Any = None,
@@ -189,30 +205,48 @@ def probe_boss_daily_remaining(
             scan_roi = controller.tp.get("scan_area", [0.06, 0.06, 0.92, 0.90])
             line, wide_samples = _find_name_with_samples(controller, frame, scan_roi, clean, boss_scale)
             scan_used = "wide"
+        panel = None
         if line is None:
-            controller._emit("daily_probe", boss=boss_name, region=region, status="name_not_found",
-                             centerSamples=center_samples, wideSamples=wide_samples)
-            return None, None
-        offset = float(controller.tp.get("boss_icon_offset_y", 0.024))
-        click_x, click_y = line["x"], max(0.04, line["y"] - offset)
-        controller._emit("daily_probe", boss=boss_name, region=region, status="click_icon",
-                         scan=scan_used, matched=line.get("compact", ""), x=round(click_x, 4), y=round(click_y, 4))
-        controller.backend.click_normalized(click_x, click_y, button="left", hold=float(controller.tp.get("click_hold_sec", 0.045)))
-        card_clicked = True
-        controller._sleep_checked(float(controller.tp.get("select_wait_sec", 0.45)))
-        panel = controller._wait_nonloading(controller._interval("panel_timeout_sec", 1.5))
-        if panel is None:
-            controller._emit("daily_probe", boss=boss_name, region=region, status="panel_timeout")
-            return None, None
-        header_roi = controller.tp.get("target_header_roi", [0.74, 0.0, 1.0, 0.13])
-        title, header_samples = _find_name_with_samples(controller, panel, header_roi, clean, float(controller.tp.get("track_ocr_scale", 1.5)))
-        if title is None:
-            title, wide_header = _find_name_with_samples(controller, panel, [0.68, 0.0, 1.0, 0.35], clean, float(controller.tp.get("track_ocr_scale", 1.5)))
-            header_samples = header_samples or wide_header
-        if title is None:
-            controller._emit("daily_probe", boss=boss_name, region=region, status="card_mismatch",
-                             headerSamples=header_samples)
-            return None, None
+            anchor = _find_boss_anchor(controller, region, clean)
+            if (
+                anchor is not None
+                and hasattr(controller, "_bring_clickable")
+                and hasattr(controller, "_select_target_panel")
+            ):
+                try:
+                    rg = region or anchor.region
+                    frame, viewport, (ax, ay) = controller._bring_clickable(frame, rg, anchor)
+                    controller._emit("daily_probe", boss=boss_name, region=rg, status="click_anchor",
+                                     anchor=anchor.name, x=round(ax, 4), y=round(ay, 4))
+                    panel = controller._select_target_panel(anchor, rg, viewport, retry_overlap=True)
+                    card_clicked = True
+                except Exception:
+                    panel = None
+            if panel is None:
+                controller._emit("daily_probe", boss=boss_name, region=region, status="name_not_found",
+                                 centerSamples=center_samples, wideSamples=wide_samples)
+                return None, None
+        else:
+            offset = float(controller.tp.get("boss_icon_offset_y", 0.024))
+            click_x, click_y = line["x"], max(0.04, line["y"] - offset)
+            controller._emit("daily_probe", boss=boss_name, region=region, status="click_icon",
+                             scan=scan_used, matched=line.get("compact", ""), x=round(click_x, 4), y=round(click_y, 4))
+            controller.backend.click_normalized(click_x, click_y, button="left", hold=float(controller.tp.get("click_hold_sec", 0.045)))
+            card_clicked = True
+            controller._sleep_checked(float(controller.tp.get("select_wait_sec", 0.45)))
+            panel = controller._wait_nonloading(controller._interval("panel_timeout_sec", 1.5))
+            if panel is None:
+                controller._emit("daily_probe", boss=boss_name, region=region, status="panel_timeout")
+                return None, None
+            header_roi = controller.tp.get("target_header_roi", [0.74, 0.0, 1.0, 0.13])
+            title, header_samples = _find_name_with_samples(controller, panel, header_roi, clean, float(controller.tp.get("track_ocr_scale", 1.5)))
+            if title is None:
+                title, wide_header = _find_name_with_samples(controller, panel, [0.68, 0.0, 1.0, 0.35], clean, float(controller.tp.get("track_ocr_scale", 1.5)))
+                header_samples = header_samples or wide_header
+            if title is None:
+                controller._emit("daily_probe", boss=boss_name, region=region, status="card_mismatch",
+                                 headerSamples=header_samples)
+                return None, None
         rem, limit = read_daily_remaining(controller, panel)
         if rem is None:
             # Retry with a slightly wider card ROI in case aspect ratio shifts the row.

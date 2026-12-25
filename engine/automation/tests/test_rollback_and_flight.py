@@ -135,7 +135,7 @@ def test_navigator_v2_caps_unplanned_clearance_climb():
         nav._next_clearance_at = -1e9
         nav._escape_level = 0
         nav.progress.stalled_sec = 2.0
-    assert nav._unplanned_climb_sec <= 1.06
+    assert nav._unplanned_climb_sec <= 4.21
 
 
 def _textured_scene(seed: int = 7) -> np.ndarray:
@@ -300,15 +300,28 @@ def test_stalled_fly_at_4m_crosstrack_triggers_spiral_unstick_and_tracks_debt():
     nav = Navigator(control_v2=True)
     nav.set_route(route)
     # Reproduce log 1798086163254-9 wp 6: stuck ~4.2m off centerline, heading aligned toward lookahead, zero movement for 1.5s
+    # 3-stage unstick: Phase 1 backoff (S) -> Phase 2 solid climb (SPACE for 1.2s) -> Phase 3 spiral turn (A/D+SPACE+yaw)
     px, py = tf.world_to_canvas(5.0, 4.2)
     bearing = tf.bearing_deg((5.0, 4.2), (8.2, 0.0))
     nav.update(Pose(px, py, bearing, 1.0, 1.0), None, 1.0)
-    cmd = nav.update(Pose(px, py, bearing, 2.5, 1.0), None, 2.5)
-    assert cmd.extra.get("fly_action") == "spiral_unstick"
-    assert "SPACE" in (cmd.extra.get("fly_keys") or [])
-    assert "S" in (cmd.extra.get("fly_keys") or [])
-    assert cmd.sprint is False
-    assert nav._altitude_debt_sec > 0.0
+    cmd1 = nav.update(Pose(px, py, bearing, 2.5, 1.0), None, 2.5)
+    assert cmd1.extra.get("fly_action") == "unstick_backoff"
+    assert cmd1.extra.get("fly_keys") == ["S"]
+    assert cmd1.yaw_delta == 0
+    assert cmd1.sprint is False
+
+    cmd2 = nav.update(Pose(px, py, bearing, 3.3, 1.0), None, 3.3)
+    assert cmd2.extra.get("fly_action") == "unstick_climb"
+    assert cmd2.extra.get("fly_keys") == ["SPACE"]
+    assert cmd2.yaw_delta == 0
+    assert cmd2.sprint is False
+
+    cmd3 = nav.update(Pose(px, py, bearing, 4.4, 1.0), None, 4.4)
+    assert cmd3.extra.get("fly_action") == "spiral_unstick"
+    assert "SPACE" in (cmd3.extra.get("fly_keys") or [])
+    assert abs(cmd3.yaw_delta) >= 20
+    assert cmd3.sprint is False
+    assert nav._altitude_debt_sec >= 1.2
 
 
 def test_set_global_edge_resets_best_effective_s_preventing_false_stall_loop():
@@ -336,6 +349,47 @@ def test_set_global_edge_resets_best_effective_s_preventing_false_stall_loop():
         cmd = nav.update(Pose(px, py, 0.0, float(step + 1), 1.0), None, float(step + 1))
         assert cmd.escape is None
     assert nav.progress.stalled_sec == 0.0
+
+
+def test_set_global_edge_unresolves_actions_and_noncritical_miss_skips_cleanly():
+    from engine.automation.core.route_plan import from_route_dict
+    from engine.automation.core.route_progress import RouteProgress
+    from engine.automation.core.flight_control import FlightController
+    from engine.automation.core.route_optimizer import erase_loops
+
+    tf = map_transform("fls")
+    wps = [{"x": round(tf.world_to_canvas(float(i * 10), 0.0)[0], 2),
+            "y": round(tf.world_to_canvas(float(i * 10), 0.0)[1], 2)} for i in range(8)]
+    plan = from_route_dict({
+        "id": "miss_skip_test", "name": "miss_skip_test", "region": "fls", "type": "route", "loop": False,
+        "segments": [{
+            "index": 0, "mode": "fly", "action": "move", "waypoints": wps,
+            "altitudeEvents": [
+                {"kind": "descend", "x": wps[2]["x"], "y": wps[2]["y"], "atWaypoint": 2, "duration": 0.4},
+            ],
+        }],
+    })
+    progress = RouteProgress(plan)
+    aid = plan.events[0].action_id
+    progress.resolved.add(aid)
+    assert aid in progress.resolved
+
+    # 1) set_global_edge(0) after segment escape teleport MUST unresolve actions at/after wp 0!
+    progress.set_global_edge(0)
+    assert aid not in progress.resolved
+
+    # 2) Even if a non-critical descend is flown past on a regular auto-route, mark skipped (never fatal failure!).
+    fc = FlightController(plan, backend=None, lap=0)
+    progress.s = 35.0  # past wp 2 (arc_s=20.0) + 0.6
+    fc.tick(now=10.0, progress=progress, active=True, forward=True)
+    assert fc.records[0].status == "skipped"
+    assert fc.failures() == []
+
+    # 3) Dense slow straight-line points must NOT be miscounted as loops by erase_loops()
+    straight_dense = [(1000.0 + i * 3.0, 2000.0) for i in range(15)]
+    _erased, loops = erase_loops(straight_dense, merge_radius=14.0)
+    assert loops == 0
+
 
 
 

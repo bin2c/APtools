@@ -97,11 +97,11 @@ export function MountPanel() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const load = useMemo(
-    () => async () => {
+    () => async (force = false) => {
       setLoading(true);
       setError(null);
       try {
-        setData(await loadMountsData());
+        setData(await loadMountsData(force));
       } catch (err) {
         setError(String(err instanceof Error ? err.message : err));
       } finally {
@@ -114,6 +114,12 @@ export function MountPanel() {
   useEffect(() => {
     if (!data && !loading && !error) void load();
   }, [data, loading, error, load]);
+
+  useEffect(() => {
+    const onUpdated = () => { void load(true); };
+    window.addEventListener("aptools-wiki-data-updated", onUpdated);
+    return () => window.removeEventListener("aptools-wiki-data-updated", onUpdated);
+  }, [load]);
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -155,7 +161,6 @@ export function MountPanel() {
   }, [data]);
 
   const fixedCount = useMemo(() => data?.mounts.filter((m) => m.fixed).length ?? 0, [data]);
-  const uniqueNames = useMemo(() => new Set(data?.mounts.map((m) => m.name)).size, [data]);
 
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-3 overflow-hidden">
@@ -175,9 +180,6 @@ export function MountPanel() {
           <div className="flex-1 min-w-0">
             <div className="font-semibold text-[var(--text-primary)]">坐骑数据读取失败</div>
             <div className="text-[var(--text-secondary)] mt-0.5 break-all">{error}</div>
-            <div className="text-[12px] text-[var(--text-muted)] mt-1">
-              数据来自 public/mounts.json，可用 tools/fetch_mounts.py 重新生成
-            </div>
           </div>
           <button
             type="button"
@@ -192,49 +194,21 @@ export function MountPanel() {
 
       {!loading && !error && data && (
         <>
-          {/* 口径说明 */}
-          <div
-            className="shrink-0 rounded-xl border px-3.5 py-2.5 text-[11.5px] leading-relaxed"
-            style={{
-              borderColor: "var(--border-strong)",
-              backgroundColor: "var(--bg-elevated)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <div className="font-semibold text-[var(--text-primary)] mb-0.5">
-              共 <strong className="text-[var(--star)]">{data.mounts.length}</strong> 个可骑乘形态 /{" "}
-              <strong className="text-[var(--star)]">{uniqueNames}</strong> 只奇波，含森彩灵蝶、绒绒云、雷雷云等
-              官方概率公示没有列出的坐骑
-            </div>
-            <div>
-              速度是 Lv.1 / 饱腹充足的<strong className="text-[var(--text-primary)]">面板基准</strong>
-              ，没有计入骑术加成；抓到后 = 基准 × {data.ratioMin}~{data.ratioMax}（{data.bands} 档随机）。
-              表里写作「基准 · 抓到区间」，例如 900 · 828~990。
-            </div>
-            <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-              名单按客户端「骑乘类型」逐只核对，48 个鞍具 ID 全部覆盖；幻蝶 / 夜蝠是进化前形态，
-              坐骑形态是<strong className="text-[var(--text-secondary)]">森彩灵蝶</strong> /
-              <strong className="text-[var(--text-secondary)]">怯影之翼</strong>
-              ，表里的「旧称」和搜索都能命中这两个名字。
-            </div>
-          </div>
-
-          {/* 三大类最快 + 统计 */}
-          <div className="shrink-0 grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="shrink-0 grid grid-cols-2 md:grid-cols-4 gap-2.5">
             {(["陆行", "飞行", "游泳"] as const).map((kind) => {
               const best = fastest[kind] ?? [];
               const key = kind === "陆行" ? "run" : kind === "飞行" ? "fly" : "swim";
               const speed = best[0]?.[key] ?? null;
               return (
-                <div key={kind} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-2">
-                  <div className="text-[11.5px]" style={{ color: MOVE_COLOR[kind] }}>
+                <div key={kind} className="az-card px-3.5 py-2.5">
+                  <div className="text-[12px] font-medium" style={{ color: MOVE_COLOR[kind] }}>
                     最快{kind}
                   </div>
-                  <div className="text-[15px] font-bold text-[var(--text-primary)] truncate">
+                  <div className="text-[15.5px] font-bold text-[var(--text-primary)] truncate">
                     {best.length > 0 ? best.map((m) => m.name).join(" / ") : "—"}
                   </div>
-                  <div className="text-[12px] tabular text-[var(--text-secondary)]">
-                    {speed ? `基准 ${speed}` : "—"}
+                  <div className="text-[12.5px] tabular text-[var(--text-secondary)]">
+                    {speed ? `${speed}` : "—"}
                   </div>
                 </div>
               );
@@ -520,16 +494,12 @@ export function MountPanel() {
                 </tbody>
               </table>
               {rows.length === 0 && (
-                <div className="py-12 text-center text-[12.5px] text-[var(--text-muted)]">
+                <div className="py-12 text-center text-[13px] text-[var(--text-muted)]">
                   没有符合条件的坐骑
                 </div>
               )}
             </div>
           </section>
-
-          <p className="shrink-0 text-[11px] text-[var(--text-muted)]">
-            数据：{data.source}（{data.generatedAt} 生成，客户端 {data.clientVersion}）· 点任意一行展开种族、特性、进化链与获取方式。
-          </p>
         </>
       )}
     </div>

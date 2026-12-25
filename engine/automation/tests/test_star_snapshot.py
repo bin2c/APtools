@@ -218,3 +218,21 @@ def test_egg_waits_briefly_for_position_and_persists_each_icon(tmp_path):
     assert captures[0]["detectedAt"] == captures[1]["detectedAt"]
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("SELECT count(*) FROM star_map_markers").fetchone() == (2,)
+
+
+def test_append_map_coverage_stroke_records_auto_route_trail(tmp_path):
+    import json
+    from engine.automation.core.star_markers import append_map_coverage_stroke
+
+    db_path = tmp_path / "aptools.db"
+    # First point is recorded
+    assert append_map_coverage_stroke(db_path, "fls", 2000.0, 3000.0, when="2026-12-25T05:00:00+08:00") is True
+    # Too close (<45 canvas units) is skipped
+    assert append_map_coverage_stroke(db_path, "fls", 2015.0, 3010.0, when="2026-12-25T05:00:03+08:00") is False
+    # Moved >45 canvas units -> appended
+    assert append_map_coverage_stroke(db_path, "fls", 2080.0, 3040.0, when="2026-12-25T05:00:06+08:00") is True
+    with sqlite3.connect(db_path) as conn:
+        day, radius, raw = conn.execute("SELECT game_day, mount_radius, strokes_json FROM map_coverage WHERE region='fls'").fetchone()
+    strokes = json.loads(raw)
+    assert day == "2026-12-25" and radius == 55.0
+    assert len(strokes) == 2 and strokes[0]["radiusM"] == 55.0 and strokes[1]["x"] == 2080.0

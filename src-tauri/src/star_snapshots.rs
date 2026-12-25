@@ -93,6 +93,22 @@ pub fn clear_star_map_markers(
 }
 
 #[tauri::command]
+pub fn restore_star_map_markers(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    markers: Vec<StarMapMarker>,
+) -> Result<u32, String> {
+    let uid = state.db.get_active_uid();
+    let restored = state
+        .db
+        .restore_star_map_markers_for_uid(&uid, &markers)
+        .map(|count| count.min(u32::MAX as usize) as u32)
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("star-map-markers-updated", serde_json::json!({ "restored": restored }));
+    Ok(restored)
+}
+
+#[tauri::command]
 pub fn list_star_calendar_snapshots(
     state: State<'_, AppState>,
     game_day: Option<String>,
@@ -234,8 +250,13 @@ pub(crate) fn handle_shiny_alert(app: &AppHandle, state: &AppState, message: &Va
     let score = number_field(message, "score").unwrap_or(0.0);
     let route_id = string_field(message, "routeId");
     let route_name = string_field(message, "routeName");
+    let task_type = string_field(message, "taskType");
     let detected_at = string_field(message, "detectedAt");
     let evidence_path = string_field(message, "evidencePath");
+    let is_shiny_task = task_type.eq_ignore_ascii_case("shiny")
+        || route_id.to_ascii_lowercase().contains("shiny")
+        || route_name.contains("刷闪")
+        || route_name.contains("灭族");
     match state.db.insert_star_map_marker_with_evidence(
         &uid, &region, x, y, score, &route_id, &route_name, &detected_at, &evidence_path,
     ) {
@@ -246,12 +267,19 @@ pub(crate) fn handle_shiny_alert(app: &AppHandle, state: &AppState, message: &Va
                 if let Ok(canonical) = resolve_snapshot_path(&root, &evidence_path)
                     .or_else(|_| resolve_snapshot_path(&fallback, &evidence_path))
                 {
+                    let prefix = if is_shiny_task { "[刷闪完成]" } else { "[扫图]" };
                     let label = if route_name.is_empty() {
-                        "星彩证据截图".to_string()
-                    } else {
+                        format!("{prefix} 星彩证据截图")
+                    } else if route_name.starts_with("[刷闪完成]") || route_name.starts_with("[扫图]") {
                         format!("{route_name} · 星彩证据截图")
+                    } else {
+                        format!("{prefix} {route_name} · 星彩证据截图")
                     };
-                    let path_text = canonical.to_string_lossy().to_string();
+                    let path_text = canonical
+                        .to_string_lossy()
+                        .strip_prefix(r"\\?\")
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| canonical.to_string_lossy().to_string());
                     if let Ok(snapshot) = state.db.upsert_star_calendar_snapshot_for_uid(
                         &uid, &marker.game_day, &region, 1, &path_text, &label, &marker.detected_at,
                     ) {
@@ -290,7 +318,11 @@ fn handle_snapshot_event(app: &AppHandle, state: &AppState, message: &Value) {
         .and_then(Value::as_u64)
         .unwrap_or(0)
         .min(u32::MAX as u64) as u32;
-    let path_text = canonical.to_string_lossy().to_string();
+    let path_text = canonical
+        .to_string_lossy()
+        .strip_prefix(r"\\?\")
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| canonical.to_string_lossy().to_string());
     match state.db.upsert_star_calendar_snapshot_for_uid(
         &uid, &game_day, &region, marker_count, &path_text, &route_name, &created_at,
     ) {

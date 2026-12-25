@@ -474,6 +474,13 @@ export const nativeBridge = {
     return [];
   },
 
+  async exportStarCalendarCsv(uid: string, csvContent: string): Promise<string | null> {
+    if (isTauriRuntime()) {
+      return invoke<string>("export_star_calendar_csv", { uid, csvContent });
+    }
+    return null;
+  },
+
   async setStarDayCount(
     gameDay: string,
     count: number

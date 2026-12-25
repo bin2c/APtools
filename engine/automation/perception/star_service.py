@@ -51,6 +51,18 @@ class StarcolorMarker:
         self.lavender_high = tuple(hsv.get("lavender_high", (155, 255, 255)))
         self.gold_low = tuple(hsv.get("gold_low", (11, 44, 128)))
         self.gold_high = tuple(hsv.get("gold_high", (40, 255, 255)))
+        # Canonical 28x32 luminance structure template for rejecting soft terrain/flowers
+        # (e.g. lavender wildflowers on yellow-tan dirt roads that fool color-only correlation).
+        self._canon_w = 28
+        self._canon_h = 32
+        canon = cv2.resize(source_bgra, (self._canon_w, self._canon_h), interpolation=cv2.INTER_AREA)
+        self._canon_alpha = canon[:, :, 3] >= 200
+        canon_gray = cv2.cvtColor(canon[:, :, :3], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        tg = canon_gray[self._canon_alpha] - float(canon_gray[self._canon_alpha].mean())
+        self._canon_gray_unit = tg / (float(np.linalg.norm(tg)) + 1e-6)
+        self.min_gray_ncc = 0.30
+        self.min_grad_p90 = 95.0
+        self.min_v_span = 36.0
         self.templates = []
         height, width = source_bgra.shape[:2]
         for size in heights:
@@ -72,7 +84,49 @@ class StarcolorMarker:
             gold = (round(scaled_width * 0.57), round(size * 0.84))
             self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
 
-    def best(self, frame_bgr: np.ndarray, *, max_candidates_per_scale: int = 8192, budget_ms: float = 220.0):
+    def verify_patch(self, frame_bgr: np.ndarray, x0: int, y0: int, w: int, h: int) -> bool:
+        """Verify matched box has real 2D starcolor icon luminance structure & edge sharpness.
+
+        Color-only normalized correlation erases contrast and edge sharpness, allowing soft
+        lavender wildflowers over tan dirt roads to score >0.84. Real starcolor HUD icons
+        (from 98m distant 9x10px to close-up 20x22px and minimap icons) consistently have
+        gray_ncc >= 0.56, grad_p90 >= 122, and v_span >= 48, whereas flowers score gray_ncc <= 0,
+        grad_p90 <= 62, v_span <= 30.
+        """
+        fh, fw = frame_bgr.shape[:2]
+        x0_c = max(0, int(x0))
+        y0_c = max(0, int(y0))
+        x1_c = min(fw, x0_c + int(w))
+        y1_c = min(fh, y0_c + int(h))
+        patch = frame_bgr[y0_c:y1_c, x0_c:x1_c]
+        if patch.shape[0] < 6 or patch.shape[1] < 6:
+            return False
+        p_canon = cv2.resize(patch, (self._canon_w, self._canon_h), interpolation=cv2.INTER_LINEAR)
+        p_gray = cv2.cvtColor(p_canon, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        vals = p_gray[self._canon_alpha]
+        v_span = float(np.percentile(vals, 95) - np.percentile(vals, 15))
+        if v_span < self.min_v_span:
+            return False
+        pg = vals - float(vals.mean())
+        pg_norm = float(np.linalg.norm(pg))
+        if pg_norm <= 1e-5:
+            return False
+        gray_ncc = float(np.dot(self._canon_gray_unit, pg) / pg_norm)
+        if gray_ncc < self.min_gray_ncc:
+            return False
+        gx = cv2.Sobel(p_gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(p_gray, cv2.CV_32F, 0, 1, ksize=3)
+        grad_p90 = float(np.percentile(np.hypot(gx, gy)[2:-2, 2:-2], 90))
+        return grad_p90 >= self.min_grad_p90
+
+    def best(
+        self,
+        frame_bgr: np.ndarray,
+        *,
+        max_candidates_per_scale: int = 8192,
+        budget_ms: float = 220.0,
+        verify_threshold: float = 0.78,
+    ):
         """Return ``(score, cx, cy)`` in the supplied frame or ``None``."""
         if frame_bgr is None or frame_bgr.size == 0 or not self.templates:
             return None
@@ -110,10 +164,26 @@ class StarcolorMarker:
                 patches -= patches.mean(axis=1, keepdims=True)
                 norms = np.sqrt(np.sum(patches * patches, axis=(1, 2)))
                 scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
-                idx = int(np.argmax(scores))
-                score = float(scores[idx])
-                if best is None or score > best[0]:
-                    best = (score, float(x[idx]) + w / 2, float(y[idx]) + h / 2)
+                floor = max(verify_threshold, best[0] if best is not None else verify_threshold)
+                hi = np.where(scores >= floor)[0]
+                if hi.size == 0:
+                    continue
+                order = hi[np.argsort(scores[hi])[::-1]]
+                checked_centers: list[tuple[int, int]] = []
+                for idx in order:
+                    sc = float(scores[idx])
+                    if best is not None and sc <= best[0]:
+                        break
+                    x0, y0 = int(x[idx]), int(y[idx])
+                    # Skip redundant pixel-adjacent checks on the same rejected blob
+                    if any(abs(x0 - cx0) <= 3 and abs(y0 - cy0) <= 3 for cx0, cy0 in checked_centers):
+                        continue
+                    checked_centers.append((x0, y0))
+                    if self.verify_patch(frame_bgr, x0, y0, w, h):
+                        best = (sc, float(x0) + w / 2, float(y0) + h / 2)
+                        break
+                    if len(checked_centers) >= 12:
+                        break
         return best
 
     def all_peaks(
@@ -125,7 +195,7 @@ class StarcolorMarker:
         max_candidates_per_scale: int = 8192,
         budget_ms: float = 220.0,
     ) -> list[tuple[float, float, float]]:
-        """Return all spatially distinct shiny peaks (score, cx, cy) above threshold via NMS."""
+        """Return all spatially distinct verified shiny peaks (score, cx, cy) above threshold via NMS."""
         if frame_bgr is None or frame_bgr.size == 0 or not self.templates:
             return []
         deadline = time.perf_counter() + max(0.05, float(budget_ms) / 1000.0) if budget_ms > 0 else float("inf")
@@ -136,7 +206,7 @@ class StarcolorMarker:
             return []
         gold = cv2.dilate(gold, None)
         height, width = frame_bgr.shape[:2]
-        hits: list[tuple[float, float, float]] = []
+        hits: list[tuple[float, float, float, int, int, int, int]] = []
         for h, w, (px, py), (gx, gy), ys, xs, colors in self.templates:
             if time.perf_counter() > deadline:
                 break
@@ -164,15 +234,17 @@ class StarcolorMarker:
                 scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
                 mask = np.where(scores >= threshold)[0]
                 for idx in mask:
-                    hits.append((float(scores[idx]), float(x[idx]) + w / 2, float(y[idx]) + h / 2))
+                    x0, y0 = int(x[idx]), int(y[idx])
+                    hits.append((float(scores[idx]), float(x0) + w / 2, float(y0) + h / 2, x0, y0, w, h))
         hits.sort(key=lambda item: item[0], reverse=True)
         kept: list[tuple[float, float, float]] = []
         sep2 = float(min_sep) ** 2
-        for sc, cx, cy in hits:
+        for sc, cx, cy, x0, y0, w, h in hits:
             if all((cx - kx) ** 2 + (cy - ky) ** 2 >= sep2 for _, kx, ky in kept):
-                kept.append((sc, cx, cy))
-                if len(kept) >= 4:
-                    break
+                if self.verify_patch(frame_bgr, x0, y0, w, h):
+                    kept.append((sc, cx, cy))
+                    if len(kept) >= 4:
+                        break
         return kept
 
 

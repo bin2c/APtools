@@ -14,6 +14,11 @@ export const starSnapshotBridge = {
     return invoke<number>("clear_star_map_markers", { gameDay: gameDay || null });
   },
 
+  async restoreStarMapMarkers(markers: StarMapMarker[]): Promise<number> {
+    if (!isTauriRuntime() || markers.length === 0) return 0;
+    return invoke<number>("restore_star_map_markers", { markers });
+  },
+
   async listStarCalendarSnapshots(gameDay?: string | null): Promise<StarCalendarSnapshot[]> {
     if (!isTauriRuntime()) return [];
     return invoke<StarCalendarSnapshot[]>("list_star_calendar_snapshots", {

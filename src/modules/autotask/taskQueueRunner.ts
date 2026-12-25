@@ -7,9 +7,21 @@ import { loadKiboCatalog } from "@/services/wikiData";
 import { loadSavedBossQueueConfig, mapBossCatalog, mapBossQueue, resolveActiveBossQueue } from "@/utils/bossQueue";
 import { loadAutoCombatConfig } from "./autoCombatConfig";
 import {
+  compareAndRecordRouteDuration,
+  finalizeTaskRunAndMaybeExitChildSession,
+  formatDurationZh,
+  formatRouteOptimizationSummary,
+  type RouteOptimizationPatchInfo,
+} from "./childSessionAutoExit";
+import {
   QUEUE_MODULE_MAP,
-  type QueueModuleId,
+  describeQueueItemSummary,
+  evaluateSchedule,
+  formatCountdown,
+  loadTaskQueueConfig,
+  saveTaskQueueConfig,
   type TaskQueueConfig,
+  type TaskQueueItem,
 } from "./taskQueueConfig";
 
 export interface QueueLogEntry {
@@ -26,6 +38,8 @@ export interface TaskQueueRunnerState {
   completedCount: number;
   totalCount: number;
   shutdownScheduled: boolean;
+  scheduleActive: boolean;
+  scheduleNextText: string;
   logs: QueueLogEntry[];
 }
 
@@ -39,11 +53,58 @@ class TaskQueueRunner {
     completedCount: 0,
     totalCount: 0,
     shutdownScheduled: false,
+    scheduleActive: false,
+    scheduleNextText: "",
     logs: [],
   };
   private listeners = new Set<Listener>();
   private abortRequested = false;
   private logSeq = 1;
+  private schedulerTimer: number | null = null;
+
+  startScheduler() {
+    if (typeof window === "undefined" || this.schedulerTimer !== null) return;
+    this.tickSchedule();
+    this.schedulerTimer = window.setInterval(() => this.tickSchedule(), 10_000);
+  }
+
+  refreshScheduleStatus() {
+    this.tickSchedule();
+  }
+
+  private tickSchedule() {
+    const cfg = loadTaskQueueConfig();
+    if (!cfg.scheduleEnabled) {
+      if (this.state.scheduleActive || this.state.scheduleNextText) {
+        this.emit({ scheduleActive: false, scheduleNextText: "" });
+      }
+      return;
+    }
+    const now = new Date();
+    const res = evaluateSchedule(cfg.scheduleTime, now, cfg.scheduleLastTriggeredDate);
+    if (res.shouldTriggerNow && !this.state.running) {
+      const updated: TaskQueueConfig = {
+        ...cfg,
+        scheduleLastTriggeredDate: res.todayKey,
+        scheduleEnabled: cfg.scheduleDaily ? cfg.scheduleEnabled : false,
+      };
+      saveTaskQueueConfig(updated);
+      this.pushLog(`⏰ 到达定时触发时间 ${cfg.scheduleTime}，自动启动任务队列…`, "info");
+      void this.start(updated);
+      const next = evaluateSchedule(updated.scheduleTime, now, updated.scheduleLastTriggeredDate);
+      this.emit({
+        scheduleActive: updated.scheduleEnabled,
+        scheduleNextText: updated.scheduleEnabled
+          ? `${updated.scheduleTime}（剩余 ${formatCountdown(next.nextRunAt, now)}）`
+          : "",
+      });
+      return;
+    }
+    const nextText = `${cfg.scheduleTime}（剩余 ${formatCountdown(res.nextRunAt, now)}）`;
+    if (!this.state.scheduleActive || this.state.scheduleNextText !== nextText) {
+      this.emit({ scheduleActive: true, scheduleNextText: nextText });
+    }
+  }
 
   getState(): TaskQueueRunnerState {
     return this.state;
@@ -129,46 +190,131 @@ class TaskQueueRunner {
     this.pushLog(`开始执行任务队列，共 ${enabledItems.length} 个模块。`, "info");
 
     const stepSummaries: string[] = [];
+    const completedNames: string[] = [];
+    const incompleteItems: string[] = [];
+    const routePatches: RouteOptimizationPatchInfo[] = [];
+    const routeCompareNotes: string[] = [];
+    let executed = 0;
     let completed = 0;
 
-    for (let i = 0; i < enabledItems.length; i++) {
-      if (this.abortRequested) break;
-      const item = enabledItems[i];
-      const meta = QUEUE_MODULE_MAP[item.moduleId];
-      this.emit({ currentUid: item.uid, currentLabel: `${i + 1}/${enabledItems.length} ${meta.label}` });
-      this.pushLog(`▶ [${i + 1}/${enabledItems.length}] 开始执行：${meta.label}`, "info");
-      try {
-        const outcome = await this.runSingleModule(item.moduleId);
+    // Subscribe to automation route self-optimization events while queue runs
+    let unsubAuto: (() => void) | null = null;
+    try {
+      unsubAuto = await automationBridge.subscribe((payload) => {
+        if (payload.type !== "message" || !payload.message) return;
+        const msg = payload.message as Record<string, unknown>;
+        if (String(msg.ev ?? "") === "route_optimized") {
+          const rname = String(msg.routeName ?? "");
+          const patches = Array.isArray(msg.patches) ? msg.patches : [];
+          for (const raw of patches) {
+            if (raw && typeof raw === "object") {
+              const p = raw as Record<string, unknown>;
+              routePatches.push({
+                routeName: rname || undefined,
+                segmentPos: typeof p.segmentPos === "number" ? p.segmentPos : undefined,
+                entryLocal: typeof p.entryLocal === "number" ? p.entryLocal : undefined,
+                exitLocal: typeof p.exitLocal === "number" ? p.exitLocal : undefined,
+                loopsRemoved: typeof p.loopsRemoved === "number" ? p.loopsRemoved : undefined,
+                climbSec: typeof p.climbSec === "number" ? p.climbSec : undefined,
+                escapeCount: typeof p.escapeCount === "number" ? p.escapeCount : undefined,
+              });
+            }
+          }
+          if (typeof msg.message === "string" && msg.message) {
+            this.pushLog(`✨ ${msg.message}`, "ok");
+          }
+        }
+      });
+    } catch {
+      // ignore if bridge unavailable
+    }
+
+    try {
+      for (let i = 0; i < enabledItems.length; i++) {
         if (this.abortRequested) {
-          stepSummaries.push(`${meta.label}：已手动停止`);
+          for (let j = i; j < enabledItems.length; j++) {
+            const restMeta = QUEUE_MODULE_MAP[enabledItems[j].moduleId];
+            incompleteItems.push(`${restMeta.label}（未执行）`);
+          }
           break;
         }
-        completed += 1;
-        this.emit({ completedCount: completed });
-        stepSummaries.push(`${meta.label}：${outcome}`);
-        this.pushLog(`✓ [${i + 1}/${enabledItems.length}] ${meta.label} 完成（${outcome}）`, "ok");
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        stepSummaries.push(`${meta.label}：异常跳过（${msg}）`);
-        this.pushLog(`⚠ [${i + 1}/${enabledItems.length}] ${meta.label} 执行异常：${msg}，自动跳到下一个模块`, "error");
+        const item = enabledItems[i];
+        const meta = QUEUE_MODULE_MAP[item.moduleId];
+        const itemDesc = describeQueueItemSummary(item);
+        const itemLabel = itemDesc ? `${meta.label}（${itemDesc}）` : meta.label;
+        const itemStartedAt = Date.now();
+        executed += 1;
+        this.emit({ currentUid: item.uid, currentLabel: `${i + 1}/${enabledItems.length} ${meta.label}` });
+        this.pushLog(`▶ [${i + 1}/${enabledItems.length}] 开始执行：${itemLabel}`, "info");
+        try {
+          const outcome = await this.runSingleModule(item);
+          const itemElapsed = Date.now() - itemStartedAt;
+          if (this.abortRequested) {
+            stepSummaries.push(`${itemLabel}：已手动停止`);
+            incompleteItems.push(`${itemLabel}（手动停止）`);
+            for (let j = i + 1; j < enabledItems.length; j++) {
+              const restMeta = QUEUE_MODULE_MAP[enabledItems[j].moduleId];
+              incompleteItems.push(`${restMeta.label}（未执行）`);
+            }
+            break;
+          }
+          const isFailureOutcome =
+            outcome.includes("error") || outcome.includes("失败") || outcome.includes("异常");
+          if (isFailureOutcome) {
+            stepSummaries.push(`${itemLabel}：未完成（${outcome}）`);
+            incompleteItems.push(`${itemLabel}（${outcome}）`);
+            this.pushLog(`⚠ [${i + 1}/${enabledItems.length}] ${meta.label} 未完成（${outcome}）`, "warn");
+          } else {
+            completed += 1;
+            this.emit({ completedCount: completed });
+            let durationNote = "";
+            if (item.moduleId === "route") {
+              const rKey = `route:${String(item.params?.routeId ?? "default")}`;
+              const cmp = compareAndRecordRouteDuration(rKey, itemElapsed, true);
+              if (cmp.summaryText) {
+                durationNote = ` · ${cmp.summaryText}`;
+                routeCompareNotes.push(`${itemDesc || meta.label}：${cmp.summaryText}`);
+              }
+            }
+            stepSummaries.push(`${itemLabel}：${outcome}（${formatDurationZh(itemElapsed)}${durationNote}）`);
+            completedNames.push(itemLabel);
+            this.pushLog(
+              `✓ [${i + 1}/${enabledItems.length}] ${meta.label} 完成（${outcome}，耗时 ${formatDurationZh(itemElapsed)}${durationNote}）`,
+              "ok",
+            );
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          stepSummaries.push(`${itemLabel}：异常跳过（${msg}）`);
+          incompleteItems.push(`${itemLabel}（${msg}）`);
+          this.pushLog(`⚠ [${i + 1}/${enabledItems.length}] ${meta.label} 执行异常：${msg}，自动跳到下一个模块`, "error");
+        }
       }
+    } finally {
+      if (unsubAuto) unsubAuto();
     }
 
     const stopped = this.abortRequested;
-    const elapsedMin = ((Date.now() - startedAt) / 60000).toFixed(1);
+    const totalElapsedMs = Date.now() - startedAt;
+    const elapsedText = formatDurationZh(totalElapsedMs);
     this.emit({ running: false, currentUid: null, currentLabel: "" });
 
-    if (stopped) {
-      this.pushLog(`任务队列已手动停止（已完成 ${completed}/${enabledItems.length}，耗时 ${elapsedMin} 分钟）。`, "warn");
-      return;
-    }
+    const hasRouteItem = enabledItems.some((item) => item.moduleId === "route");
+    const routeOptText =
+      routePatches.length > 0
+        ? formatRouteOptimizationSummary(routePatches)
+        : hasRouteItem
+          ? "本次跑图未触发新增卡点优化"
+          : undefined;
+    const durationCompareText =
+      routeCompareNotes.length > 0 ? routeCompareNotes.join("；") : undefined;
 
-    this.pushLog(`🎉 任务队列全部执行完毕（${completed}/${enabledItems.length}，耗时 ${elapsedMin} 分钟）。`, "ok");
-
-    // 1) Post-completion notification
-    if (config.notifyEnabled && config.notifyTarget.trim()) {
+    // 1) Post-completion notification (sent BEFORE optional child-session logoff)
+    if (!stopped && config.notifyEnabled && config.notifyTarget.trim()) {
       const summaryText = [
-        `执行结果：${completed}/${enabledItems.length} 个模块已完成（总耗时 ${elapsedMin} 分钟）`,
+        `实际运行：${executed}/${enabledItems.length} 项 · 已完成 ${completed} 项（总用时 ${elapsedText}）`,
+        ...(durationCompareText ? [`跑图耗时对比：${durationCompareText}`] : []),
+        ...(routeOptText ? [`路线优化：${routeOptText}`] : []),
         ...stepSummaries.map((s, idx) => `${idx + 1}. ${s}`),
       ].join("\n");
       try {
@@ -185,7 +331,7 @@ class TaskQueueRunner {
     }
 
     // 2) Post-completion system action (exit game / shutdown)
-    if (config.postAction !== "none") {
+    if (!stopped && config.postAction !== "none") {
       try {
         const res = await invoke<string>("execute_post_queue_action", { action: config.postAction });
         if (config.postAction === "shutdown") {
@@ -195,6 +341,24 @@ class TaskQueueRunner {
       } catch (err) {
         this.pushLog(`执行完成后系统操作失败：${String(err)}`, "error");
       }
+    }
+
+    // 3) Persist complete summary report into logs AND optionally auto-exit Child Session
+    const finalized = await finalizeTaskRunAndMaybeExitChildSession({
+      taskName: stopped ? "自动任务队列（已手动停止）" : "自动任务队列",
+      actualRun: `计划 ${enabledItems.length} 项，实际运行 ${executed} 项，完成 ${completed} 项`,
+      completedItems: completedNames,
+      incompleteItems,
+      elapsedMs: totalElapsedMs,
+      durationCompareText,
+      routeOptimizationText: routeOptText,
+      level: stopped || incompleteItems.length > 0 ? "warn" : "info",
+      autoExitChildSession: config.autoExitChildSession,
+      allowExit: !stopped,
+    });
+    this.pushLog(finalized.summaryText, stopped ? "warn" : "ok");
+    if (finalized.exitMessage) {
+      this.pushLog(finalized.exitMessage, finalized.loggedOff ? "ok" : "info");
     }
   }
 
@@ -228,7 +392,8 @@ class TaskQueueRunner {
     return "已停止";
   }
 
-  private async runSingleModule(moduleId: QueueModuleId): Promise<string> {
+  private async runSingleModule(item: TaskQueueItem): Promise<string> {
+    const { moduleId, params } = item;
     if (moduleId === "boss") {
       const combatCfg = loadAutoCombatConfig();
       if (!combatCfg.enabled) {
@@ -248,13 +413,22 @@ class TaskQueueRunner {
       return this.waitForAutoTaskFinish();
     }
 
+    if (moduleId === "duel") {
+      const region = params?.duelRegion ?? "fls";
+      const move = params?.duelMoveMode === "ground" ? "ground" : "fly";
+      const taskId = `kibo_duel:region=${region}:move=${move}:arrival=duel:continuous=1:autopick=1`;
+      await autoTaskBridge.startTask(taskId, 0, false);
+      return this.waitForAutoTaskFinish();
+    }
+
     if (moduleId === "dispatch") {
       await autoTaskBridge.startTask("homestead_dispatch", 0, false);
       return this.waitForAutoTaskFinish();
     }
 
     if (moduleId === "silver") {
-      await autoTaskBridge.startTask("silver_farm", 0, false);
+      const casts = Math.max(1, Math.min(100, Math.round(params?.silverCasts ?? 25)));
+      await autoTaskBridge.startTask(`silver_farm:run:${casts}`, 0, false);
       return this.waitForAutoTaskFinish();
     }
 
@@ -268,17 +442,26 @@ class TaskQueueRunner {
       const normalRoutes = routesFile.routes.filter(
         (r) => r.type !== "shiny" && r.id !== "xysg_butterfly_shiny",
       );
-      const chosen =
-        normalRoutes.find((r) => r.id === sel.routeId) ??
-        normalRoutes.find((r) => r.region === "xysg") ??
-        normalRoutes[0];
-      if (!chosen) throw new Error("未找到可用的自动跑图路线");
+      const validIds = new Set(normalRoutes.map((r) => r.id));
+      const rawRouteId = String(params?.routeId ?? sel.routeId ?? "");
+      const savedParts = rawRouteId
+        .split(",")
+        .map((s) => s.trim())
+        .filter((id) => validIds.has(id));
+      const effectiveRouteId =
+        savedParts.length > 0
+          ? savedParts.join(",")
+          : (normalRoutes.find((r) => r.id === "hzr_xysg_part1")?.id
+            ?? normalRoutes.find((r) => r.region === "xysg")?.id
+            ?? normalRoutes[0]?.id);
+      if (!effectiveRouteId) throw new Error("未找到可用的自动跑图路线");
+      const maxRounds = Math.max(1, Number(params?.rounds ?? sel.maxRounds ?? 1));
       const info = await automationBridge.start({
         task: "route",
-        routeId: chosen.id,
-        maxRounds: Math.max(1, Number(sel.maxRounds || 1)),
+        routeId: effectiveRouteId,
+        maxRounds,
         level: "auto",
-        freshStart: false,
+        freshStart: true,
         classSlots:
           combatCfg.enabled && combatCfg.enableInAutoRoute
             ? combatCfg.slotClasses.join(",")
@@ -291,26 +474,32 @@ class TaskQueueRunner {
     const shinyRoutes = routesFile.routes.filter(
       (r) => r.type === "shiny" || r.id === "xysg_butterfly_shiny",
     );
+    const desiredShinyId = params?.shinyRouteId ?? sel.shinyRouteId;
     const chosen =
-      shinyRoutes.find((r) => r.id === sel.shinyRouteId) ??
+      shinyRoutes.find((r) => r.id === desiredShinyId) ??
       shinyRoutes.find((r) => r.id === "xysg_butterfly_shiny") ??
       shinyRoutes[0];
     if (!chosen) throw new Error("未找到可用的自动刷闪路线");
+    const desiredMode = params?.shinyMode ?? sel.shinyMode;
     const shinyMode =
-      sel.shinyMode === "fast" || sel.shinyMode === "clear"
-        ? sel.shinyMode
+      desiredMode === "fast" || desiredMode === "clear"
+        ? desiredMode
         : chosen.segments?.some((s) => s.action === "scan_and_fight")
           ? "clear"
           : "fast";
     if (shinyMode === "clear" && !combatCfg.enabled) {
       throw new Error("清怪刷闪需要开启「自动战斗」全局总开关");
     }
-    const infinite = sel.shinyInfinite !== false;
+    const infinite =
+      params?.shinyInfinite !== undefined
+        ? Boolean(params.shinyInfinite)
+        : sel.shinyInfinite !== false;
+    const rounds = Math.max(1, Number(params?.rounds ?? sel.shinyRounds ?? 20));
     const info = await automationBridge.start({
       task: "shiny",
       routeId: chosen.id,
       shinyMode,
-      maxRounds: infinite ? 99999 : Math.max(1, Number(sel.shinyRounds || 20)),
+      maxRounds: infinite ? 99999 : rounds,
       level: "auto",
       freshStart: true,
       classSlots: combatCfg.enabled ? combatCfg.slotClasses.join(",") : "disabled",

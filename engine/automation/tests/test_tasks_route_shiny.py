@@ -405,4 +405,78 @@ def test_multi_segment_escape_teleport_preserves_progress_and_skips_repeat_stall
     assert ctx.active_segment_pos == 2
 
 
+def test_route_start_opens_map_directly_without_pre_teleport_locate(clock, store):
+    """Starting a route (even with a saved checkpoint) must teleport directly instead of looping locate first."""
+    from engine.automation.core.navigator import Route
+
+    route = Route.from_dict({
+        "id": "hzr_fls_direct",
+        "name": "弗利斯直传测试",
+        "region": "fls",
+        "type": "route",
+        "loop": False,
+        "startTeleportId": "tp_fls_04",
+        "segments": [
+            {"index": 0, "mode": "fly", "action": "move", "teleportId": "tp_fls_04",
+             "waypoints": [{"x": 100, "y": 100}, {"x": 200, "y": 100}, {"x": 300, "y": 100}]},
+            {"index": 1, "mode": "fly", "action": "move", "teleportId": "tp_fls_12",
+             "waypoints": [{"x": 400, "y": 400}, {"x": 500, "y": 400}, {"x": 600, "y": 400}]},
+        ],
+    })
+
+    # 1) Saved checkpoint inside Segment 0 (wp 1): must call start_teleport_handler FIRST with 0 prior locate calls!
+    order_log: list[str] = []
+
+    def locate_fn(_calls, _ts):
+        order_log.append("locate")
+        return None  # Unlocatable initial screen (e.g. different region or indoor)
+
+    def start_tp(_pose):
+        order_log.append("start_teleport")
+        return type("Out", (), {"ok": False, "reason": "stop_after_verify"})()
+
+    task = AutoRouteTask(
+        hub=StubHub(clock),
+        locator=FakeLocator(locate_fn),
+        backend=FakeBackend(),
+        route=route,
+        checkpoints=store,
+        clock=clock,
+        sleep=clock.sleep,
+        control_v2=True,
+        start_teleport_handler=start_tp,
+    )
+    store.save(task.task_id, "自动跑图", 1, 6, "SUSPENDED_CHECKPOINT",
+               {"routeId": "hzr_fls_direct", "roundsCompleted": 0, "waypointIndex": 1, "startAligned": True})
+    res = task.run(max_rounds=1, timeout_sec=10.0, resume=True)
+    assert res.status == "teleport_failed"
+    assert order_log == ["start_teleport"], f"Expected immediate start_teleport with 0 locate calls, got {order_log}"
+
+    # 2) Saved checkpoint inside Segment 1 (wp 4): must call beacon_teleport_handler("tp_fls_12") FIRST with 0 locate calls!
+    order_log.clear()
+
+    def seg_tp(bid, _pose):
+        order_log.append(f"seg_teleport:{bid}")
+        return type("Out", (), {"ok": False, "reason": "stop_after_verify"})()
+
+    task2 = AutoRouteTask(
+        hub=StubHub(clock),
+        locator=FakeLocator(locate_fn),
+        backend=FakeBackend(),
+        route=route,
+        checkpoints=store,
+        clock=clock,
+        sleep=clock.sleep,
+        control_v2=True,
+        start_teleport_handler=start_tp,
+        beacon_teleport_handler=seg_tp,
+    )
+    store.save(task2.task_id, "自动跑图", 4, 6, "SUSPENDED_CHECKPOINT",
+               {"routeId": "hzr_fls_direct", "roundsCompleted": 0, "waypointIndex": 4, "startAligned": True})
+    res2 = task2.run(max_rounds=1, timeout_sec=10.0, resume=True)
+    assert res2.status == "teleport_failed"
+    assert order_log == ["seg_teleport:tp_fls_12"], f"Expected direct segment beacon teleport, got {order_log}"
+
+
+
 

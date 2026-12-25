@@ -1,4 +1,4 @@
-"""把 APbetterMap 的「可捕捉奇波」POI 点位合并进 kibo-catalog.json。
+"""把星原档案室互动地图的「可捕捉奇波」POI 点位合并进 kibo-catalog.json。
 
 只补 regions / spawnCount / spawns 三个字段，其余字段（codexNo、elements、
 conditions、maxStarLevel、version）原样保留，避免覆盖图鉴编号等信息。
@@ -24,19 +24,15 @@ CANVAS_SIZE = 8192
 NATIVE_XLL = 2048
 REGIONS = (("xysg", "tc-100000.js"), ("fls", "tc-101000.js"), ("xll", "tc-200000.js"))
 
-# 优先用本机已有的 APbetterMap；没有就退回 ShinyHelper 依赖目录里的同一份 POI
-POI_CANDIDATES = (
-    Path(r"D:\APbetterMap-v1.7.0-win64-full\APbetterMap\maps\poi"),
-    Path(r"G:\codex\ShinyHelper-public\dist\mount-run-trial\mapdesk_data"
-         r"\dependencies\APbetterMap-v1.7.0\maps\poi"),
-)
+# 直接从星原档案室互动地图在线拉取并缓存在本地 tools/.cache/promilia/poi
+POI_CACHE_DIR = PROJECT_ROOT / "tools" / ".cache" / "promilia" / "poi"
 
 
 def find_poi_dir() -> Path | None:
-    for path in POI_CANDIDATES:
-        if (path / "tc-100000.js").is_file():
-            return path
-    return None
+    if not (POI_CACHE_DIR / "tc-100000.js").is_file():
+        from import_offline_maps import fetch_regional_registry, sync_poi_files
+        sync_poi_files(fetch_regional_registry(), refresh=True)
+    return POI_CACHE_DIR if (POI_CACHE_DIR / "tc-100000.js").is_file() else None
 
 
 def split_names(raw: str) -> list[str]:
@@ -93,7 +89,7 @@ def main() -> None:
 
     poi_dir = find_poi_dir()
     if poi_dir is None:
-        raise SystemExit("找不到 APbetterMap 的 maps/poi 目录（tc-100000.js）")
+        raise SystemExit("找不到星原档案室 POI 缓存目录（tc-100000.js），请检查网络后重试")
     print(f"[POI] {poi_dir}")
 
     poi = extract_spawns(poi_dir)

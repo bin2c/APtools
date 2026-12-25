@@ -952,3 +952,326 @@ def test_ensure_main_hud_avoids_opening_esc_and_closes_accidental_esc_menu():
     assert taps == [], "_revive_via_waypoint must not blindly press ESC on main HUD"
     assert tp_called == [("fls", "1011001")]
 
+
+def test_detect_boss_hp_bar_detects_low_hp_sliver_and_rejects_right_noise():
+    import numpy as np
+    from engine.automation.perception.combat_hud import CombatHud
+
+    hud = CombatHud()
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    x1, y1, x2, y2 = [
+        int(hud.rois["boss_hp_bar"][0] * 1920),
+        int(hud.rois["boss_hp_bar"][1] * 1080),
+        int(hud.rois["boss_hp_bar"][2] * 1920),
+        int(hud.rois["boss_hp_bar"][3] * 1080),
+    ]
+    bar_w = x2 - x1
+    bar_h = y2 - y1
+    cy = y1 + int(round(bar_h * float(hud.th["boss"]["row_center"])))
+
+    # 1.5% HP red sliver anchored at the left edge of the Boss HP bar (BGR pure bright red)
+    sliver_w = max(8, int(bar_w * 0.015))
+    frame[max(y1, cy - 3):min(y2, cy + 4), x1:x1 + sliver_w] = (20, 30, 235)
+    res = hud.detect_boss_hp_bar(frame)
+    assert res["present"] is True
+    assert 0.008 <= res["hp_ratio"] <= 0.025
+
+    # Stray red patch on the far right edge must NOT trigger false positive
+    noise_frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    noise_frame[max(y1, cy - 3):min(y2, cy + 4), x2 - sliver_w:x2] = (20, 30, 235)
+    assert hud.detect_boss_hp_bar(noise_frame)["present"] is False
+
+
+def test_combat_does_not_false_kill_when_nameplate_alive_on_low_hp():
+    import numpy as np
+    from engine.automation.core.boss_combat_runtime import run_combat_round
+    from engine.automation.core.boss_engagement import BossTarget, EngagementTracker
+
+    target = BossTarget("boss:柯瑞夏", "柯瑞夏", "fls", None, "1011002", "1011002", None, "untracked")
+    tracker = EngagementTracker(target, kill_hp_ratio=0.004)
+
+    # Timeline mirrors real Kereixia log:
+    # 0..2s: hp drops 0.20 -> 0.026 (target_seen=True, min_hp=0.026)
+    # 2..9s: boss_present=False (HP bar too thin), lock flickers False/True, nameplate "柯瑞夏" still visible!
+    #        Must NOT false-kill AND must keep clicking left-attack to finish off the Boss!
+    # 9..15.5s: Boss actually dies -> boss_present=False, locked=False, nameplate=None -> kills cleanly after >=5.5s!
+    now = [0.0]
+    seq = [0]
+    attacks = []
+    blank = np.full((720, 1280, 3), 60, dtype=np.uint8)
+
+    class _Bus:
+        last_seq = 0
+        def wait_next(self, _seq, timeout=0.08):
+            now[0] += 0.25
+            seq[0] += 1
+            return SimpleNamespace(seq=seq[0], ts=now[0], image=blank)
+
+    class _Backend:
+        keyguard = SimpleNamespace(release_all=lambda: None, empty=True)
+        def is_foreground(self): return True
+        def emergency_stop(self): pass
+        def key_up(self, _k): pass
+        def tap_key(self, _k, hold=0.05): pass
+        def click(self, btn, hold=0.05):
+            if btn == "left":
+                attacks.append(now[0])
+        def move_rel(self, _dx, _dy): pass
+
+    class _Hud:
+        rotation_cfg = {"default_tap_hold_sec": 0.05, "light_hold_sec": 0.05, "heavy_hold_sec": 0.5}
+        def parse_slot_classes(self, _raw): return ["auto", "auto", "auto"]
+        def detect(self, _img, ts=0.0, update_streak: bool = True):
+            if ts <= 2.0:
+                hp = max(0.026, 0.20 - ts * 0.09)
+                boss = {"present": True, "hp_ratio": hp}
+            else:
+                boss = {"present": False, "hp_ratio": 0.0}
+            return SimpleNamespace(
+                loading=False, death=False, wipe={"wiped": False},
+                party={"alive_slots": [1, 2, 3], "alive_slots_raw": [1, 2, 3]},
+                boss=boss,
+            )
+
+    class _Enc:
+        def detect_lock_marker(self, _img):
+            t = now[0]
+            if t <= 2.0:
+                return True, 0.9
+            if t <= 9.0:
+                # Flickering lock during low-HP finish phase (every 1.0s)
+                return (int(t * 4) % 4 == 0), 0.5
+            return False, 0.0
+
+    def _name_provider(_frame):
+        return "柯瑞夏" if now[0] <= 9.0 else None
+
+    result = run_combat_round(
+        bus=_Bus(), backend=_Backend(), hud=_Hud(), encounter=_Enc(),
+        tracker=tracker, target=target, ocr=None, class_slots_raw="auto,auto,auto",
+        stop_event=threading.Event(), clock=lambda: now[0], sleep=lambda _s: None,
+        report=lambda _m, _f=None: None, known_names=("柯瑞夏",),
+        max_duration_sec=30.0, name_provider=_name_provider, boss_config={},
+    )
+    assert result["victory"] is True
+    assert result["reason"] == "boss_defeated"
+    # Must NOT have declared kill during 2.0..9.0s while nameplate/lock was still alive!
+    assert now[0] >= 14.5, f"False kill fired too early at t={now[0]:.2f}s"
+    # Must have kept attacking during the 2.0..9.0s low-HP sliver phase!
+    finish_attacks = [t for t in attacks if 2.5 <= t <= 9.0]
+    assert len(finish_attacks) >= 4, f"Expected finish-off attacks while nameplate visible, got {finish_attacks}"
+
+
+def test_mythical_boss_daily_probe_falls_back_to_anchor_geometry(monkeypatch):
+    from unittest.mock import Mock
+    from engine.automation.core import teleport_track
+    from engine.automation.core.contracts import Anchor
+
+    krx_anchor = Anchor(
+        region="fls", local_id="1011002", source_id="",
+        category="mythical_boss", icon_xy=(100.0, 200.0), spawn_xy=(100.0, 200.0),
+        name="幻域兽·柯瑞夏",
+    )
+    panel_obj = object()
+    controller = Mock(tp={})
+    controller.catalog = SimpleNamespace(by_region={"fls": {"1011002": krx_anchor}})
+    controller._detect_ui.return_value = "open_region"
+    controller._bring_clickable.return_value = (object(), object(), (0.467, 0.814))
+    controller._select_target_panel.return_value = panel_obj
+    monkeypatch.setattr(teleport_track, "_open_map_any", lambda *_: (object(), "open_region", "fls"))
+    monkeypatch.setattr(teleport_track, "_find_name_with_samples", lambda *_: (None, []))
+    monkeypatch.setattr(teleport_track, "read_daily_remaining", lambda _c, p: (4, 5) if p is panel_obj else (None, None))
+
+    assert teleport_track.probe_boss_daily_remaining(controller, "柯瑞夏", region_hint="fls") == (4, 5)
+    controller._bring_clickable.assert_called_once()
+    controller._select_target_panel.assert_called_once()
+
+
+def test_boss_counts_first_does_not_waste_slot_on_in_place_miss(monkeypatch, tmp_path):
+    """In-place not_spawned must not burn a kill slot; finish all Boss A kills before Boss B."""
+    combat_seq: list[str] = []
+    approach_seq: list[str] = []
+    rem = {"铁鬃霸主": 3, "菜鸡": 2}
+    tiezong_attempts = [0]
+
+    class FakeTeleport:
+        def __init__(self, **_kwargs):
+            self.last_remaining_challenges = None
+            self.last_daily_limit = 5
+            self.last_count_boss = None
+
+    monkeypatch.setattr(boss_runtime, "TeleportController", FakeTeleport)
+    monkeypatch.setattr(boss_runtime, "load_preset_for", lambda _t: (None, None))
+    monkeypatch.setattr(
+        boss_runtime, "_approach_tracked",
+        lambda **kw: (
+            approach_seq.append(kw["target"].name)
+            or setattr(kw["teleport"], "last_remaining_challenges", rem[kw["target"].name])
+            or (True, "ok")
+        ),
+    )
+
+    def fake_combat(**kw):
+        name = kw["target"].name
+        combat_seq.append(name)
+        if name == "铁鬃霸主":
+            tiezong_attempts[0] += 1
+            if tiezong_attempts[0] == 2:
+                # 2nd attempt (after 60s in-place wait) misses spawn -> must NOT burn a slot!
+                return {"victory": False, "reason": "not_spawned", "duration": 12.0, "ult": 0, "skill": 0, "kibo": 0, "dead_slots": []}
+        rem[name] = max(0, rem[name] - 1)
+        return {"victory": True, "reason": "boss_defeated", "duration": 8.0, "ult": 1, "skill": 1, "kibo": 0, "dead_slots": []}
+
+    monkeypatch.setattr(boss_runtime, "run_combat_round", fake_combat)
+    monkeypatch.setattr(boss_runtime, "probe_boss_daily_remaining", lambda _tp, name, **_kw: (rem[name], 5))
+    monkeypatch.setattr(boss_runtime, "CaptureFrameBus", lambda _c, **_kw: SimpleNamespace(last_seq=0, hud=None))
+    monkeypatch.setattr(boss_runtime, "LocatorService", lambda **_kw: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(boss_runtime, "MountController", lambda *a, **kw: SimpleNamespace())
+
+    class FakeBackend:
+        keyguard = SimpleNamespace(release_all=lambda: None, empty=True)
+        def emergency_stop(self): pass
+        def close(self): pass
+
+    now = [0.0]
+    result = boss_runtime.run_boss_queue_round005(
+        hwnd=0, queue=[("铁鬃霸主", 3), ("菜鸡", 2)], slot_classes_raw="auto,auto,auto",
+        stop_event=threading.Event(), emit_state=lambda *_a, **_kw: None,
+        cap=SimpleNamespace(), ocr_worker=SimpleNamespace(), diag_dir=tmp_path / "diag",
+        clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s),
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        nav_config={"round005": {}}, backend_factory=FakeBackend,
+    )
+    assert result["victory"] is True
+    assert result["confirmed"] == 5
+    assert result["completed"] == 5
+    assert rem == {"铁鬃霸主": 0, "菜鸡": 0}
+    # All 4 combat attempts on 铁鬃霸主 (3 kills + 1 in-place miss retry) happen BEFORE any 菜鸡!
+    assert combat_seq == ["铁鬃霸主", "铁鬃霸主", "铁鬃霸主", "铁鬃霸主", "菜鸡", "菜鸡"]
+    # 铁鬃霸主 only re-teleported once after the in-place miss (total 2 approaches instead of 4)
+    assert approach_seq == ["铁鬃霸主", "铁鬃霸主", "菜鸡"]
+
+
+def test_boss_approach_error_defers_entire_boss_block_to_tail(monkeypatch, tmp_path):
+    """If Boss A fails approach, defer ALL remaining rounds of Boss A as one block so Boss B finishes first."""
+    combat_seq: list[str] = []
+    approach_seq: list[str] = []
+    caiji_failed_once = [False]
+    rem = {"菜鸡": 5, "蓝羽西格尼": 5}
+
+    class FakeTeleport:
+        def __init__(self, **_kwargs):
+            self.last_remaining_challenges = None
+            self.last_daily_limit = 5
+
+    monkeypatch.setattr(boss_runtime, "TeleportController", FakeTeleport)
+    monkeypatch.setattr(boss_runtime, "load_preset_for", lambda _t: (None, None))
+
+    def fake_approach(**kw):
+        name = kw["target"].name
+        approach_seq.append(name)
+        if name == "菜鸡" and not caiji_failed_once[0]:
+            caiji_failed_once[0] = True
+            return False, "no_progress"
+        kw["teleport"].last_remaining_challenges = rem[name]
+        return True, "ok"
+
+    def fake_combat(**kw):
+        name = kw["target"].name
+        combat_seq.append(name)
+        rem[name] -= 1
+        return {"victory": True, "reason": "boss_defeated", "duration": 6.0, "ult": 1, "skill": 1, "kibo": 0, "dead_slots": []}
+
+    monkeypatch.setattr(boss_runtime, "_approach_tracked", fake_approach)
+    monkeypatch.setattr(boss_runtime, "run_combat_round", fake_combat)
+    monkeypatch.setattr(boss_runtime, "probe_boss_daily_remaining", lambda _tp, name, **_kw: (rem[name], 5))
+    monkeypatch.setattr(boss_runtime, "CaptureFrameBus", lambda _c, **_kw: SimpleNamespace(last_seq=0, hud=None))
+    monkeypatch.setattr(boss_runtime, "LocatorService", lambda **_kw: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(boss_runtime, "MountController", lambda *a, **kw: SimpleNamespace())
+
+    class FakeBackend:
+        keyguard = SimpleNamespace(release_all=lambda: None, empty=True)
+        def emergency_stop(self): pass
+        def close(self): pass
+
+    now = [0.0]
+    result = boss_runtime.run_boss_queue_round005(
+        hwnd=0, queue=[("菜鸡", 3), ("蓝羽西格尼", 2)], slot_classes_raw="auto,auto,auto",
+        stop_event=threading.Event(), emit_state=lambda *_a, **_kw: None,
+        cap=SimpleNamespace(), ocr_worker=SimpleNamespace(), diag_dir=tmp_path / "diag",
+        clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s),
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        nav_config={"round005": {}}, backend_factory=FakeBackend,
+    )
+    assert result["victory"] is True
+    assert result["confirmed"] == 5
+    assert result["completed"] == 5
+    # 菜鸡 failed approach -> ALL 3 rounds deferred together -> 蓝羽西格尼 finishes BOTH rounds first -> then 菜鸡 finishes ALL 3 rounds!
+    assert approach_seq == ["菜鸡", "蓝羽西格尼", "菜鸡"]
+    assert combat_seq == ["蓝羽西格尼", "蓝羽西格尼", "菜鸡", "菜鸡", "菜鸡"]
+
+
+def test_boss_retry_credits_missed_kill_from_pre_fight_daily_count(monkeypatch, tmp_path):
+    """If post-fight map OCR missed a real kill, retry reads the lower daily count and credits it without over-farming."""
+    combat_seq: list[str] = []
+    rem = {"钻山蜥": 5, "黄羽阿尔比": 5}
+    zuan_probes = [0]
+
+    class FakeTeleport:
+        def __init__(self, **_kwargs):
+            self.last_remaining_challenges = None
+            self.last_daily_limit = 5
+
+    monkeypatch.setattr(boss_runtime, "TeleportController", FakeTeleport)
+    monkeypatch.setattr(boss_runtime, "load_preset_for", lambda _t: (None, None))
+    monkeypatch.setattr(
+        boss_runtime, "_approach_tracked",
+        lambda **kw: (setattr(kw["teleport"], "last_remaining_challenges", rem[kw["target"].name]) or (True, "ok")),
+    )
+
+    def fake_combat(**kw):
+        name = kw["target"].name
+        combat_seq.append(name)
+        rem[name] -= 1
+        if name == "钻山蜥" and len(combat_seq) == 1:
+            # Round 1 actually killed 钻山蜥 (5->4), but combat returned target_vanished
+            return {"victory": False, "reason": "target_vanished", "duration": 9.0, "ult": 1, "skill": 1, "kibo": 0, "dead_slots": []}
+        return {"victory": True, "reason": "boss_defeated", "duration": 7.0, "ult": 1, "skill": 1, "kibo": 0, "dead_slots": []}
+
+    def fake_probe(_tp, name, **_kw):
+        if name == "钻山蜥":
+            zuan_probes[0] += 1
+            if zuan_probes[0] == 1:
+                # Post-fight OCR failed on round 1
+                return (None, None)
+        return (rem[name], 5)
+
+    monkeypatch.setattr(boss_runtime, "run_combat_round", fake_combat)
+    monkeypatch.setattr(boss_runtime, "probe_boss_daily_remaining", fake_probe)
+    monkeypatch.setattr(boss_runtime, "CaptureFrameBus", lambda _c, **_kw: SimpleNamespace(last_seq=0, hud=None))
+    monkeypatch.setattr(boss_runtime, "LocatorService", lambda **_kw: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(boss_runtime, "MountController", lambda *a, **kw: SimpleNamespace())
+
+    class FakeBackend:
+        keyguard = SimpleNamespace(release_all=lambda: None, empty=True)
+        def emergency_stop(self): pass
+        def close(self): pass
+
+    now = [0.0]
+    result = boss_runtime.run_boss_queue_round005(
+        hwnd=0, queue=[("钻山蜥", 2), ("黄羽阿尔比", 1)], slot_classes_raw="auto,auto,auto",
+        stop_event=threading.Event(), emit_state=lambda *_a, **_kw: None,
+        cap=SimpleNamespace(), ocr_worker=SimpleNamespace(), diag_dir=tmp_path / "diag",
+        clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s),
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        nav_config={"round005": {}}, backend_factory=FakeBackend,
+    )
+    assert result["victory"] is True
+    assert result["confirmed"] == 3
+    assert result["completed"] == 3
+    # 钻山蜥 was only fought TWICE (Round 1 credited on retry when pre-fight read 4/5, then Round 2 killed 4->3), never 3 times!
+    assert rem == {"钻山蜥": 3, "黄羽阿尔比": 4}
+    assert combat_seq == ["钻山蜥", "黄羽阿尔比", "钻山蜥"] or combat_seq == ["钻山蜥", "钻山蜥", "黄羽阿尔比"]
+
+
+

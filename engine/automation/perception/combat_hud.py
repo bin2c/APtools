@@ -133,6 +133,14 @@ class CombatHud:
         span_ratio = float(col_hits.mean()) if col_hits.size else 0.0
         left = col_hits[:max(1, len(col_hits) // 14)]
         present = red_ratio >= float(th["red_ratio_min"]) and span_ratio >= float(th["span_ratio_min"]) and float(left.mean()) > float(th["left_ratio_min"])
+        if not present and col_hits.size:
+            # Low-HP sliver guard (0.6%–2.5% HP, e.g. Kereixia right before death):
+            # require a crisp red segment anchored right at the left edge of the HP bar.
+            left_edge = col_hits[:max(2, len(col_hits) // 35)]
+            sliver_span_min = float(th.get("sliver_span_ratio_min", 0.006))
+            sliver_red_min = float(th.get("sliver_red_ratio_min", 0.001))
+            if span_ratio >= sliver_span_min and red_ratio >= sliver_red_min and float(left_edge.mean()) >= 0.25:
+                present = True
         stagger_crop = crop_norm(frame, self.rois["boss_stagger_bar"])
         shsv = cv2.cvtColor(stagger_crop, cv2.COLOR_BGR2HSV)
         amber = (shsv[:, :, 0] >= 14) & (shsv[:, :, 0] <= 38) & (shsv[:, :, 1] >= 75) & (shsv[:, :, 2] >= 150)

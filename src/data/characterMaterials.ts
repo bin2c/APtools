@@ -16,8 +16,8 @@ export interface CharacterMaterialSummary {
   totals: CharacterMaterialTotal[];
 }
 
-export const CHARACTER_MATERIALS_UPDATED_AT = "2026-12-12";
-export const CHARACTER_MATERIALS_SOURCE = "azurpromiliawiki.net";
+export const CHARACTER_MATERIALS_UPDATED_AT = "2026-12-25";
+export const CHARACTER_MATERIALS_SOURCE = "promilia.wiki & azurpromiliawiki.net";
 
 export const CHARACTER_MATERIALS: Record<string, CharacterMaterialSummary> = {
   "101010": {
@@ -194,6 +194,14 @@ export const CHARACTER_MATERIALS: Record<string, CharacterMaterialSummary> = {
     totals: [
       { name: "尤尼", count: 584000 },
       { name: "悖论的利爪", count: 24 },
+    ],
+  },
+  "104001": {
+    name: "源千代",
+    weekly: { item: "林间的迷梦", count: 24, boss: "双翼之舞" },
+    totals: [
+      { name: "尤尼", count: 584000 },
+      { name: "林间的迷梦", count: 24 },
     ],
   },
 };

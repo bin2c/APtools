@@ -25,6 +25,7 @@ from .contracts import map_transform
 from .interrupts import InterruptManager, InterruptPriority
 from .map_teleport import TeleportAborted, TeleportOutcome, _StageFail
 from .recovery_guard import RecoveryGuard
+from .runtime_guard import FailureScreenshotStore
 from .teleport_support import LandingResult, TeleportSupportMixin, drag_executor_disabled
 
 REASON_TEXT = {
@@ -75,6 +76,7 @@ class TeleportController(TeleportSupportMixin):
         self.locator = locator
         self.session = session
         self.recovery = RecoveryGuard(max_per_key=2, max_consecutive_global=3)
+        self.failure_store = FailureScreenshotStore()
         self.on_event = on_event
         self.hud = CombatHud(clock=clock)
         self.ui_detector = ui_detector
@@ -272,11 +274,59 @@ class TeleportController(TeleportSupportMixin):
                 return True
         return False
 
-    def _read_target_panel(self, anchor, region):
+    @classmethod
+    def select_overlap_row(
+        cls,
+        options: list[dict],
+        target_label: str,
+        known_beacon_labels: set[str] | None = None,
+    ) -> tuple[dict | None, str]:
+        """Choose the target entry from an overlapping map-marker popup list.
+
+        Absorbed from AzurAssistant's ``TeleportOverlap``:
+        1. Prefer an unambiguous match to ``target_label``;
+        2. Otherwise, if the list contains exactly one selectable teleport beacon row
+           (matched by known region beacon names or teleport keywords, excluding non-beacon
+           quest/mob rows), return it as ``unique_substitute``.
+        """
+        if not options:
+            return None, "empty"
+        exact = [row for row in options if cls._title_matches(row.get("text", ""), target_label)]
+        if len(exact) == 1:
+            return exact[0], "exact"
+        if len(exact) > 1:
+            # Disambiguate by highest OCR score
+            exact.sort(key=lambda r: float(r.get("score", 0.0)), reverse=True)
+            return exact[0], "exact_best"
+
+        non_beacon_kw = ("任务", "委托", "宝箱", "奇波", "挑战", "秘境", "追踪")
+        beacon_kw = ("信标", "传送", "锚点", "遗迹", "城邦", "祭坛", "营地", "渡口", "山谷", "白陵", "深涧")
+        known = known_beacon_labels or set()
+        substitutes = []
+        for row in options:
+            raw = str(row.get("text", "") or "").strip()
+            lbl = cls._label(raw)
+            if not lbl or any(k in raw for k in non_beacon_kw):
+                continue
+            if (known and any(cls._title_matches(raw, kb) for kb in known)) or any(k in raw for k in beacon_kw):
+                substitutes.append(row)
+        if len(substitutes) == 1:
+            return substitutes[0], "unique_substitute"
+        return None, "no_match"
+
+    def _read_target_panel(self, anchor, region, click_xy: tuple[float, float] | None = None):
         scale = float(self.tp.get("track_ocr_scale", 1.5))
         target = self._label(anchor.name)
         if not target:
             raise _StageFail("card_mismatch")
+        known_beacons: set[str] = set()
+        try:
+            for item in self.catalog.by_region(region):
+                lbl = self._label(getattr(item, "name", ""))
+                if lbl:
+                    known_beacons.add(lbl)
+        except Exception:
+            pass
         selected = False
         for attempt in range(3):
             panel = self._wait_nonloading(self._interval("panel_timeout_sec", 1.0))
@@ -293,15 +343,31 @@ class TeleportController(TeleportSupportMixin):
             self._emit("card_read", expected=anchor.name, attempt=attempt + 1,
                        titles=[line["text"] for line in lines + tight][:6])
             if not selected and attempt < 2:
-                options = self._ocr_lines(panel, (.595, .475, .805, .765), scale)
-                matches = [v for v in options if self._title_matches(v["text"], target)]
-                if len(matches) == 1:
+                # Inspect both standard right-side overlap popup AND a dynamic ROI around the click point.
+                overlap_rois: list[tuple[float, float, float, float]] = [(.595, .475, .805, .765)]
+                if click_xy is not None:
+                    cx, cy = float(click_xy[0]), float(click_xy[1])
+                    dyn = (
+                        max(0.05, cx - 0.04),
+                        max(0.08, cy - 0.16),
+                        min(0.95, cx + 0.24),
+                        min(0.92, cy + 0.22),
+                    )
+                    overlap_rois.append(dyn)
+                picked = None
+                pick_mode = "no_match"
+                for ov_roi in overlap_rois:
+                    options = self._ocr_lines(panel, ov_roi, scale)
+                    picked, pick_mode = self.select_overlap_row(options, target, known_beacons)
+                    if picked is not None:
+                        break
+                if picked is not None:
                     selected = True
-                    item = matches[0]
                     self._check_abort()
                     self._mark_baseline()
-                    self._emit("select_marker", beacon=anchor.name, region=region)
-                    self.backend.click_normalized(item["x"], item["y"], button="left", hold=.045)
+                    self._emit("select_marker", beacon=anchor.name, region=region,
+                               matchMode=pick_mode, selectedText=picked.get("text", ""))
+                    self.backend.click_normalized(picked["x"], picked["y"], button="left", hold=.045)
                     self._sleep_checked(.4)
                     continue
             if attempt < 2:
@@ -321,7 +387,7 @@ class TeleportController(TeleportSupportMixin):
                                           hold=float(self.tp.get("click_hold_sec", 0.045)))
             self._sleep_checked(float(self.tp.get("select_wait_sec", 0.25)))
             try:
-                return self._read_target_panel(anchor, region)
+                return self._read_target_panel(anchor, region, click_xy=(float(nx), float(ny)))
             except _StageFail as exc:
                 if not retry_overlap or attempt or exc.reason != "card_mismatch":
                     raise
@@ -374,6 +440,11 @@ class TeleportController(TeleportSupportMixin):
                 if self.session is not None:
                     self.session.reset_retry(budget_key)
                 return outcome
+            if not outcome.ok:
+                last_img = getattr(self._last_frame, "image", None)
+                snap_path = self.failure_store.save(last_img, "teleport", outcome.reason, detail=f"{region}:{anchor.name}")
+                if snap_path is not None:
+                    self._emit("failure_snapshot", path=str(snap_path), reason=outcome.reason, beacon=anchor.name)
             last = outcome
             decision = self.recovery.record_failure(budget_key, outcome.reason, max_attempts=attempts)
             if self.session is not None and self.session.is_deterministic_failure(outcome.reason):
@@ -485,8 +556,17 @@ class TeleportController(TeleportSupportMixin):
             if frame is None:
                 raise _StageFail("beacon_not_found")
             frame, viewport, (nx, ny) = self._bring_clickable(frame, region, anchor)
-            # The route may start at a village beacon or a different boss.
-            separate_card = bool(boss_name and anchor.name != boss_name)
+            # The route may start at a village beacon or a different boss; mythical beasts
+            # like "幻域兽·柯瑞夏" share their own teleport card with boss_name "柯瑞夏".
+            same_boss_anchor = bool(
+                boss_name
+                and (
+                    anchor.name == boss_name
+                    or boss_name in anchor.name
+                    or TeleportController._title_matches(anchor.name, TeleportController._label(boss_name))
+                )
+            )
+            separate_card = bool(boss_name and not same_boss_anchor)
             if separate_card:
                 from .teleport_track import probe_boss_daily_remaining
                 rem, limit = probe_boss_daily_remaining(

@@ -11,7 +11,6 @@ import {
   Square,
   Trash2,
   Upload,
-  HelpCircle,
 } from "lucide-react";
 import { gachaBridge } from "@/services/gachaBridge";
 import { useAppStore } from "@/stores/useAppStore";
@@ -73,8 +72,9 @@ export function GachaAnalyzerView() {
   const helperStartedAtRef = useRef(0);
   const helperBusyRef = useRef(false);
 
-  // Channel 2 OCR state
+  // Channel 2: Auto-scan state (expanded automatically when running or triggered)
   const [ocrPanelOpen, setOcrPanelOpen] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{ level: "info" | "warn" | "error"; text: string } | null>(null);
   const [ocrUid, setOcrUid] = useState("local-uid");
   const quickUid = ocrUid.trim() || activeUid || "local-uid";
   const [quickRevision, setQuickRevision] = useState(0);
@@ -134,6 +134,9 @@ export function GachaAnalyzerView() {
     void gachaBridge.subscribeOcrProgress((status) => {
       if (!active) return;
       setOcrStatus(status);
+      if (status.state === "error" && status.message) {
+        setActionBanner({ level: "error", text: status.message });
+      }
       if (status.message.startsWith("快速统计")) return;
       if (status.collected > lastCollectedRef.current) {
         jumpToLatestRef.current ||= lastCollectedRef.current === 0;
@@ -241,11 +244,13 @@ export function GachaAnalyzerView() {
       await reloadAccounts(res.uid);
       const latest = await gachaBridge.loadRecords(res.uid);
       setRecords(latest);
-      notify(
-        `${label}导入完成（${parsed.formatLabel}）：新增 ${res.inserted} 条，去重跳过 ${res.skipped} 条`,
-      );
+      const msg = `${label}导入完成（${parsed.formatLabel}）：新增 ${res.inserted} 条，去重跳过 ${res.skipped} 条`;
+      setActionBanner({ level: "info", text: msg });
+      notify(msg);
     } catch (err) {
-      notify(`导入失败：${String(err)}`);
+      const msg = `导入失败：${String(err)}`;
+      setActionBanner({ level: "error", text: msg });
+      notify(msg);
     }
   };
 
@@ -290,7 +295,9 @@ export function GachaAnalyzerView() {
       setHelperInfo(info);
     }
     if (!info.installed) {
-      notify("未检测到「蓝色星原小助手」，请先安装后再用一键获取；也可以手动导入 JSON");
+      const msg = "本机未安装「蓝色星原小助手」，请直接使用左侧「一键获取抽卡记录」自动采集，或导入 JSON 备份。";
+      setActionBanner({ level: "warn", text: msg });
+      notify(msg);
       return;
     }
     const current = await gachaBridge.scanLocalHelperBackups();
@@ -338,22 +345,45 @@ export function GachaAnalyzerView() {
     notify(`已导出抽卡备份：${outPath}`);
   };
 
-  // Channel 2: Start / Stop Auto Pagination Scan
+  // Built-in Fast Auto-Scan: Start / Stop
   const handleToggleOcrScan = async (incremental = true, quick = false) => {
+    setActionBanner(null);
+    setOcrPanelOpen(true);
     if (ocrStatus.running) {
       const stopped = await gachaBridge.stopOcrScan();
       setOcrStatus(stopped);
-      notify("已停止通道 2 自动采集");
+      notify("已停止自动采集");
+      return;
+    }
+    if (!boundWindow.bound) {
+      const msg = "尚未绑定游戏窗口：请先在最上方顶栏点击绑定《蓝色星原》游戏窗口，再点「一键获取抽卡记录」。";
+      setActionBanner({ level: "warn", text: msg });
+      notify(msg);
       return;
     }
     try {
       lastCollectedRef.current = 0;
       scanUidRef.current = ocrUid.trim() || activeUid || "local-uid";
       if (quick) await ensureQuickListener();
-      await gachaBridge.startOcrScan(scanUidRef.current, 0, quick ? "快速统计" : "全部卡池", incremental);
+      const useIncremental = incremental && records.length > 0;
+      setOcrStatus({
+        running: true,
+        state: "scanning",
+        page: 0,
+        collected: 0,
+        message: useIncremental ? "正在启动增量补扫..." : "正在启动全池完整重扫...",
+      });
+      await gachaBridge.startOcrScan(
+        scanUidRef.current,
+        0,
+        quick ? "快速统计" : "全部卡池",
+        useIncremental,
+      );
       setOcrStatus(await gachaBridge.getOcrStatus());
     } catch (err) {
-      notify(String(err));
+      const msg = `启动自动采集失败：${String(err)}`;
+      setActionBanner({ level: "error", text: msg });
+      notify(msg);
     }
   };
 
@@ -380,45 +410,106 @@ export function GachaAnalyzerView() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Channel 1: JSON / UIGF Import */}
-          <span className="relative group/help inline-flex items-center shrink-0">
-            <HelpCircle className="w-4 h-4 text-[var(--text-muted)] group-hover/help:text-[var(--accent)] transition-colors" />
-            <span className="pointer-events-none opacity-0 group-hover/help:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-60 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 shadow-lg text-left text-[12px] leading-5 text-[var(--text-secondary)]">
-              获取方式可参考「蓝色星源小助手」等微信小程序。
-            </span>
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Primary Actions: Built-in Fast Auto-Scan (Explicit Incremental vs Full Rescan) */}
+          {ocrStatus.running ? (
+            <button
+              type="button"
+              onClick={() => void handleToggleOcrScan(true, false)}
+              title="立即停止当前抽卡扫描"
+              className="h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: "var(--danger)",
+                color: "#FFFFFF",
+              }}
+            >
+              <Square className="w-3.5 h-3.5" />
+              <span>暂停采集 ({pauseKey})</span>
+            </button>
+          ) : records.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleToggleOcrScan(true, false)}
+                title="只补扫上次之后的新抽卡记录，遇到已保存记录自动切下一个卡池，并自动跳过一次性新手池（最快）"
+                className="h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-fg)",
+                }}
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>增量补扫最新</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleOcrScan(false, false)}
+                title="从第 1 页到末页完整重扫全部卡池（遇到已保存记录不会提前停止）"
+                className="h-9 px-3 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>全池完整重扫</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleToggleOcrScan(false, false)}
+              title="自动进入游戏观测历史并完整扫描全部卡池"
+              className="h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: "var(--accent)",
+                color: "var(--accent-fg)",
+              }}
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>全池自动扫描</span>
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={() => void handleHelperFetch()}
-            title={
-              helperInfo && !helperInfo.installed
-                ? "未检测到本机「蓝色星原小助手」"
-                : "启动小助手，生成新备份后自动导入"
-            }
+            onClick={() => setOcrPanelOpen((v) => !v)}
             className="h-9 px-3 rounded-lg border text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
             style={{
-              backgroundColor: helperWaiting ? "var(--bg-active)" : "var(--bg-elevated)",
-              borderColor: helperWaiting ? "var(--accent)" : "var(--border-subtle)",
-              color: helperWaiting ? "var(--accent)" : "var(--text-primary)",
+              backgroundColor:
+                ocrPanelOpen || ocrStatus.running ? "var(--bg-active)" : "var(--bg-elevated)",
+              borderColor:
+                ocrPanelOpen || ocrStatus.running ? "var(--accent)" : "var(--border-subtle)",
+              color:
+                ocrPanelOpen || ocrStatus.running ? "var(--accent)" : "var(--text-primary)",
             }}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${helperWaiting ? "animate-spin" : ""}`} />
-            <span>{helperWaiting ? "等待小助手…" : "从小助手获取"}</span>
+            <ScanLine className="w-3.5 h-3.5" />
+            <span>采集选项 / 进度</span>
           </button>
 
+          {helperInfo?.installed && (
+            <button
+              type="button"
+              onClick={() => void handleHelperFetch()}
+              title="启动本机已安装的「蓝色星原小助手」，生成新备份后自动导入"
+              className="h-9 px-3 rounded-lg border text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
+              style={{
+                backgroundColor: helperWaiting ? "var(--bg-active)" : "var(--bg-elevated)",
+                borderColor: helperWaiting ? "var(--accent)" : "var(--border-subtle)",
+                color: helperWaiting ? "var(--accent)" : "var(--text-primary)",
+              }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${helperWaiting ? "animate-spin" : ""}`} />
+              <span>{helperWaiting ? "等待小助手…" : "从小助手获取"}</span>
+            </button>
+          )}
+
+          {/* Secondary: Manual JSON / UIGF Import */}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="h-9 px-3.5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--accent-fg)",
-            }}
+            title="支持 UIGF / 蓝色星原小助手 / APtools 导出的 JSON 文件，也可直接拖入本页面"
+            className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1.5 cursor-pointer"
           >
-            <Upload className="w-4 h-4" />
-            <span>通道 1 · 导入 JSON / UIGF</span>
+            <Upload className="w-3.5 h-3.5" />
+            <span>导入 JSON</span>
           </button>
           <input
             ref={fileInputRef}
@@ -431,24 +522,6 @@ export function GachaAnalyzerView() {
               e.target.value = "";
             }}
           />
-
-          {/* Channel 2: Auto Pagination Drawer Toggle */}
-          <button
-            type="button"
-            onClick={() => setOcrPanelOpen((v) => !v)}
-            className="h-9 px-3.5 rounded-lg border text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
-            style={{
-              backgroundColor:
-                ocrPanelOpen || ocrStatus.running ? "var(--bg-active)" : "var(--bg-elevated)",
-              borderColor:
-                ocrPanelOpen || ocrStatus.running ? "var(--accent)" : "var(--border-subtle)",
-              color:
-                ocrPanelOpen || ocrStatus.running ? "var(--accent)" : "var(--text-primary)",
-            }}
-          >
-            <ScanLine className="w-3.5 h-3.5" />
-            <span>通道 2 · 自动翻页采集</span>
-          </button>
 
           {records.length > 0 && (
             <>
@@ -477,8 +550,53 @@ export function GachaAnalyzerView() {
         </div>
       </div>
 
-      {/* Main Scroll Area */}
-      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+      {/* Main Scroll Area (also supports drag-and-drop JSON / UIGF import) */}
+      <div
+        className="flex-1 overflow-y-auto px-6 py-4 space-y-4"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const f = e.dataTransfer.files?.[0];
+          if (f && f.name.toLowerCase().endsWith(".json")) {
+            void handleFileUpload(f);
+          }
+        }}
+      >
+        {actionBanner && (
+          <div
+            role="alert"
+            className="rounded-lg border px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+            style={{
+              borderColor:
+                actionBanner.level === "error"
+                  ? "var(--danger)"
+                  : actionBanner.level === "warn"
+                    ? "var(--warning)"
+                    : "var(--accent)",
+              backgroundColor: "var(--bg-panel)",
+              color:
+                actionBanner.level === "error"
+                  ? "var(--danger)"
+                  : actionBanner.level === "warn"
+                    ? "var(--warning)"
+                    : "var(--text-primary)",
+            }}
+          >
+            <span>{actionBanner.text}</span>
+            <button
+              type="button"
+              onClick={() => setActionBanner(null)}
+              className="underline shrink-0 cursor-pointer"
+            >
+              关闭
+            </button>
+          </div>
+        )}
+
         {helperWaiting && (
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
@@ -562,7 +680,16 @@ export function GachaAnalyzerView() {
                   {ocrStatus.running ? `暂停采集 (${pauseKey})` : `快速统计（金紫 · ${pauseKey} 暂停）`}
                 </span>
               </button>
-              {!ocrStatus.running && <button type="button" className="text-xs px-3 h-8 rounded-md border border-[var(--border-strong)] cursor-pointer" onClick={() => void handleToggleOcrScan(true)}>增量同步明细</button>}
+              {!ocrStatus.running && (
+                <button
+                  type="button"
+                  title="极速流水线增量采集：仅补扫上次之后的最新记录，翻页与 ONNX 批量识别并行"
+                  className="text-xs px-3 h-8 rounded-md border border-[var(--accent)] bg-[var(--bg-active)] text-[var(--accent)] font-medium cursor-pointer"
+                  onClick={() => void handleToggleOcrScan(true)}
+                >
+                  极速增量同步明细
+                </button>
+              )}
               {!ocrStatus.running && (
                 <button
                   type="button"
@@ -576,7 +703,6 @@ export function GachaAnalyzerView() {
                 第 {ocrStatus.page} 页 · 已采集 {ocrStatus.collected} 条 · {ocrStatus.message}
               </span>
             </div>
-            <p className="text-xs text-[var(--text-muted)]">快速统计只覆盖游戏可见历史，按卡池替换上次结果。下方历史明细独立保存。最早一金缺少上次出金参照，间隔未知。</p>
             {quickPools.map(p => (
               <details key={p.code} className="rounded-lg border border-[var(--border-subtle)] p-3 text-xs tabular">
                 <summary className="cursor-pointer leading-6">
@@ -597,21 +723,18 @@ export function GachaAnalyzerView() {
 
         {/* Empty State */}
         {records.length === 0 ? (
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] py-14 px-6 text-center space-y-3">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              尚未导入抽卡观测记录
+          <div className="az-card py-14 px-6 text-center space-y-3">
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              暂无抽卡记录
             </h2>
-            <p className="text-xs text-[var(--text-secondary)] max-w-lg mx-auto">
-              你可以通过上方「通道 1」直接导入蓝色星原小助手导出的观测记录 JSON 或 UIGF 文件，也可以展开「通道 2」使用画面自动翻页采集。
-            </p>
-            <div className="pt-2 flex items-center justify-center gap-2">
+            <div className="pt-1 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-8 px-4 rounded-md text-xs font-medium cursor-pointer"
+                className="h-9 px-4 rounded-xl text-[13.5px] font-medium cursor-pointer"
                 style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
               >
-                选择 JSON 文件导入
+                导入 JSON
               </button>
             </div>
           </div>
@@ -785,7 +908,7 @@ export function GachaAnalyzerView() {
               expectedPity={activeExpectedPity}
               luckTitle={activeLuckTitle}
               currentPity={activePoolObj ? activePoolObj.currentPity : null}
-              pityLimit={activePoolObj ? activePoolObj.category.pityLimit : 80}
+              pityLimit={activePoolObj ? activePoolObj.category.pityLimit : 90}
               activePoolLabel={
                 activePoolObj ? activePoolObj.category.name : CATEGORY_NAME_MAP[selectedPoolCode] ?? "卡池"
               }

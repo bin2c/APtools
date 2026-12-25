@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Archive,
   Bell,
+  Database,
   Download,
   FileWarning,
   FolderOpen,
@@ -18,6 +19,14 @@ import {
 } from "lucide-react";
 import { playBuiltinSound } from "@/services/audioAlert";
 import { nativeBridge } from "@/services/nativeBridge";
+import {
+  refreshAllWikiData,
+  refreshWikiData,
+  useWikiData,
+  useWikiRefreshProgress,
+  useWikiRefreshScope,
+  type WikiScope,
+} from "@/services/wikiData";
 import { modifiers, functionKeys, extraKeys, shortcutError } from "@/utils/hotkeys";
 import { useAppStore } from "@/stores/useAppStore";
 import type {
@@ -52,6 +61,10 @@ export function SettingsView() {
   const checkUpdates = useAppStore((s) => s.checkUpdates);
   const dataDirPath = useAppStore((s) => s.dataDirPath);
   const notify = useAppStore((s) => s.notify);
+  const appendLog = useAppStore((s) => s.appendLog);
+  const wikiData = useWikiData();
+  const wikiRefreshing = useWikiRefreshScope();
+  const wikiProgressText = useWikiRefreshProgress();
 
   const [tab, setTab] = useState<SettingsTab>("general");
   const [newAlarmName, setNewAlarmName] = useState("");
@@ -164,16 +177,11 @@ export function SettingsView() {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <div className="px-6 pt-5 pb-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[22px] font-bold text-[var(--text-primary)] tracking-tight">
-            设置与系统更新
-          </h1>
-          <p className="text-[13px] text-[var(--text-secondary)] mt-1">
-            管理外观主题、个性化闹钟、后台自动化容错参数与双源更新通道
-          </p>
-        </div>
-        <div className="text-[12px] text-[var(--text-muted)] tabular">
-          本地数据目录：{dataDirPath || "初始化中..."}
+        <h1 className="text-[22px] font-bold text-[var(--text-primary)] tracking-tight">
+          设置
+        </h1>
+        <div className="text-[12.5px] text-[var(--text-muted)] tabular">
+          {dataDirPath || "初始化中..."}
         </div>
       </div>
 
@@ -211,15 +219,10 @@ export function SettingsView() {
       <div className="flex-1 overflow-y-auto px-6 py-5">
         {tab === "general" && (
           <div className="w-full space-y-5">
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] divide-y divide-[var(--border-subtle)]">
+            <section className="az-card divide-y divide-[var(--border-subtle)]">
               <div className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    界面主题
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    游戏伴侣推荐使用星海暗色，长时间同屏不刺眼
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  界面主题
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -258,13 +261,8 @@ export function SettingsView() {
               </div>
 
               <div className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    低耗省电模式
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    关闭界面过渡动效与高频刷新，减少与 3D 游戏的 GPU 争抢
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  低耗省电模式
                 </div>
                 <ToggleSwitch
                   checked={settings.lowPowerMode}
@@ -273,13 +271,8 @@ export function SettingsView() {
               </div>
 
               <div className="p-4 space-y-3">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    点击右上角关闭按钮时
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {settings.rememberCloseChoice ? "已记住关闭方式，可选择每次询问来恢复弹窗。" : "每次点叉时，可选择完全退出或最小化到托盘。"}
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  点击右上角关闭按钮时
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {([["每次询问", null], ["完全退出", false], ["最小化到托盘", true]] as const).map(([label, tray]) => {
@@ -292,9 +285,6 @@ export function SettingsView() {
                     </button>;
                   })}
                 </div>
-                <div className="text-[11.5px] text-[var(--text-muted)]">
-                  最小化后程序仍在任务栏右下角的系统托盘里（可能收在 ^ 中）；托盘菜单的「完全退出」不受此设置影响，随时可以彻底结束程序。
-                </div>
               </div>
             </section>
           </div>
@@ -302,15 +292,10 @@ export function SettingsView() {
 
         {tab === "alarms" && (
           <div className="w-full space-y-5">
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-4">
+            <section className="az-card p-4 space-y-4">
               <div className="flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    全局告警音量
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    控制特殊奇波监控与定时闹钟的默认播放响度
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  全局告警音量
                 </div>
                 <div className="flex items-center gap-3 w-52">
                   <input
@@ -331,13 +316,8 @@ export function SettingsView() {
               </div>
 
               <div className="pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    夜间免打扰时段
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    免打扰期间常规闹钟仅弹窗不响铃（特殊奇波监控不受影响）
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  夜间免打扰时段
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -528,16 +508,140 @@ export function SettingsView() {
 
         {tab === "updater" && (
           <div className="w-full space-y-5">
-            <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] divide-y divide-[var(--border-subtle)]">
-              <div className="p-4 flex items-center justify-between gap-4">
-                <div>
+            {/* 游戏资料热更新 */}
+            <section className="az-card divide-y divide-[var(--border-subtle)]">
+              <div className="p-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-[var(--bg-active)] flex items-center justify-center text-[var(--accent)] shrink-0">
+                    <Database className="w-4 h-4" />
+                  </div>
                   <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    APtools 本体与数据包更新
+                    游戏数据热更新
                   </div>
-                  <div className="text-xs text-[var(--text-secondary)] tabular">
-                    当前版本 v{appVersion || updateResult?.currentVersion || "—"} ·
-                    国内 CNB 主源，GitHub 自动容灾
+                </div>
+                <button
+                  type="button"
+                  disabled={wikiRefreshing !== null}
+                  onClick={async () => {
+                    try {
+                      const res = await refreshAllWikiData();
+                      const parts = [`共更新 ${res.entries} 条资料`];
+                      if (res.homesteadEntries) parts.push(`家园 ${res.homesteadEntries} 条`);
+                      if (res.mountEntries) parts.push(`坐骑 ${res.mountEntries} 条`);
+                      if (res.images) parts.push(`缓存图片 ${res.images} 张`);
+                      if (res.fallbackImages) parts.push(`BWIKI 补图 ${res.fallbackImages} 张`);
+                      notify(parts.join(" · "));
+                      if (res.warnings.length) appendLog("system", res.warnings.join("；"), "warn");
+                    } catch (err) {
+                      notify(`游戏数据更新失败，已保留原有资料：${String(err)}`);
+                    }
+                  }}
+                  className="h-9 px-4 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--accent)",
+                    color: "var(--accent-fg)",
+                  }}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${wikiRefreshing === "all" ? "animate-spin" : ""}`} />
+                  <span>{wikiRefreshing === "all" ? "更新中…" : "更新全部数据"}</span>
+                </button>
+              </div>
+
+              {wikiRefreshing !== null && wikiProgressText ? (
+                <div className="px-4 py-2.5 bg-[var(--bg-active)] text-xs text-[var(--accent)] flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{wikiProgressText}</span>
+                </div>
+              ) : null}
+
+              <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {(
+                  [
+                    {
+                      scope: "character" as WikiScope,
+                      title: "角色图鉴",
+                      count:
+                        (wikiData.character?.sections.hero?.length ?? 0)
+                        + (wikiData.character?.sections.soulessence?.length ?? 0),
+                      updatedAt: wikiData.character?.updatedAt,
+                    },
+                    {
+                      scope: "equipment" as WikiScope,
+                      title: "装备图鉴",
+                      count: wikiData.equipment?.sections.equipment?.length ?? 0,
+                      updatedAt: wikiData.equipment?.updatedAt,
+                    },
+                    {
+                      scope: "kibo" as WikiScope,
+                      title: "奇波与家园",
+                      count: wikiData.kiboCatalog?.items.length ?? wikiData.homestead?.kibos.length ?? 0,
+                      updatedAt: wikiData.kiboCatalog?.updatedAt ?? wikiData.kibo?.updatedAt,
+                    },
+                    {
+                      scope: "mount" as WikiScope,
+                      title: "坐骑数据",
+                      count: wikiData.mounts?.mounts.length ?? 0,
+                      updatedAt: wikiData.mounts?.generatedAt ?? wikiData.mount?.updatedAt,
+                    },
+                    {
+                      scope: "map" as WikiScope,
+                      title: "地图底图与传送点",
+                      count: wikiData.map?.maps?.length ?? 0,
+                      updatedAt: wikiData.map?.updatedAt,
+                    },
+                  ] as const
+                ).map((item) => (
+                  <div
+                    key={item.scope}
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5 tabular">
+                        {item.count > 0 ? `${item.count} 条` : "内置数据"}
+                        {item.updatedAt ? ` · ${item.updatedAt.slice(5, 16).replace("T", " ")}` : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={wikiRefreshing !== null}
+                      onClick={async () => {
+                        try {
+                          const res = await refreshWikiData(item.scope);
+                          const extras: string[] = [];
+                          if (res.homesteadEntries) extras.push(`家园 ${res.homesteadEntries} 条`);
+                          if (res.mountEntries && item.scope !== "mount") extras.push(`坐骑 ${res.mountEntries} 条`);
+                          notify(
+                            `${item.title}已更新 ${res.entries} 条`
+                              + (extras.length ? `（含 ${extras.join(" · ")}）` : "")
+                              + (res.images ? ` · ${res.images} 张图` : ""),
+                          );
+                          if (res.warnings.length) appendLog("system", res.warnings.join("；"), "warn");
+                        } catch (err) {
+                          notify(`${item.title}更新失败：${String(err)}`);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--accent)] text-xs font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${wikiRefreshing === item.scope ? "animate-spin" : ""}`} />
+                      <span>{wikiRefreshing === item.scope ? "更新中" : "更新"}</span>
+                    </button>
                   </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="az-card divide-y divide-[var(--border-subtle)]">
+              <div className="p-4 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                    本体与数据包更新
+                  </div>
+                  <span className="text-xs text-[var(--text-muted)] tabular">
+                    v{appVersion || updateResult?.currentVersion || "—"}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -552,18 +656,13 @@ export function SettingsView() {
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${checkingUpdate ? "animate-spin" : ""}`}
                   />
-                  <span>{checkingUpdate ? "检查中..." : "立即检查更新"}</span>
+                  <span>{checkingUpdate ? "检查中..." : "检查更新"}</span>
                 </button>
               </div>
 
               <div className="p-4 flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    启动时自动检查更新
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    打开 APtools 后静默查一次；只有发现新版本才提示，不打扰使用
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  启动时自动检查更新
                 </div>
                 <ToggleSwitch
                   checked={settings.autoCheckUpdate}
@@ -572,13 +671,8 @@ export function SettingsView() {
               </div>
 
               <div className="p-4 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    更新通道与下载源
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    自动 = CNB（国内直连）优先，失败回退 GitHub；也可固定单源或填自定义清单直链
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  更新通道与下载源
                 </div>
                 <div className="flex items-center gap-2">
                   <select
@@ -629,9 +723,6 @@ export function SettingsView() {
                     }
                     className="w-full h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
-                  <p className="text-[11px] text-[var(--text-muted)]">
-                    填到 .json 文件本身；填目录则自动补 /version.json。
-                  </p>
                 </div>
               )}
 
@@ -803,13 +894,8 @@ export function SettingsView() {
               )}
 
               <div className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                    升级前快照备份与 Bug 脱敏诊断包
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    一键备份本地 SQLite 数据库，或导出脱敏日志与断点诊断包便于快速定位缺陷
-                  </div>
+                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  快照备份与诊断包
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -891,7 +977,6 @@ function HotkeySettings() {
         <strong className="text-[15px]">自定义快捷键</strong>
         <button type="button" disabled={busy} className="text-xs text-[var(--accent)] cursor-pointer" onClick={() => setDraft(["F10", "F9", "F12"])}>恢复默认</button>
       </div>
-      <p className="text-xs text-[var(--text-muted)]">小窗和跟随在地图页使用。游戏前台也可按 <kbd className="font-bold text-[var(--accent)]">{settings.hotkeyEmergencyStop}</kbd> 全局暂停。字母和数字需搭配组合键。</p>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         {["外置地图小窗", "地图跟随角色", "全任务暂停（全局）"].map((label, i) => {
           const parts = draft[i].split("+");

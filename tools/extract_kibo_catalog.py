@@ -1,5 +1,5 @@
 """Extract complete Kibo catalog (elements, official IDs, conditions, and 8192x8192 spawn coordinates)
-by fusing local APBetterMap POI data with Codex 奇波属性路线图.html metadata."""
+by fusing promilia.wiki interactive-map POI data with local metadata."""
 
 import base64
 import gzip
@@ -10,20 +10,17 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUT_FILE = PROJECT_ROOT / "public" / "kibo-assets" / "kibo-catalog.json"
 
-POI_CANDIDATES = (
-    Path(r"D:\APbetterMap-v1.7.0-win64-full\APbetterMap\maps\poi"),
-    Path(r"G:\codex\ShinyHelper-public\dist\mount-run-trial\mapdesk_data"
-         r"\dependencies\APbetterMap-v1.7.0\maps\poi"),
-)
+POI_CACHE_DIR = PROJECT_ROOT / "tools" / ".cache" / "promilia" / "poi"
 ATTR_HTML = Path(r"G:\codex\奇波属性路线图.html")
 
 
 def find_poi_dir() -> Path:
-    for path in POI_CANDIDATES:
-        if (path / "tc-100000.js").is_file():
-            return path
-    raise SystemExit("找不到 APbetterMap 的 maps/poi 目录（tc-100000.js）；"
-                     "拒绝在缺少点位数据的情况下覆盖图鉴，请先确认素材路径。")
+    if not (POI_CACHE_DIR / "tc-100000.js").is_file():
+        from import_offline_maps import fetch_regional_registry, sync_poi_files
+        sync_poi_files(fetch_regional_registry(), refresh=True)
+    if (POI_CACHE_DIR / "tc-100000.js").is_file():
+        return POI_CACHE_DIR
+    raise SystemExit("找不到星原档案室 POI 缓存目录（tc-100000.js），请检查网络后重试。")
 
 
 CANVAS_SIZE = 8192

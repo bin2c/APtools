@@ -340,13 +340,24 @@ def update_v2(self: Any, pose: Pose, frame: Any, now: float, *, camera_deg: floa
         aligned = (forward and decision.error_deg is not None and abs(decision.error_deg) <= 30.0
                    and progress.cross_track <= 12.0 and self._v2_speed < 1.8
                    and getattr(self, "_fly_strafe_edge", None) is None)
-        if not fly_keys and getattr(self, "_fly_backoff_edge", None) == self.progress.global_edge and now < getattr(self, "_fly_backoff_until", 0.0):
+        # 3-phase flight unstick helper:
+        #   Phase 1: Back off straight (S) to clear overhanging branches / cliff collision
+        #   Phase 2: Hold SPACE solidly (1.20–1.40s) for real vertical clearance
+        #   Phase 3: Spiral turn out (A/D + SPACE + continuous yaw) to bypass obstacle
+        def _run_unstick_phase(t_now: float) -> tuple[list[str], str, int, bool, bool]:
             side = getattr(self, "_fly_spiral_side", "A")
-            fly_keys = ["S", side, "SPACE"]
-            fly_action = "spiral_backoff"
-            yaw = -18 if side == "A" else 18
-            forward = False
-            back = True
+            t_back = float(getattr(self, "_fly_unstick_back_until", 0.0))
+            t_climb = float(getattr(self, "_fly_unstick_climb_until", 0.0))
+            turn_yaw = int(getattr(self, "_fly_unstick_yaw", 28))
+            turn_action = str(getattr(self, "_fly_unstick_turn_action", "spiral_unstick"))
+            if t_now < t_back:
+                return ["S"], "unstick_backoff", 0, False, True
+            if t_now < t_climb:
+                return ["SPACE"], "unstick_climb", 0, False, False
+            return [side, "SPACE"], turn_action, (-turn_yaw if side == "A" else turn_yaw), False, False
+
+        if not fly_keys and getattr(self, "_fly_backoff_edge", None) == self.progress.global_edge and now < getattr(self, "_fly_backoff_until", 0.0):
+            fly_keys, fly_action, yaw, forward, back = _run_unstick_phase(now)
             sprint = False
             self._no_sprint_until = max(getattr(self, "_no_sprint_until", 0.0), now + 2.0)
         elif not fly_keys:
@@ -377,39 +388,37 @@ def update_v2(self: Any, pose: Pose, frame: Any, now: float, *, camera_deg: floa
                             sprint = False
                             started_rb = True
                 if (not started_rb and now >= getattr(self, "_next_clearance_at", float("-inf"))
-                        and getattr(self, "_unplanned_climb_sec", 0.0) + 0.35 <= 1.05 + 1e-6):
+                        and getattr(self, "_unplanned_climb_sec", 0.0) + 1.20 <= 4.20 + 1e-6):
+                    # Stage 1: S (0.50s) -> Stage 2: SPACE (1.20s) -> Stage 3: A/D+SPACE+yaw (0.75s)
                     self._fly_tried_clearance = True
-                    self._fly_clearance_until = now + 0.35
-                    self._no_sprint_until = now + 2.5
-                    self._next_clearance_at = now + 10.0
-                    self._unplanned_climb_sec = getattr(self, "_unplanned_climb_sec", 0.0) + 0.35
-                    self._altitude_debt_sec = getattr(self, "_altitude_debt_sec", 0.0) + 0.35
+                    self._fly_unstick_back_until = now + 0.50
+                    self._fly_unstick_climb_until = now + 1.70
+                    self._fly_clearance_until = now + 2.45
+                    self._fly_unstick_yaw = 28
+                    self._fly_unstick_turn_action = "spiral_unstick"
+                    self._no_sprint_until = now + 3.5
+                    self._next_clearance_at = now + 8.0
+                    self._unplanned_climb_sec = getattr(self, "_unplanned_climb_sec", 0.0) + 1.20
+                    self._altitude_debt_sec = getattr(self, "_altitude_debt_sec", 0.0) + 1.40
             elif (aligned and progress.stalled_sec > 3.5 and getattr(self, "_fly_tried_clearance", False)
                   and getattr(self, "_fly_backoff_edge", None) != self.progress.global_edge):
+                # Deeper 3-stage escape: S (0.65s) -> SPACE (1.40s) -> A/D+SPACE+yaw (0.90s)
                 self._fly_backoff_edge = self.progress.global_edge
-                self._fly_backoff_until = now + 0.65
-                self._no_sprint_until = now + 2.5
-                self._altitude_debt_sec = getattr(self, "_altitude_debt_sec", 0.0) + 0.65
+                self._fly_unstick_back_until = now + 0.65
+                self._fly_unstick_climb_until = now + 2.05
+                self._fly_backoff_until = now + 2.95
+                self._fly_unstick_yaw = 32
+                self._fly_unstick_turn_action = "spiral_backoff"
+                self._no_sprint_until = now + 4.0
+                self._altitude_debt_sec = getattr(self, "_altitude_debt_sec", 0.0) + 1.65
                 self.progress._progress_at = now
                 self.progress.stalled_sec = 0.0
-                side = getattr(self, "_fly_spiral_side", "A")
-                fly_keys = ["S", side, "SPACE"]
-                fly_action = "spiral_backoff"
-                yaw = -18 if side == "A" else 18
-                forward = False
-                back = True
+                fly_keys, fly_action, yaw, forward, back = _run_unstick_phase(now)
                 sprint = False
             if not fly_keys and now < getattr(self, "_fly_clearance_until", 0.0):
-                # Spiral back-up ascent (S + A/D + yaw + SPACE) pulls clear of cliff overhangs/trees
-                # without sprinting; keep SPACE held for the full clearance window even as yaw turns.
-                side = getattr(self, "_fly_spiral_side", "A")
-                fly_keys = ["S", side, "SPACE"]
-                fly_action = "spiral_unstick"
-                yaw = -18 if side == "A" else 18
-                forward = False
-                back = True
+                fly_keys, fly_action, yaw, forward, back = _run_unstick_phase(now)
                 sprint = False
-                self._no_sprint_until = max(getattr(self, "_no_sprint_until", 0.0), now + 1.8)
+                self._no_sprint_until = max(getattr(self, "_no_sprint_until", 0.0), now + 2.0)
             elif getattr(self, "_fly_clearance_until", 0.0) > 0.0 and now >= getattr(self, "_fly_clearance_until", 0.0):
                 self._fly_clearance_until = 0.0
                 self._fly_spiral_side = "D" if getattr(self, "_fly_spiral_side", "A") == "A" else "A"

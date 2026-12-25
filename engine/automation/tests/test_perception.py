@@ -108,6 +108,35 @@ def test_real_marker_loads_and_blank_frame_has_no_hit(clock):
     assert not result.triggered and result.score is None
 
 
+def test_star_marker_rejects_soft_lavender_flower_on_tan_dirt_and_keeps_real_icon():
+    cfg = default_store().load("star")
+    marker = load_marker(cfg["marker_path"], cfg)
+    tmpl = cv2.imdecode(
+        np.fromfile(str(Path(__file__).resolve().parents[2] / "markers" / "rare-starcolor-lavender.png"), dtype=np.uint8),
+        cv2.IMREAD_UNCHANGED,
+    )
+    # 1) Soft lavender flower above warm tan dirt road (matches both HSV masks, lacks icon luminance/sharpness)
+    scene = np.full((240, 320, 3), (125, 168, 210), dtype=np.uint8)  # warm tan dirt in BGR
+    cv2.ellipse(scene, (120, 100), (14, 22), 0, 0, 360, (235, 178, 175), -1)  # soft lavender flower petal
+    scene_blurred = cv2.GaussianBlur(scene, (11, 11), 3.0)
+    assert marker.best(scene_blurred) is None
+
+    # 2) Composite a real starcolor icon onto the same frame alongside the flower -> must hit the REAL icon only!
+    icon_h = 20
+    icon_w = round(tmpl.shape[1] * icon_h / tmpl.shape[0])
+    icon = cv2.resize(tmpl, (icon_w, icon_h), interpolation=cv2.INTER_AREA)
+    alpha = icon[:, :, 3:4].astype(np.float32) / 255.0
+    ix, iy = 220, 120
+    roi = scene_blurred[iy:iy + icon_h, ix:ix + icon_w].astype(np.float32)
+    scene_blurred[iy:iy + icon_h, ix:ix + icon_w] = (icon[:, :, :3] * alpha + roi * (1.0 - alpha)).astype(np.uint8)
+    hit = marker.best(scene_blurred)
+    assert hit is not None
+    score, cx, cy = hit
+    assert score >= 0.85
+    assert abs(cx - (ix + icon_w / 2)) <= 3.0
+    assert abs(cy - (iy + icon_h / 2)) <= 3.0
+
+
 def test_star_latency_uses_frame_timestamp(clock):
     service, marker = make_star_service(clock)
     marker.result = None

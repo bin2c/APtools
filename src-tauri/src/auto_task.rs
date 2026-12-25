@@ -128,7 +128,7 @@ impl AutoTaskManager {
             if let Some(h) = hwnd.filter(|&v| v != 0) {
                 let _ = crate::window_mgr::focus_window(h);
             }
-        } else if (dispatch || task_id.starts_with("map_boss")) && !dry_run {
+        } else if (dispatch || task_id.starts_with("map_boss") || task_id.starts_with("kibo_duel")) && !dry_run {
             if let Some(app_state) = app.try_state::<AppState>() {
                 let did_min = app_state.task_hud.minimize_main_if_needed(&app, hwnd);
                 self.restore_window_flag.store(did_min, Ordering::SeqCst);

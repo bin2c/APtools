@@ -70,7 +70,24 @@ BOX_POTENTIAL_ROW3 = (0.715, 0.570, 0.945, 0.675)    # 第3行六维潜能进度
 BOX_POTENTIAL_NUM = (0.745, 0.600, 0.855, 0.642)     # 第3行右侧进度数字 a/b
 BOX_STAR_BOND_BAR = (0.690, 0.680, 0.940, 0.742)     # 底部「星结奖励」状态条
 BOX_BOTTOM_STRIP = (0.170, 0.805, 0.855, 0.960)      # 底部横向奇波索引卡片条
+BOX_BOTTOM_STRIP_NO = (342.0 / 1920.0, 880.0 / 1080.0, 1602.0 / 1920.0, 916.0 / 1080.0)  # 底栏编号行
 BOX_GRID_CHECK = (0.080, 0.870, 0.260, 0.945)        # 网格界面底栏「显示奇波加成」
+
+# Normalized bottom-strip geometry (calibrated from 1920x1080 & 2560x1440 detail view)
+STRIP_VIEWPORT_LEFT = 348.0 / 1920.0
+STRIP_VIEWPORT_RIGHT = 1595.0 / 1920.0
+STRIP_TOP_Y = 881.0 / 1080.0
+STRIP_CARD_WIDTH = 122.0 / 1920.0
+STRIP_MIN_RUN_WIDTH = 78.0 / 1920.0
+STRIP_PAPER_TOP_Y = 883.0 / 1080.0
+STRIP_PAPER_BOTTOM_Y = 888.0 / 1080.0
+STRIP_BADGE_W = 40.0 / 1920.0
+STRIP_BADGE_H = 38.0 / 1080.0
+STRIP_DRAG_FROM_X = 1350.0 / 1920.0
+STRIP_DRAG_TO_X = 680.0 / 1920.0
+STRIP_DRAG_Y = 955.0 / 1080.0
+BADGE_CYAN_UNLOCKED = 0.15
+BADGE_CYAN_LOCKED = 0.06
 
 
 # Diagnostic log path (%APPDATA%\com.aptools.desktop\codex_scan.log)
@@ -138,7 +155,7 @@ def _pointer_gesture(
 
     ax0, ay0 = to_abs(x_from, norm_y)
     send_input(_Input(0, _InputUnion(mi=_MouseInput(ax0, ay0, 0, 0xC001, 0, 0))))
-    time.sleep(0.05)
+    time.sleep(0.07 if steps == 0 else 0.05)
     send_input(_Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0002, 0, 0))))  # LEFTDOWN
     try:
         time.sleep(0.03)
@@ -152,6 +169,25 @@ def _pointer_gesture(
             time.sleep(hold_before_release)
     finally:
         send_input(_Input(0, _InputUnion(mi=_MouseInput(0, 0, 0, 0x0004, 0, 0))))  # LEFTUP
+
+
+def _wheel_scroll_at(rect: tuple[int, int, int, int], norm_x: float, norm_y: float, notches: int = 8) -> None:
+    """Scroll wheel fallback for bottom strip when drag produces no displacement."""
+    left, top, w, h = rect
+    vx = USER32.GetSystemMetrics(76)
+    vy = USER32.GetSystemMetrics(77)
+    vw = max(1, USER32.GetSystemMetrics(78))
+    vh = max(1, USER32.GetSystemMetrics(79))
+    sx = int(round(left + norm_x * w))
+    sy = int(round(top + norm_y * h))
+    ax = int(round((sx - vx) * 65535 / max(1, vw - 1)))
+    ay = int(round((sy - vy) * 65535 / max(1, vh - 1)))
+    send_input(_Input(0, _InputUnion(mi=_MouseInput(ax, ay, 0, 0xC001, 0, 0))))
+    time.sleep(0.05)
+    for _ in range(max(1, int(notches))):
+        # MOUSEEVENTF_WHEEL = 0x0800, +120 = scroll up/forward on bottom strip
+        send_input(_Input(0, _InputUnion(mi=_MouseInput(0, 0, 120, 0x0800, 0, 0))))
+        time.sleep(0.035)
 
 
 def normalize_codex_code(raw: str) -> str | None:
@@ -207,31 +243,43 @@ def parse_star_bond_bar(text: str, crop_bgr: np.ndarray) -> tuple[int | None, in
     """Only accept explicit reward evidence. Green alone also occurs in artwork."""
     import unicodedata
     compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text or ""))
-    votes = set()
+    votes: set[tuple[int, int]] = set()
     if "全部领取完成" in compact or "已全部领取" in compact:
-        votes.add(5)
+        votes.add((5, 5))
     for digits in re.findall(r"还可获取[^\d]{0,5}(\d+)(?=次|$)", compact):
-        votes.add(5 - int(digits))
-    for digits in re.findall(r"(?<!\d)(\d+)[/|]5(?!\d)", compact):
-        votes.add(int(digits))
-    if len(votes) == 1 and 0 <= min(votes) <= 5:
-        done = votes.pop()
-        return done, 5, done == 5
+        rem = int(digits)
+        if 0 <= rem <= 5:
+            votes.add((5 - rem, 5))
+    for cur_s, tgt_s in re.findall(r"(?<!\d)(\d+)[/|]([1-5])(?!\d)", compact):
+        cur, tgt = int(cur_s), int(tgt_s)
+        if 0 <= cur <= tgt:
+            votes.add((cur, tgt))
+    if len(votes) == 1:
+        done, target = votes.pop()
+        return done, target, done == target
     return None, 5, False
 
 
-def read_star_bond(ocr, crop, scale):
+def read_star_bond(ocr, crop, scale, *, initial_text: str = "", initial_score: float = 0.0):
     from ocr_core import enhance
-    votes = []
+    votes: list[tuple[int, int]] = []
+    if initial_text:
+        count, target, _ = parse_star_bond_bar(initial_text, crop)
+        if count is not None:
+            # High-confidence RapidOCR explicit phrase ("全部领取完成" / "还可获取X次") needs no redundant re-scans!
+            if initial_score >= 0.88:
+                return count, target
+            votes.append((count, target))
     for factor in (1.8, 2.4, 3.0):
         image = enhance(crop) if factor == 2.4 else crop
         text = ocr.recognize(image, scale=factor * scale).get("text", "")
         count, target, _ = parse_star_bond_bar(text, image)
         if count is not None:
-            if count in votes:
+            pair = (count, target)
+            if pair in votes:
                 return count, target
-            votes.append(count)
-    return None, 5
+            votes.append(pair)
+    return votes[0] if len(votes) == 1 and initial_score >= 0.82 else (None, 5)
 
 
 def _extract_ratio_pair(text: str) -> tuple[int, int] | None:
@@ -314,6 +362,230 @@ def parse_bottom_strip_cards(ocr_lines: list[dict], strip_width: int) -> list[tu
     return cards
 
 
+def detect_bottom_strip_cards(frame: np.ndarray) -> list[dict]:
+    """Dynamically locate every fully visible card on the detail bottom strip and
+    classify unlocked/locked status from the top-right cyan badge pixel ratio (<0.3ms).
+
+    Resolution-independent NumPy adaptation of AzurAssistant's DetectBottomStripCards.
+    """
+    if frame is None or frame.ndim != 3 or frame.shape[0] < 180 or frame.shape[1] < 320:
+        return []
+    fh, fw = frame.shape[:2]
+    vp_left = int(round(STRIP_VIEWPORT_LEFT * fw))
+    vp_right = int(round(STRIP_VIEWPORT_RIGHT * fw))
+    scan_min_x = max(0, vp_left - max(4, int(round(12.0 * fw / 1920.0))))
+    scan_max_x = min(fw - 1, vp_right + max(4, int(round(10.0 * fw / 1920.0))))
+    top_y = max(0, min(fh - 1, int(round(STRIP_TOP_Y * fh))))
+    paper_y0 = max(0, min(fh - 1, int(round(STRIP_PAPER_TOP_Y * fh))))
+    paper_y1 = max(paper_y0 + 1, min(fh, int(round(STRIP_PAPER_BOTTOM_Y * fh)) + 1))
+    card_w = max(12, int(round(STRIP_CARD_WIDTH * fw)))
+    min_run_w = max(8, int(round(STRIP_MIN_RUN_WIDTH * fw)))
+    badge_w = max(6, int(round(STRIP_BADGE_W * fw)))
+    badge_h = max(6, int(round(STRIP_BADGE_H * fh)))
+    if scan_max_x <= scan_min_x or paper_y1 <= paper_y0:
+        return []
+
+    band = frame[paper_y0:paper_y1, scan_min_x:scan_max_x + 1]
+    b = band[:, :, 0].astype(np.int16)
+    g = band[:, :, 1].astype(np.int16)
+    r = band[:, :, 2].astype(np.int16)
+    # Warm paper header and selected golden card border both match this band mask.
+    paper_px = (r >= 220) & (g >= 185) & (b >= 100) & (r >= g - 6)
+    band_rows = paper_px.shape[0]
+    is_paper_col = (paper_px.sum(axis=0) * 10) >= (band_rows * 6)
+
+    cards: list[dict] = []
+    n_cols = len(is_paper_col)
+    i = 0
+    while i < n_cols:
+        if not is_paper_col[i]:
+            i += 1
+            continue
+        start = i
+        while i < n_cols and is_paper_col[i]:
+            i += 1
+        if (i - start) < min_run_w:
+            continue
+        left = scan_min_x + start
+        right = left + card_w
+        if left < vp_left - 2 or right > vp_right + 2:
+            continue
+        bx0 = max(0, min(fw - 1, right - badge_w + 2))
+        bx1 = min(fw, bx0 + badge_w)
+        by0 = top_y
+        by1 = min(fh, by0 + badge_h)
+        badge = frame[by0:by1, bx0:bx1]
+        if badge.size == 0:
+            cyan_ratio = 0.0
+        else:
+            bb = badge[:, :, 0].astype(np.int16)
+            bg = badge[:, :, 1].astype(np.int16)
+            br = badge[:, :, 2].astype(np.int16)
+            cyan_ratio = float(((bb - br > 20) & (bg - br > 15)).mean())
+        unlocked = True if cyan_ratio >= BADGE_CYAN_UNLOCKED else (False if cyan_ratio <= BADGE_CYAN_LOCKED else None)
+        cards.append({
+            "left": left / fw,
+            "right": right / fw,
+            "centerX": (left + right) / (2.0 * fw),
+            "cyanRatio": round(cyan_ratio, 4),
+            "unlocked": unlocked,
+            "code": None,
+        })
+    return cards
+
+
+def read_visible_strip_cards(frame: np.ndarray, ocr: BoxOcrWorker) -> list[dict]:
+    """Detect visible bottom-strip cards and map NO.x labels via one fast header OCR call."""
+    cards = detect_bottom_strip_cards(frame)
+    if not cards:
+        return []
+    header_crop = _crop_norm(frame, BOX_BOTTOM_STRIP_NO)
+    if header_crop.size == 0:
+        return cards
+    res_factor = max(1.0, 2560.0 / max(960, frame.shape[1]))
+    res = ocr.recognize(header_crop, scale=1.6 * res_factor)
+    lines = res.get("lines", [])
+    cw = max(1.0, float(header_crop.shape[1]))
+    x0_norm = BOX_BOTTOM_STRIP_NO[0]
+    w_span = BOX_BOTTOM_STRIP_NO[2] - BOX_BOTTOM_STRIP_NO[0]
+
+    # Map each recognized NO.x token to the strip card containing its horizontal span.
+    tokens: list[tuple[str, float]] = []
+    for ln in lines:
+        txt = str(ln.get("text") or "")
+        lx = float(ln.get("x", 0))
+        lw = float(ln.get("w", 0))
+        # A single OCR line can span multiple adjacent cards; split on NO. boundaries when needed.
+        matches = list(re.finditer(r"(?:NO|N0|N\(\))[.\-·,，:\s]*(\d{1,3}[A-Z]?)", txt, re.I))
+        if len(matches) >= 2:
+            tlen = max(1, len(txt))
+            for m in matches:
+                code = normalize_codex_code(m.group(0))
+                if not code:
+                    continue
+                frac = (m.start() + m.end()) / (2.0 * tlen)
+                cx_norm = x0_norm + ((lx + lw * frac) / cw) * w_span
+                tokens.append((code, cx_norm))
+        else:
+            code = normalize_codex_code(txt)
+            if not code:
+                compact = re.sub(r"[^0-9A-Za-z]", "", txt).upper()
+                m_bare = re.match(r"^(\d{1,3}[A-Z]?)$", compact)
+                if m_bare and int(re.match(r"\d+", m_bare.group(1)).group(0)) <= 350:
+                    code = f"NO.{m_bare.group(1)}"
+            if code:
+                cx_norm = x0_norm + ((lx + lw * 0.5) / cw) * w_span
+                tokens.append((code, cx_norm))
+
+    for card in cards:
+        c_left = card["left"] - 0.008
+        c_right = card["right"] + 0.008
+        best_code = None
+        best_dist = 999.0
+        for code, tx in tokens:
+            if c_left <= tx <= c_right:
+                dist = abs(tx - card["centerX"])
+                if dist < best_dist:
+                    best_dist = dist
+                    best_code = code
+        card["code"] = best_code
+    return cards
+
+
+def _is_safe_zero_click_code(
+    code: str | None,
+    catalog_set: set[str],
+    seen: set[str],
+    skip_set: set[str],
+) -> bool:
+    """Only allow zero-click skip when code is unambiguous and cannot be a clipped A/B variant."""
+    if not code or code in seen:
+        return False
+    if catalog_set and code not in catalog_set:
+        return False
+    # Guard against clipped strip OCR turning 'NO.12A' into 'NO.12'.
+    if code[-1].isdigit() and catalog_set:
+        for suffix in ("A", "B"):
+            variant = f"{code}{suffix}"
+            if variant in catalog_set and variant not in seen and variant not in skip_set:
+                return False
+    return True
+
+
+def _make_locked_item(codex_no: str) -> dict:
+    return {
+        "codexNo": codex_no,
+        "name": "",
+        "unlocked": False,
+        "lockedConfirmed": True,
+        "rankLabel": "",
+        "skillCasts": 0,
+        "skillMissionTarget": 50,
+        "targetCasts": 50,
+        "starBondCount": 0,
+        "starBondTarget": 5,
+        "levelCurrent": 0,
+        "levelTarget": 0,
+        "potentialCount": 0,
+        "potentialTarget": 0,
+        "potentialRank": "",
+    }
+
+
+def _strip_visual_sig(frame: np.ndarray) -> np.ndarray:
+    crop = _crop_norm(frame, BOX_BOTTOM_STRIP)
+    return cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), (240, 36), interpolation=cv2.INTER_AREA)
+
+
+def _advance_bottom_strip(
+    cap,
+    ocr: BoxOcrWorker,
+    hwnd: int,
+    frame: np.ndarray,
+    stop_flag: threading.Event,
+) -> tuple[bool, np.ndarray]:
+    """Drag the detail bottom strip left (with wheel fallback) and wait for it to settle."""
+    before_sig = _strip_visual_sig(frame)
+    before_codes = tuple(c.get("code") for c in read_visible_strip_cards(frame, ocr))
+
+    def wait_settled(after_ts: float) -> np.ndarray:
+        deadline = time.monotonic() + 1.15
+        prev = None
+        latest = frame
+        since = after_ts
+        while not stop_flag.is_set() and time.monotonic() < deadline:
+            f = _fresh_frame(cap, since, deadline, stop_flag)
+            if f is None:
+                break
+            since = time.monotonic()
+            latest = f
+            sig = _strip_visual_sig(f)
+            if prev is not None and cv2.absdiff(prev, sig).mean() < 2.2:
+                return f
+            prev = sig
+        return latest
+
+    rect = _check_focus(cap, hwnd, stop_flag)
+    _pointer_gesture(rect, STRIP_DRAG_FROM_X, STRIP_DRAG_TO_X, STRIP_DRAG_Y, steps=14, hold_before_release=0.14)
+    stop_flag.wait(0.14)
+    settled = wait_settled(time.monotonic() - 0.02)
+    after_sig = _strip_visual_sig(settled)
+    after_codes = tuple(c.get("code") for c in read_visible_strip_cards(settled, ocr))
+    if cv2.absdiff(before_sig, after_sig).mean() >= 6.0 or (after_codes and after_codes != before_codes):
+        return True, settled
+
+    # Drag produced no displacement — wheel scroll fallback (AzurAssistant strategy).
+    _log("strip drag static, trying wheel scroll fallback")
+    rect = _check_focus(cap, hwnd, stop_flag)
+    _wheel_scroll_at(rect, 0.50, STRIP_DRAG_Y, notches=8)
+    stop_flag.wait(0.18)
+    settled2 = wait_settled(time.monotonic() - 0.02)
+    after_sig2 = _strip_visual_sig(settled2)
+    after_codes2 = tuple(c.get("code") for c in read_visible_strip_cards(settled2, ocr))
+    moved = cv2.absdiff(before_sig, after_sig2).mean() >= 6.0 or (after_codes2 and after_codes2 != before_codes)
+    return moved, settled2
+
+
 def _is_card_gold_completed(row_bgr: np.ndarray) -> bool:
     hsv = cv2.cvtColor(row_bgr, cv2.COLOR_BGR2HSV)
     right_slice = hsv[:, int(hsv.shape[1] * 0.72):]
@@ -375,21 +647,77 @@ def _is_locked_hint_text(raw: str) -> bool:
     return any(k in txt for k in ("解锁该条目", "相遇解锁", "与奇波相遇", "未解锁", "解锁"))
 
 
+_CATALOG_NAME_CACHE: dict[str, str] | None = None
+
+
+def _catalog_name_map() -> dict[str, str]:
+    global _CATALOG_NAME_CACHE
+    if _CATALOG_NAME_CACHE is not None:
+        return _CATALOG_NAME_CACHE
+    default = Path(_ENGINE_DIR).parent / "public/kibo-assets/kibo-catalog.json"
+    path = Path(os.environ.get("APTOOLS_CODEX_CATALOG", default))
+    mapping: dict[str, str] = {}
+    if path.is_file():
+        try:
+            items = json.loads(path.read_text(encoding="utf-8-sig")).get("items", [])
+            for item in items:
+                cno = str(item.get("codexNo") or "").strip().upper()
+                cname = str(item.get("name") or "").strip()
+                if cno and cname:
+                    mapping[cno] = cname
+        except Exception:
+            pass
+    _CATALOG_NAME_CACHE = mapping
+    return mapping
+
+
 def inspect_detail_frame(
     frame: np.ndarray,
     ocr: BoxOcrWorker,
     fallback_code: str | None = None,
     title_text: str | None = None,
 ) -> dict:
-    if title_text is None:
-        title_text = ocr.recognize(_crop_norm(frame, BOX_DETAIL_TITLE), scale=1.5).get("text", "")
-    codex_no, name = parse_title_text(title_text, fallback_code=fallback_code)
+    from ocr_core import enhance
+    res_factor = max(1.0, 2560.0 / max(960, frame.shape[1]))
 
     lock_crop = _crop_norm(frame, BOX_LOCK_HINT)
-    lock_txt = ocr.recognize(lock_crop, scale=1.5).get("text", "")
+    rank_crop = _crop_norm(frame, BOX_RANK_HEADER)
+    row1_bgr = _crop_norm(frame, BOX_SKILL_ROW1)
+    row2_bgr = _crop_norm(frame, BOX_LEVEL_ROW2)
+    row2_num_bgr = _crop_norm(frame, BOX_LEVEL_NUM)
+    row3_bgr = _crop_norm(frame, BOX_POTENTIAL_ROW3)
+    row3_num_bgr = _crop_norm(frame, BOX_POTENTIAL_NUM)
+    bond_bgr = _crop_norm(frame, BOX_STAR_BOND_BAR)
+
+    # Single batched rec-only pass for all single-line fixed UI boxes (~35ms total vs ~1200ms serial WinRT!)
+    use_batch = hasattr(ocr, "recognize_batch") and getattr(ocr, "has_batch_rec", False)
+    if use_batch:
+        batch_inputs = [lock_crop, rank_crop, row2_num_bgr, row3_num_bgr, bond_bgr]
+        if title_text is None:
+            batch_inputs.append(_crop_norm(frame, BOX_DETAIL_TITLE))
+        batch_out = ocr.recognize_batch(batch_inputs)
+        lock_txt, _lock_sc = batch_out[0]
+        rank_txt, _rank_sc = batch_out[1]
+        row2_num_txt, _r2_sc = batch_out[2]
+        row3_num_txt, _r3_sc = batch_out[3]
+        bond_txt, bond_sc = batch_out[4]
+        if title_text is None:
+            title_text = batch_out[5][0] or ocr.recognize(_crop_norm(frame, BOX_DETAIL_TITLE), scale=1.5).get("text", "")
+    else:
+        if title_text is None:
+            title_text = ocr.recognize(_crop_norm(frame, BOX_DETAIL_TITLE), scale=1.5).get("text", "")
+        lock_txt = ocr.recognize(lock_crop, scale=1.5).get("text", "")
+        rank_txt, row2_num_txt, row3_num_txt, bond_txt, bond_sc = "", "", "", "", 0.0
+
+    codex_no, name = parse_title_text(title_text, fallback_code=fallback_code)
+    # Canonical catalog name correction: once NO.x is locked and unlocked, snap minor OCR typos to catalog name.
+    if codex_no and name:
+        canonical = _catalog_name_map().get(codex_no.upper())
+        if canonical and name != canonical and len(name) <= len(canonical) + 2:
+            name = canonical
+
     is_locked = _is_locked_hint_text(lock_txt) or ("?" in (title_text or "") or "？" in (title_text or ""))
     if not is_locked and not name:
-        from ocr_core import enhance
         lock_txt_enh = ocr.recognize(enhance(lock_crop), scale=2.2).get("text", "")
         is_locked = _is_locked_hint_text(lock_txt_enh)
 
@@ -412,32 +740,39 @@ def inspect_detail_frame(
             "potentialRank": "",
         }
 
-    rank_txt = ocr.recognize(_crop_norm(frame, BOX_RANK_HEADER), scale=1.4).get("text", "")
     rank_label = parse_rank_label(rank_txt)
+    if not rank_label:
+        rank_txt = ocr.recognize(rank_crop, scale=1.4).get("text", "")
+        rank_label = parse_rank_label(rank_txt)
 
-    res_factor = max(1.0, 2560.0 / max(960, frame.shape[1]))
-    row1_bgr = _crop_norm(frame, BOX_SKILL_ROW1)
-    row1_txt = ocr.recognize(row1_bgr, scale=2.0 * res_factor).get("text", "")
-    full_eco_txt = ocr.recognize(_crop_norm(frame, BOX_ECO_MISSIONS), scale=1.5 * res_factor).get("text", "")
-    skill_casts, skill_stage_target, goal_casts = parse_skill_mission(row1_txt, full_eco_txt, row1_bgr)
-
+    # Row 1 (Skill casts): try fast single crop first; only read full eco box / enhanced retry if unresolved!
+    row1_txt = ocr.recognize(row1_bgr, scale=1.8 * res_factor).get("text", "")
+    skill_casts, skill_stage_target, goal_casts = parse_skill_mission(row1_txt, "", row1_bgr)
     if skill_casts is None:
-        from ocr_core import enhance
-        retry = ocr.recognize(enhance(row1_bgr), scale=2.8 * res_factor).get("text", "")
+        full_eco_txt = ocr.recognize(_crop_norm(frame, BOX_ECO_MISSIONS), scale=1.5 * res_factor).get("text", "")
+        skill_casts, skill_stage_target, goal_casts = parse_skill_mission(row1_txt, full_eco_txt, row1_bgr)
+    if skill_casts is None:
+        retry = ocr.recognize(enhance(row1_bgr), scale=2.6 * res_factor).get("text", "")
         skill_casts, skill_stage_target, goal_casts = parse_skill_mission(retry, "", row1_bgr)
 
-    row2_bgr = _crop_norm(frame, BOX_LEVEL_ROW2)
-    row2_txt = ocr.recognize(row2_bgr, scale=2.4 * res_factor).get("text", "")
-    row2_num = ocr.recognize(_crop_norm(frame, BOX_LEVEL_NUM), scale=3.0 * res_factor).get("text", "")
-    level_cur, level_target = parse_level_mission(row2_txt, row2_num, row2_bgr)
+    # Row 2 (Level): if batch number already parsed cleanly, skip full row2 OCR!
+    level_cur, level_target = parse_level_mission("", row2_num_txt, row2_bgr)
+    if level_target == 0 and not _is_card_gold_completed(row2_bgr):
+        row2_txt = ocr.recognize(row2_bgr, scale=2.2 * res_factor).get("text", "")
+        if not row2_num_txt:
+            row2_num_txt = ocr.recognize(row2_num_bgr, scale=2.8 * res_factor).get("text", "")
+        level_cur, level_target = parse_level_mission(row2_txt, row2_num_txt, row2_bgr)
 
-    row3_bgr = _crop_norm(frame, BOX_POTENTIAL_ROW3)
-    row3_txt = ocr.recognize(row3_bgr, scale=2.4 * res_factor).get("text", "")
-    row3_num = ocr.recognize(_crop_norm(frame, BOX_POTENTIAL_NUM), scale=3.0 * res_factor).get("text", "")
-    pot_cur, pot_target, pot_rank = parse_potential_mission(row3_txt, row3_num, row3_bgr)
+    # Row 3 (Potential): read row3 text once for rank letter (S/A/B/C), reuse batch number if valid!
+    row3_txt = ocr.recognize(row3_bgr, scale=2.0 * res_factor).get("text", "")
+    pot_cur, pot_target, pot_rank = parse_potential_mission(row3_txt, row3_num_txt, row3_bgr)
+    if pot_target == 0 and not _is_card_gold_completed(row3_bgr):
+        row3_num_retry = ocr.recognize(row3_num_bgr, scale=2.8 * res_factor).get("text", "")
+        pot_cur, pot_target, pot_rank = parse_potential_mission(row3_txt, row3_num_retry, row3_bgr)
 
-    bond_bgr = _crop_norm(frame, BOX_STAR_BOND_BAR)
-    star_done, star_target = read_star_bond(ocr, bond_bgr, res_factor)
+    star_done, star_target = read_star_bond(
+        ocr, bond_bgr, res_factor, initial_text=bond_txt, initial_score=bond_sc,
+    )
 
     unlocked = bool(name) and not is_locked
     return {
@@ -605,11 +940,11 @@ def _fresh_frame(cap, since, deadline, stop_flag):
 
 
 def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
-    """Require two separately captured frames with the same new title and settled tasks."""
+    """Require two settled frames with the new card; skip redundant 2nd title OCR when pixels are identical."""
     started = time.monotonic()
     deadline = started + timeout
     hard_limit = deadline + 1.4
-    since = started + 0.09
+    since = started + 0.06
     candidate = None
     while not stop_flag.is_set():
         frame = _fresh_frame(cap, since, deadline, stop_flag)
@@ -620,33 +955,38 @@ def _read_changed_card(cap, ocr, previous, stop_flag, timeout=1.15):
             candidate = None
             continue
         crop = _crop_norm(frame, BOX_DETAIL_TITLE)
+        title_thumb = cv2.resize(crop, (120, 32))
+        panel = cv2.resize(_crop_norm(frame, BOX_ECO_MISSIONS), (150, 96))
+        bond = cv2.resize(_crop_norm(frame, BOX_STAR_BOND_BAR), (130, 24))
+
+        # Fast settle confirmation: if frame 1 already read the new title via WinRT (~12ms) and
+        # frame 2's title + mission + bond pixels match identically, return immediately with zero 2nd OCR!
+        if candidate is not None:
+            old_code, old_name, old_title, old_thumb, old_panel, old_bond = candidate
+            if (cv2.absdiff(title_thumb, old_thumb).mean() < 2.2
+                    and cv2.absdiff(panel, old_panel).mean() < 5.0
+                    and cv2.absdiff(bond, old_bond).mean() < 4.5):
+                if old_name or "?" in old_title or "？" in old_title:
+                    return frame, old_title
+                lock_crop = _crop_norm(frame, BOX_LOCK_HINT)
+                lock_txt = ocr.recognize(lock_crop, scale=1.6).get("text", "")
+                if _is_locked_hint_text(lock_txt):
+                    return frame, old_title
+                from ocr_core import enhance
+                lock_txt_enh = ocr.recognize(enhance(lock_crop), scale=2.2).get("text", "")
+                if _is_locked_hint_text(lock_txt_enh):
+                    return frame, old_title
+
+        read_crop_img = crop
         if candidate is None and since - started > 0.45:
-            crop = cv2.convertScaleAbs(crop, alpha=1.35, beta=-40)
-        title = ocr.recognize(crop, scale=1.6 if candidate is None else 1.9).get("text", "")
+            read_crop_img = cv2.convertScaleAbs(crop, alpha=1.35, beta=-40)
+        title = ocr.recognize(read_crop_img, scale=1.6 if candidate is None else 1.9).get("text", "")
         code, name = parse_title_text(title)
         if not code or code == previous:
             candidate = None
             continue
-        panel = cv2.resize(_crop_norm(frame, BOX_ECO_MISSIONS), (150, 96))
-        bond = cv2.resize(_crop_norm(frame, BOX_STAR_BOND_BAR), (130, 24))
-        if candidate is not None:
-            old_code, old_name, old_panel, old_bond = candidate
-            if (code == old_code and name == old_name
-                    and cv2.absdiff(panel, old_panel).mean() < 6
-                    and cv2.absdiff(bond, old_bond).mean() < 5):
-                if name or "?" in title or "？" in title:
-                    return frame, title
-                lock_crop = _crop_norm(frame, BOX_LOCK_HINT)
-                lock_txt = ocr.recognize(lock_crop, scale=1.6).get("text", "")
-                if _is_locked_hint_text(lock_txt):
-                    return frame, title
-                from ocr_core import enhance
-                lock_txt_enh = ocr.recognize(enhance(lock_crop), scale=2.2).get("text", "")
-                if _is_locked_hint_text(lock_txt_enh):
-                    return frame, title
-        else:
-            deadline = min(hard_limit, max(deadline, time.monotonic() + 0.85))
-        candidate = code, name, panel, bond
+        deadline = min(hard_limit, max(deadline, time.monotonic() + 0.80))
+        candidate = code, name, title, title_thumb, panel, bond
     return None
 
 
@@ -750,7 +1090,7 @@ def _check_focus(cap, hwnd, stop_flag):
 
 
 def _tap_card(rect, x, y):
-    _pointer_gesture(rect, x, x, y, steps=0, hold_before_release=0.04)
+    _pointer_gesture(rect, x, x, y, steps=0, hold_before_release=0.05)
 
 
 def _open_panel(cap, hwnd, stop_flag):
@@ -935,6 +1275,8 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
     pending = None
     unresolved = {}
     skipped_slots = set()
+    skipped_codes: set[str] = set()
+    catalog_set = set(catalog)
 
     def flush():
         nonlocal pending
@@ -948,31 +1290,110 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
             seen.discard(code)
             return
         item.pop("lockedConfirmed", None)
+        u_key = position if position is not None else code
         if item["unlocked"] and (item["starBondCount"] is None or item["skillCasts"] is None):
-            unresolved[position] = item
+            unresolved[u_key] = item
             seen.discard(code)
+            _log(f"unresolved slot={position} code={code} skill={item['skillCasts']} bond={item['starBondCount']}")
             emit({"type": "status", "message": f"{code} 技能或星结未读清，待回查"})
             return
-        unresolved.pop(position, None)
-        done[position] = code
+        unresolved.pop(u_key, None)
+        if position is not None:
+            done[position] = code
         scanned.append(item)
-        emit({"type": "item", "index": restored + len(scanned), "slot": position, "startPage": start_page, "item": item,
-              "message": f"已扫描 {code} {name or '未解锁'} · 技能 {item['skillCasts']}/{item['targetCasts']} · "
-                         + ("星结待复核" if item["starBondCount"] is None else f"星结 {item['starBondCount']}/{item['starBondTarget']}")
-                         + (f" · 等级 {item['levelCurrent']}/{item['levelTarget']}" if item.get("levelTarget") else "")
-                         + (f" · 潜能 {item['potentialCount']}/{item['potentialTarget']}" if item.get("potentialTarget") else "")})
+        payload = {
+            "type": "item",
+            "index": restored + len(scanned),
+            "startPage": start_page,
+            "item": item,
+            "message": f"已扫描 {code} {name or '未解锁'} · 技能 {item['skillCasts']}/{item['targetCasts']} · "
+                       + ("星结待复核" if item["starBondCount"] is None else f"星结 {item['starBondCount']}/{item['starBondTarget']}")
+                       + (f" · 等级 {item['levelCurrent']}/{item['levelTarget']}" if item.get("levelTarget") else "")
+                       + (f" · 潜能 {item['potentialCount']}/{item['potentialTarget']}" if item.get("potentialTarget") else ""),
+        }
+        if position is not None:
+            payload["slot"] = position
+        emit(payload)
 
     def record(image, title, position):
         nonlocal pending
         code, name = parse_title_text(title)
         if code in skip_set:
-            skipped_slots.add(position)
+            if position is not None:
+                skipped_slots.add(position)
+            skipped_codes.add(code)
             return
         if not code or code in seen:
             return
         flush()
         seen.add(code)
-        pending = code, name, position, pool.submit(inspect_detail_frame, image, detail_ocr, title_text=title)
+        pending = code, name, position, pool.submit(inspect_detail_frame, image.copy(), detail_ocr, title_text=title)
+
+    def record_locked_direct(code: str, position: int | None = None) -> None:
+        """Zero-click record for a card proven locked via bottom-strip cyan badge ratio."""
+        flush()
+        if not code or code in seen:
+            return
+        seen.add(code)
+        if position is not None:
+            done[position] = code
+        item = _make_locked_item(code)
+        item.pop("lockedConfirmed", None)
+        scanned.append(item)
+        payload = {
+            "type": "item",
+            "index": restored + len(scanned),
+            "startPage": start_page,
+            "item": item,
+            "message": f"已记录 {code}（底栏直判未解锁，免点击跳过）",
+        }
+        if position is not None:
+            payload["slot"] = position
+        emit(payload)
+        _log(f"zero-click locked code={code} slot={position}")
+
+    def confirm_row_first(cur_frame, cur_title, position):
+        """Immediately record & flush the first card of each row while it is still on screen.
+
+        Prevents 1-card HUD lag on row switches and retries in-place if the right-side
+        mission/bond panel was still fading in after entering detail view or closing the row picker.
+        """
+        nonlocal frame, title
+        record(cur_frame, cur_title, position)
+        flush()
+        if position in done or position in skipped_slots:
+            return
+        expected_code, _ = parse_title_text(cur_title)
+        if not expected_code or expected_code in skip_set or expected_code in seen:
+            return
+        for wait_s in (0.28, 0.45):
+            if stop_flag.is_set():
+                return
+            stop_flag.wait(wait_s)
+            if stop_flag.is_set():
+                return
+            fresh = _fresh_frame(cap, time.monotonic() - 0.05, time.monotonic() + 0.9, stop_flag)
+            if fresh is None:
+                fresh = cap.wait_frame(timeout=0.5)
+            if fresh is None or _panel_page(fresh) is not None:
+                continue
+            fresh_title = ocr.recognize(_crop_norm(fresh, BOX_DETAIL_TITLE), scale=1.7).get("text", "")
+            fresh_code, fresh_name = parse_title_text(fresh_title)
+            if fresh_code == expected_code and fresh_name:
+                use_title = fresh_title
+            elif not fresh_code:
+                use_title = cur_title
+            else:
+                # Another card is already on screen; do not overwrite the row-first slot.
+                if fresh_code != expected_code:
+                    break
+                use_title = cur_title
+            _log(f"retry row-first slot={position} code={expected_code} wait={wait_s:.2f}s")
+            record(fresh, use_title, position)
+            flush()
+            if position in done or position in skipped_slots:
+                frame, title = fresh, use_title
+                return
 
     if stop_flag.is_set():
         return
@@ -980,104 +1401,245 @@ def _walk_strip(cap, ocr, hwnd, frame, mode, max_cards, skip_set, stop_flag,
     page = 0
     panel = None
     try:
-        if expanded:
-            page, panel = _wait_panel(cap, stop_flag)
-        elif first != "NO.1" or done:
-            page, panel = _open_panel(cap, hwnd, stop_flag)
-        if mode == "current_view":
-            start_page = target_page = page
         expected_codes = catalog[start_page * 24:]
-        deferred = {p for p in range(start_page, target_page)
-                    if any(i not in done for i in range(p * 24, (p + 1) * 24))}
-        def accounted(slot):
-            return slot in done or slot in skipped_slots
-
-        def destinations():
-            p = target_page
-            while p < _DETECTED_PANEL_PAGES:
-                yield p
-                p += 1
-            if deferred:
-                emit({"type": "status", "message": "已到末页，回查未核实的卡位"})
-                yield from sorted(deferred, reverse=True)
-
-        for destination in destinations():
-            if len(seen) >= max_cards or stop_flag.is_set():
-                break
-            if page != destination and panel is None:
-                opened, panel = _open_panel(cap, hwnd, stop_flag)
-                if opened != page:
-                    raise RuntimeError("图鉴页码变化，已停止翻页")
-            while page != destination:
-                direction = 1 if page < destination else -1
-                page, panel = _change_panel_page(cap, hwnd, stop_flag, page, direction)
-            for row in ROW_ORDER:
-                if len(seen) >= max_cards or stop_flag.is_set():
+        # Fast Detail-Strip Continuous Sweep (absorbed from AzurAssistant):
+        # Stay on detail view, drag bottom strip directly without 27x panel open/close animations,
+        # zero-click skip locked & already-graduated cards, and fall back to panel only if anything is missed!
+        if (
+            not expanded
+            and not done
+            and mode != "resume"
+            and first == "NO.1"
+            and len(detect_bottom_strip_cards(frame)) >= 2
+        ):
+            title = initial
+            confirm_row_first(frame, initial, 0)
+            current, _ = parse_title_text(title)
+            _log(f"fast-strip start first={current} recorded={0 in done}")
+            no_progress_advances = 0
+            consecutive_anomalies = 0
+            strip_reached_end = False
+            while not stop_flag.is_set() and len(seen) < max_cards:
+                if _panel_page(frame) is not None:
                     break
-                base = page * 24 + row * 8
-                if all(accounted(base + slot) for slot in range(8)):
+                visible = read_visible_strip_cards(frame, ocr)
+                if not visible:
+                    consecutive_anomalies += 1
+                    if consecutive_anomalies >= 2:
+                        break
+                    stop_flag.wait(0.18)
+                    fresh = cap.wait_frame(timeout=0.5)
+                    if fresh is not None:
+                        frame = fresh
                     continue
-                if panel is None and page == 0 and row == 0 and not done and page not in deferred:
-                    title, origin, count = initial, FIRST_CARD_X, 8
-                else:
-                    if panel is None:
-                        opened, panel = _open_panel(cap, hwnd, stop_flag)
-                        if opened != page:
-                            raise RuntimeError(f"展开后页码变化，预期第 {page+1} 页，实际第 {opened+1} 页")
-                    count = _row_size(panel, row)
-                    if not count:
-                        _log(f"empty page={page+1} row={row+1}")
-                        continue
-                    if all(accounted(base + slot) for slot in range(count)):
-                        continue
-                    selected, panel = _select_row(cap, ocr, hwnd, stop_flag, panel, row, count, page)
-                    if selected is None:
-                        deferred.add(page)
-                        emit({"type": "status", "message": f"第 {page+1} 页第 {row+1} 行未核实，先扫其他行"})
-                        continue
-                    frame, title, origin = selected
-                current, _ = parse_title_text(title)
-                if base in done and current != done[base]:
-                    raise RuntimeError("当前行首张与保存的断点不符，请检查图鉴筛选后继续")
-                record(frame, title, base)
-                _log(f"page={page+1} row={row+1} count={count} first={current} origin={origin:.3f}")
-                # Only a confirmed detail title may skip a completed card. A clipped
-                # strip label can drop the A/B suffix or belong to the adjacent slot.
-                for slot in range(1, count):
+                before_progress = len(seen) + len(skipped_codes)
+                for card in visible:
                     if stop_flag.is_set() or len(seen) >= max_cards:
                         break
-                    if accounted(base + slot):
+                    c_code = card.get("code")
+                    if c_code and (c_code in seen or c_code in skipped_codes):
                         continue
-                    x = origin + slot * STRIP_CARD_STEP_X
-                    if x > 0.85:
-                        raise RuntimeError("卡片超出详情条，已停止点击")
-                    x = min(x, 0.814)
-                    for attempt, timeout in enumerate((0.85, 2.75)):
+                    if card["unlocked"] is False and _is_safe_zero_click_code(c_code, catalog_set, seen, skip_set):
+                        record_locked_direct(c_code)
+                        consecutive_anomalies = 0
+                        continue
+                    if (
+                        c_code in skip_set
+                        and card["unlocked"] is True
+                        and _is_safe_zero_click_code(c_code, catalog_set, seen, skip_set)
+                    ):
+                        skipped_codes.add(c_code)
+                        _log(f"zero-click skip graduated code={c_code}")
+                        consecutive_anomalies = 0
+                        continue
+                    cx = min(max(card["centerX"], 0.185), 0.818)
+                    clicked_ok = False
+                    for attempt, timeout in enumerate((1.10, 2.40)):
                         rect = _check_focus(cap, hwnd, stop_flag)
                         if attempt:
-                            click_client(rect, x * rect[2], STRIP_CARD_Y * rect[3])
+                            click_client(rect, cx * rect[2], STRIP_CARD_Y * rect[3])
                         else:
-                            _tap_card(rect, x, STRIP_CARD_Y)
+                            _tap_card(rect, cx, STRIP_CARD_Y)
                         result = _read_changed_card(cap, ocr, current, stop_flag, timeout)
                         if result is None:
                             continue
                         frame, title = result
                         current, _ = parse_title_text(title)
-                        if current in seen:
-                            _log(f"duplicate code={current} at slot={slot+1}, retry={attempt}")
-                            continue
-                        _log(f"page={page+1} row={row+1} slot={slot+1} code={current} retry={attempt}")
-                        record(frame, title, base + slot)
+                        if current in seen or current in skipped_codes:
+                            clicked_ok = True
+                            break
+                        _log(f"fast-strip code={current} cx={cx:.3f} retry={attempt}")
+                        record(frame, title, None)
+                        clicked_ok = True
                         break
+                    if clicked_ok:
+                        consecutive_anomalies = 0
                     else:
-                        _log(f"unconfirmed page={page+1} row={row+1} slot={slot+1}")
+                        consecutive_anomalies += 1
+                        _log(f"fast-strip unconfirmed cx={cx:.3f} code_hint={c_code} anomalies={consecutive_anomalies}")
+                        if consecutive_anomalies >= 2:
+                            break
                 flush()
-                if any(not accounted(base + slot) for slot in range(count)):
-                    deferred.add(page)
-            if reached_end or len(seen) >= max_cards or stop_flag.is_set():
-                break
-        else:
-            reached_end = True
+                if consecutive_anomalies >= 2 or stop_flag.is_set() or len(seen) >= max_cards:
+                    break
+                if len(seen) + len(skipped_codes) > before_progress:
+                    no_progress_advances = 0
+                else:
+                    no_progress_advances += 1
+                    if no_progress_advances >= 2:
+                        strip_reached_end = True
+                        break
+                moved, frame = _advance_bottom_strip(cap, ocr, hwnd, frame, stop_flag)
+                if not moved:
+                    no_progress_advances += 1
+                    if no_progress_advances >= 2:
+                        strip_reached_end = True
+                        break
+            missing_after_strip = [c for c in expected_codes if c not in seen and c not in skip_set]
+            _log(
+                f"fast-strip finished end={strip_reached_end} seen={len(seen)} "
+                f"skipped={len(skipped_codes)} missing={len(missing_after_strip)} anomalies={consecutive_anomalies}"
+            )
+            if (
+                stop_flag.is_set()
+                or len(seen) >= max_cards
+                or (strip_reached_end and not missing_after_strip and not unresolved)
+            ):
+                reached_end = strip_reached_end or (not missing_after_strip and bool(catalog))
+                # Done without opening the panel at all!
+                panel = None
+                expected_codes = catalog[start_page * 24:]
+                # Skip panel loop cleanly
+                page = _DETECTED_PANEL_PAGES
+            else:
+                emit({"type": "status", "message": f"底栏直扫已核实 {len(seen)} 条，正在展开图鉴复核剩余缺漏..."})
+                page, panel = _open_panel(cap, hwnd, stop_flag)
+
+        if page < _DETECTED_PANEL_PAGES:
+            if expanded:
+                page, panel = _wait_panel(cap, stop_flag)
+            elif panel is None and (first != "NO.1" or done):
+                page, panel = _open_panel(cap, hwnd, stop_flag)
+            if mode == "current_view":
+                start_page = target_page = page
+            expected_codes = catalog[start_page * 24:]
+            deferred = {p for p in range(start_page, target_page)
+                        if any(i not in done for i in range(p * 24, (p + 1) * 24))}
+            def accounted(slot):
+                return slot in done or slot in skipped_slots
+
+            def destinations():
+                p = target_page
+                while p < _DETECTED_PANEL_PAGES:
+                    yield p
+                    p += 1
+                if deferred:
+                    emit({"type": "status", "message": "已到末页，回查未核实的卡位"})
+                    yield from sorted(deferred, reverse=True)
+
+            for destination in destinations():
+                if len(seen) >= max_cards or stop_flag.is_set():
+                    break
+                if page != destination and panel is None:
+                    opened, panel = _open_panel(cap, hwnd, stop_flag)
+                    if opened != page:
+                        raise RuntimeError("图鉴页码变化，已停止翻页")
+                while page != destination:
+                    direction = 1 if page < destination else -1
+                    page, panel = _change_panel_page(cap, hwnd, stop_flag, page, direction)
+                for row in ROW_ORDER:
+                    if len(seen) >= max_cards or stop_flag.is_set():
+                        break
+                    base = page * 24 + row * 8
+                    if all(accounted(base + slot) for slot in range(8)):
+                        continue
+                    if panel is None and page == 0 and row == 0 and not done and page not in deferred:
+                        title, origin, count = initial, FIRST_CARD_X, 8
+                    else:
+                        if panel is None:
+                            opened, panel = _open_panel(cap, hwnd, stop_flag)
+                            if opened != page:
+                                raise RuntimeError(f"展开后页码变化，预期第 {page+1} 页，实际第 {opened+1} 页")
+                        count = _row_size(panel, row)
+                        if not count:
+                            _log(f"empty page={page+1} row={row+1}")
+                            continue
+                        if all(accounted(base + slot) for slot in range(count)):
+                            continue
+                        selected, panel = _select_row(cap, ocr, hwnd, stop_flag, panel, row, count, page)
+                        if selected is None:
+                            deferred.add(page)
+                            emit({"type": "status", "message": f"第 {page+1} 页第 {row+1} 行未核实，先扫其他行"})
+                            continue
+                        frame, title, origin = selected
+                    current, _ = parse_title_text(title)
+                    if mode == "resume" and base in done and current != done[base]:
+                        raise RuntimeError("当前行首张与保存的断点不符，请检查图鉴筛选后继续")
+                    confirm_row_first(frame, title, base)
+                    _log(f"page={page+1} row={row+1} count={count} first={current} origin={origin:.3f} recorded={base in done}")
+                    row_strip_cards = read_visible_strip_cards(frame, ocr)
+                    for slot in range(1, count):
+                        if stop_flag.is_set() or len(seen) >= max_cards:
+                            break
+                        if accounted(base + slot):
+                            continue
+                        x_est = origin + slot * STRIP_CARD_STEP_X
+                        if x_est > 0.85:
+                            raise RuntimeError("卡片超出详情条，已停止点击")
+                        matched_card = None
+                        for sc in row_strip_cards:
+                            if abs(sc["centerX"] - x_est) <= 0.032:
+                                matched_card = sc
+                                break
+                        if matched_card is not None:
+                            m_code = matched_card.get("code")
+                            if m_code and m_code in seen:
+                                done[base + slot] = m_code
+                                continue
+                            if (
+                                matched_card["unlocked"] is False
+                                and _is_safe_zero_click_code(m_code, catalog_set, seen, skip_set)
+                            ):
+                                record_locked_direct(m_code, base + slot)
+                                continue
+                            if (
+                                m_code in skip_set
+                                and matched_card["unlocked"] is True
+                                and _is_safe_zero_click_code(m_code, catalog_set, seen, skip_set)
+                            ):
+                                skipped_slots.add(base + slot)
+                                skipped_codes.add(m_code)
+                                _log(f"zero-click skip graduated page={page+1} row={row+1} slot={slot+1} code={m_code}")
+                                continue
+                            x = min(max(matched_card["centerX"], 0.185), 0.818)
+                        else:
+                            x = min(x_est, 0.814)
+                        for attempt, timeout in enumerate((1.10, 2.50)):
+                            rect = _check_focus(cap, hwnd, stop_flag)
+                            if attempt:
+                                click_client(rect, x * rect[2], STRIP_CARD_Y * rect[3])
+                            else:
+                                _tap_card(rect, x, STRIP_CARD_Y)
+                            result = _read_changed_card(cap, ocr, current, stop_flag, timeout)
+                            if result is None:
+                                continue
+                            frame, title = result
+                            current, _ = parse_title_text(title)
+                            if current in seen:
+                                _log(f"duplicate code={current} at slot={slot+1}, retry={attempt}")
+                                continue
+                            _log(f"page={page+1} row={row+1} slot={slot+1} code={current} retry={attempt}")
+                            record(frame, title, base + slot)
+                            break
+                        else:
+                            _log(f"unconfirmed page={page+1} row={row+1} slot={slot+1}")
+                    flush()
+                    if any(not accounted(base + slot) for slot in range(count)):
+                        deferred.add(page)
+                if reached_end or len(seen) >= max_cards or stop_flag.is_set():
+                    break
+            else:
+                reached_end = True
     except InterruptedError:
         if not stop_flag.is_set():
             raise

@@ -24,8 +24,18 @@ class RouteSafetyController:
         ctx.teleport_ok = False
         ctx.teleport_pose = None
         ctx.start_aligned = False
+        resume_beacon = getattr(ctx, "resume_beacon_id", None)
+        resume_seg_idx = getattr(ctx, "resume_segment_index", None)
+        ctx.resume_beacon_id = None
+        ctx.resume_segment_index = None
+        anchor_label = resume_beacon or task.route.start_teleport_id
+        task._emit("start_align", anchor=anchor_label, region=task.route.region,
+                   message=f"直接打开地图传送至 {task.route.region} 起点信标 {anchor_label or ''}".strip())
         handler = task.start_teleport_handler
-        task._emit("start_align", anchor=task.route.start_teleport_id, region=task.route.region)
+        if resume_beacon and getattr(task, "beacon_teleport_handler", None) is not None:
+            def _resume_handler(pose, _bid=str(resume_beacon)):
+                return task.beacon_teleport_handler(_bid, pose)
+            handler = _resume_handler
         if handler is not None:
             try:
                 outcome = handler(ctx.pose)
@@ -33,6 +43,8 @@ class RouteSafetyController:
                 if getattr(outcome, "reason", "") == "dry_run":
                     ctx.teleport_ok = True
                 ctx.expected_anchor = getattr(outcome, "beacon", None)
+                if ctx.teleport_ok and resume_seg_idx is not None and hasattr(task, "v2") and hasattr(task.v2, "_teleported_segments"):
+                    task.v2._teleported_segments.add((task.navigator.rounds_completed, int(resume_seg_idx)))
             except Exception as exc:
                 import traceback
                 task._emit("start_align", stage="exception", reason=type(exc).__name__,
@@ -40,6 +52,17 @@ class RouteSafetyController:
                 task._blackbox("start_teleport_exception", {"error": str(exc)})
         if ctx.teleport_ok:
             ctx.pose = ctx.teleport_pose
+            # Reset any stale flight climb debt / unstick timers carried from before teleporting.
+            nav = getattr(task, "navigator", None)
+            if nav is not None:
+                nav._altitude_debt_sec = 0.0
+                nav._descend_until = 0.0
+                nav._low_floor_hop_until = 0.0
+                nav._fly_clearance_until = 0.0
+                nav._fly_backoff_until = 0.0
+                nav._fly_tried_clearance = False
+                nav._fly_backoff_edge = None
+                nav._unplanned_climb_sec = 0.0
             # Always approach waypoint zero, even if a later leg loops near the beacon.
             ctx.rejoin_on_locate = False
             ctx.start_aligned = ctx.expected_anchor is None
@@ -85,6 +108,8 @@ class RouteSafetyController:
             hold = max(hold, min(1.5, float(mount_cfg.get("ascend_hold_sec", 1.0))))
             action_name = "climb_over"
         task._emit("escape", level=1, action=action_name, round=task.navigator.rounds_completed + 1, hold=round(hold, 2))
+        if hasattr(task, "optimizer"):
+            task.optimizer.record_escape(action_name, hold_sec=hold, now=task.clock())
         task._save(ctx, "RUNNING", force=True, extra={"escape": action_name, "escapeLevel": 1})
         try:
             task.backend.tap_key(stuck["jump_key"], hold=hold)
@@ -115,37 +140,78 @@ class RouteSafetyController:
             pass
         task._held_strafe = key
         hold_sec = float(stuck["strafe_hold_sec"])
+        now = task.clock()
+        self._fly_escape_stages = None
         if is_fly:
-            hold_sec = max(hold_sec, 0.85)
-            task._emit("escape", level=2, action="spiral_strafe_climb", key=key, round=task.navigator.rounds_completed + 1)
-            task._save(ctx, "RUNNING", force=True, extra={"escape": "spiral_strafe_climb", "escapeLevel": 2})
+            # 3-stage flying escape:
+            #   Stage 1 (0.55s): pure backoff (S) to pull clear of wall/canopy
+            #   Stage 2 (1.30s): solid SPACE hold to climb well above obstacle
+            #   Stage 3 (0.80s): side strafe + SPACE + continuous horizontal turn to circle clear
+            back_sec, climb_sec, turn_sec = 0.55, 1.30, 0.80
+            hold_sec = back_sec + climb_sec + turn_sec
+            self._fly_escape_stages = {
+                "phase": "back",
+                "key": str(key).upper(),
+                "back_until": now + back_sec,
+                "climb_until": now + back_sec + climb_sec,
+                "next_yaw_at": now + back_sec + climb_sec,
+            }
+            task._emit("escape", level=2, action="backoff_climb_turn", key=key,
+                       backSec=back_sec, climbSec=climb_sec, turnSec=turn_sec,
+                       round=task.navigator.rounds_completed + 1)
+            if hasattr(task, "optimizer"):
+                task.optimizer.record_escape("spiral_strafe_climb", hold_sec=climb_sec + 0.3, now=now)
+            task._save(ctx, "RUNNING", force=True, extra={"escape": "backoff_climb_turn", "escapeLevel": 2})
             try:
                 task.backend.key_down("S")
-                task.backend.key_down(key)
-                task.backend.key_down("SPACE")
-                task._held_fly_keys.update({"S", key, "SPACE"})
-                task.backend.move_rel(-24 if str(key).upper() == "A" else 24, 0)
-                task.navigator._altitude_debt_sec = float(getattr(task.navigator, "_altitude_debt_sec", 0.0)) + hold_sec
-                task.navigator._no_sprint_until = task.clock() + hold_sec + 2.0
+                task._held_fly_keys.add("S")
+                task.navigator._altitude_debt_sec = float(getattr(task.navigator, "_altitude_debt_sec", 0.0)) + climb_sec + 0.3
+                task.navigator._no_sprint_until = now + hold_sec + 2.0
             except Exception:
                 task._release_motion(force_all=True)
         else:
             task._emit("escape", level=2, action="strafe", round=task.navigator.rounds_completed + 1)
+            if hasattr(task, "optimizer"):
+                task.optimizer.record_escape("strafe", hold_sec=hold_sec, now=now)
             task._save(ctx, "RUNNING", force=True, extra={"escape": "strafe", "escapeLevel": 2})
             try:
                 task.backend.key_down(key)
             except Exception:
                 task._release_motion(force_all=True)
-        ctx.escape_done_at = task.clock() + hold_sec
+        ctx.escape_done_at = now + hold_sec
 
     def strafe_tick(self, ctx: RouteContext) -> str | None:
-        if self.task.clock() >= ctx.escape_done_at:
+        now = self.task.clock()
+        if now >= ctx.escape_done_at:
+            self._fly_escape_stages = None
             self.task._release_motion()
-            self.task.navigator.reset_progress(ctx.pose, self.task.clock())
+            self.task.navigator.reset_progress(ctx.pose, now)
             return "follow"
+        st = getattr(self, "_fly_escape_stages", None)
+        if st is not None:
+            task = self.task
+            try:
+                if st["phase"] == "back" and now >= st["back_until"]:
+                    task.backend.key_up("S")
+                    task._held_fly_keys.discard("S")
+                    task.backend.key_down("SPACE")
+                    task._held_fly_keys.add("SPACE")
+                    st["phase"] = "climb"
+                elif st["phase"] == "climb" and now >= st["climb_until"]:
+                    side = st["key"]
+                    task.backend.key_down(side)
+                    task._held_fly_keys.add(side)
+                    st["phase"] = "turn"
+                if st["phase"] == "turn" and now >= st["next_yaw_at"]:
+                    st["next_yaw_at"] = now + 0.12
+                    dx = -30 if st["key"] == "A" else 30
+                    task.backend.move_rel(dx, 0)
+            except Exception:
+                task._release_motion(force_all=True)
         return None
 
     def strafe_exit(self, ctx: RouteContext) -> None:
+        self._fly_escape_stages = None
         self.task._release_motion()
 
     def strafe_timeout(self, ctx: RouteContext) -> str:
@@ -172,6 +238,8 @@ class RouteSafetyController:
 
     def teleport_enter(self, ctx: RouteContext) -> None:
         task = self.task
+        if hasattr(task, "optimizer"):
+            task.optimizer.record_escape("teleport", now=task.clock())
         task._release_motion()
         task.backend.keyguard.release_all()
         to_start = bool(ctx.teleport_to_start) and getattr(task, "start_teleport_handler", None) is not None
@@ -225,6 +293,14 @@ class RouteSafetyController:
                             task.locator.reset()
                         task.navigator.index = t_start_wp
                         task.navigator._escape_level = 0
+                        task.navigator._altitude_debt_sec = 0.0
+                        task.navigator._descend_until = 0.0
+                        task.navigator._low_floor_hop_until = 0.0
+                        task.navigator._fly_clearance_until = 0.0
+                        task.navigator._fly_backoff_until = 0.0
+                        task.navigator._fly_tried_clearance = False
+                        task.navigator._fly_backoff_edge = None
+                        task.navigator._unplanned_climb_sec = 0.0
                         if hasattr(task.navigator, "stuck_detector"):
                             task.navigator.stuck_detector.reset()
                         progress = getattr(task.navigator, "progress", None)

@@ -16,7 +16,19 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 ARCHIVE = "https://promilia.wiki"
 BWIKI = "https://wiki.biligame.com/ap/api.php"
 REGIONS = {"新芽山谷": "xysg", "弗利斯城邦": "fls", "弗利斯": "fls", "夏露露村": "xll"}
-SCOPES = {"character": ("hero", "soulessence"), "equipment": ("equipment",), "kibo": ("pet",)}
+SCOPES = {
+    "character": ("hero", "soulessence"),
+    "equipment": ("equipment",),
+    "kibo": ("pet",),
+    "mount": ("pet",),
+    "map": ("map",),
+}
+MOUNT_MODE_NAMES = ("陆行", "飞行", "游泳")
+SIZE_NORMALIZE = {"小": "小型", "中": "中型", "大": "大型", "超大": "超大型"}
+MOUNT_EXTRA_ALIASES = {
+    "500185": ["圣彩灵蝶"],
+    "500360": ["夜幕"],
+}
 
 
 def allowed_url(url: str) -> bool:
@@ -24,7 +36,7 @@ def allowed_url(url: str) -> bool:
     host = parsed.hostname or ""
     return (parsed.scheme == "https" and parsed.port in (None, 443)
             and parsed.username is None and parsed.password is None
-            and (host in ("promilia.wiki", "wiki.biligame.com", "patchwiki.biligame.com")
+            and (host in ("promilia.wiki", "static.promilia.wiki", "wiki.biligame.com", "patchwiki.biligame.com")
                  or host.endswith(".hdslb.com")))
 
 
@@ -249,17 +261,370 @@ def merge_kibos(old: dict, primary: list[dict], rows: list[dict], today: str) ->
     return {**old, "updatedAt": today, "totalSpecies": len(by_id), "items": list(by_id.values())}
 
 
-def run(scope: str, out: Path, bundled_kibo: Path | None) -> dict:
+def _split_cn_list(text: str) -> list[str]:
+    return [x.strip() for x in re.split(r"[、,，/]", text or "") if x.strip()]
+
+
+def _is_rideable_pet(item: dict) -> bool:
+    ride = (item.get("facets") or {}).get("骑乘类型") or []
+    if not ride:
+        return False
+    return any(str(r).strip() not in ("", "不可骑乘", "无") for r in ride)
+
+
+def build_mount_entry(pet: dict, detail: dict) -> dict | None:
+    """Extract a MountEntry compatible with public/mounts.json from promilia.wiki pet detail."""
+    ecology = detail.get("petEcology") or {}
+    mount = ecology.get("mount") or {}
+    if not mount:
+        return None
+    attrs = {a.get("label"): a.get("value") for a in (detail.get("attributes") or []) if isinstance(a, dict)}
+    acquisition = detail.get("petAcquisition") or {}
+    display = mount.get("displaySpeed") or {}
+    by_mode = display.get("byMode") or {}
+    base_attr = display.get("baseAttribute")
+    fallback_base = round(float(base_attr) / 100.0, 2) if base_attr else None
+
+    modes: dict[str, dict] = {}
+    for mode, value in by_mode.items():
+        if not isinstance(value, dict):
+            continue
+        cruise = value.get("cruise")
+        base = round(float(cruise) * 100.0, 2) if cruise is not None else fallback_base
+        modes[mode] = {"min": value.get("min"), "max": value.get("max"), "base": base}
+    if not modes and (display.get("min") is not None or display.get("max") is not None or fallback_base is not None):
+        modes["滑翔"] = {"min": display.get("min"), "max": display.get("max"), "base": fallback_base}
+    if not modes:
+        return None
+
+    run_s = modes.get("陆行", {}).get("base")
+    fly_s = modes.get("飞行", {}).get("base")
+    swim_s = modes.get("游泳", {}).get("base")
+    glide_s = modes.get("滑翔", {}).get("base")
+    moves = [m for m in MOUNT_MODE_NAMES if m in modes] or list(modes.keys())
+    if glide_s is not None and fly_s is None:
+        fly_s = glide_s
+
+    evo_nodes = [
+        {"id": n.get("id"), "name": n.get("name"), "stage": n.get("stage")}
+        for n in ((acquisition.get("evolution") or {}).get("nodes") or [])
+        if isinstance(n, dict)
+    ]
+    evolves_from = [
+        {"name": x.get("name"), "level": x.get("requiredLevel")}
+        for x in ((acquisition.get("evolvesFrom")) or (ecology.get("acquisition") or {}).get("evolvesFrom") or [])
+        if isinstance(x, dict)
+    ]
+    if not evolves_from and evo_nodes:
+        idx = next((i for i, n in enumerate(evo_nodes) if n.get("id") == detail.get("id")), None)
+        if idx is not None and idx > 0:
+            evolves_from = [{"name": evo_nodes[idx - 1].get("name"), "level": None}]
+
+    sources = [
+        {"kind": s.get("kind"), "title": s.get("title")}
+        for s in (acquisition.get("sources") or [])
+        if isinstance(s, dict) and s.get("kind")
+    ]
+    maps = list(dict.fromkeys(
+        loc.get("mapName") for loc in (acquisition.get("locations") or [])
+        if isinstance(loc, dict) and loc.get("mapName")
+    ))
+    traits = [
+        {"name": t.get("title"), "desc": t.get("body")}
+        for t in (detail.get("petTraits") or [])
+        if isinstance(t, dict) and t.get("title")
+    ]
+    skill = None
+    if isinstance(mount.get("skill"), dict) and mount["skill"].get("name"):
+        skill = {"name": mount["skill"].get("name"), "desc": mount["skill"].get("description") or ""}
+
+    speed_values = [
+        v[k] for v in modes.values() for k in ("min", "max") if v.get(k) is not None
+    ]
+    pid = str(detail.get("id") or pet.get("id") or "")
+    title = str(detail.get("title") or pet.get("title") or "")
+    aliases = [n["name"] for n in evo_nodes if n.get("name") and n["name"] != title]
+    aliases.extend(MOUNT_EXTRA_ALIASES.get(pid, []))
+
+    no_text = str(attrs.get("图鉴编号") or pet.get("iconographyNumber") or "").replace("NO.", "").strip()
+    m_no = re.match(r"(\d+)", no_text)
+    no_val = int(m_no.group(1)) if m_no else None
+    elems = (pet.get("facets") or {}).get("元素") or _split_cn_list(str(attrs.get("元素") or ""))
+
+    return {
+        "id": pid,
+        "name": title,
+        "no": no_val,
+        "element": elems,
+        "race": str(attrs.get("种族") or ""),
+        "stage": str(attrs.get("阶段") or ""),
+        "size": str(attrs.get("体型") or ""),
+        "role": str(attrs.get("标签") or ""),
+        "height": str(attrs.get("身高") or ""),
+        "homestead": _split_cn_list(str(attrs.get("家园工种") or "")),
+        "traits": traits,
+        "moves": moves,
+        "modes": modes,
+        "run": run_s,
+        "fly": fly_s,
+        "swim": swim_s,
+        "glide": glide_s,
+        "speedMin": min(speed_values) if speed_values else None,
+        "speedMax": max(speed_values) if speed_values else None,
+        "fixed": bool(mount.get("fixedSpeed")),
+        "skill": skill,
+        "acquisition": {
+            "catchable": bool((ecology.get("acquisition") or {}).get("catchable")),
+            "maps": maps,
+            "sources": sources,
+            "evolvesFrom": evolves_from,
+        },
+        "evolution": evo_nodes,
+        "aliases": list(dict.fromkeys(aliases)),
+    }
+
+
+def merge_mounts(baseline: dict, primary: list[dict], details_by_id: dict[str, dict], today: str) -> dict | None:
+    mounts: list[dict] = []
+    seen_ids: set[str] = set()
+    for pet in primary:
+        pid = str(pet.get("id") or "")
+        detail = details_by_id.get(pid)
+        if not detail:
+            continue
+        entry = build_mount_entry(pet, detail)
+        if entry is not None:
+            mounts.append(entry)
+            seen_ids.add(pid)
+    # Preserve any baseline mounts whose detail temporarily failed to fetch
+    for old in baseline.get("mounts", []) if isinstance(baseline, dict) else []:
+        if isinstance(old, dict) and str(old.get("id") or "") not in seen_ids:
+            mounts.append(old)
+    if not mounts:
+        return None
+    mounts.sort(key=lambda m: (-(m.get("speedMax") or 0), m.get("no") or 9999, m.get("name") or ""))
+    return {
+        "generatedAt": today,
+        "source": "promilia.wiki（星原档案室 · 客户端详情实时同步）",
+        "sourceUrl": f"{ARCHIVE}/pet",
+        "clientVersion": str(baseline.get("clientVersion") or "live"),
+        "speedNote": str(baseline.get("speedNote") or "Lv.1 / 饱腹充足面板值；野生抓捕随机 ×0.92~1.10（30 档）"),
+        "ratioMin": baseline.get("ratioMin", 0.92),
+        "ratioMax": baseline.get("ratioMax", 1.1),
+        "bands": baseline.get("bands", 30),
+        "baseSpeed": baseline.get("baseSpeed", 650),
+        "mounts": mounts,
+    }
+
+
+def merge_homestead(baseline: dict, primary: list[dict], details_by_id: dict[str, dict], today: str) -> dict | None:
+    """Merge live promilia.wiki petEcology (labor/talents/ranch) into homestead-kibos.json while keeping curves."""
+    old_kibos = baseline.get("kibos", []) if isinstance(baseline, dict) else []
+    by_id: dict[str, dict] = {}
+    by_codex: dict[str, str] = {}
+    for row in old_kibos:
+        if not isinstance(row, dict):
+            continue
+        rid = str(row.get("id") or "")
+        if rid:
+            by_id[rid] = dict(row)
+            cno = codex_number(row.get("codex", ""))
+            if cno:
+                by_codex[cno] = rid
+
+    updated_any = False
+    for pet in primary:
+        pid = str(pet.get("id") or "")
+        detail = details_by_id.get(pid)
+        if not detail:
+            continue
+        ecology = detail.get("petEcology") or {}
+        attrs = {a.get("label"): a.get("value") for a in (detail.get("attributes") or []) if isinstance(a, dict)}
+        cno_norm = codex_number(pet.get("iconographyNumber") or attrs.get("图鉴编号") or "")
+        key = pid if pid in by_id else by_codex.get(cno_norm, pid)
+        prev = by_id.get(key) or {}
+
+        scores: dict[str, int] = {}
+        for lb in ecology.get("labor") or []:
+            if isinstance(lb, dict) and lb.get("name") and lb.get("max") is not None:
+                try:
+                    scores[str(lb["name"])] = int(round(float(lb["max"])))
+                except (TypeError, ValueError):
+                    pass
+        if not scores and prev.get("scores"):
+            scores = dict(prev["scores"])
+
+        talent_names = [
+            str(t["name"]).strip()
+            for t in (ecology.get("talentPools") or [])
+            if isinstance(t, dict) and t.get("name")
+        ]
+        talents_str = " / ".join(dict.fromkeys(talent_names)) if talent_names else prev.get("talents")
+
+        ranch_parts = []
+        for r in ecology.get("ranch") or []:
+            if isinstance(r, dict) and r.get("name"):
+                sec = r.get("intervalSeconds")
+                ranch_parts.append(f"{r['name']}({int(sec)}s)" if sec else str(r["name"]))
+        product_str = " / ".join(ranch_parts) if ranch_parts else prev.get("product")
+
+        raw_size = str(attrs.get("体型") or "").strip()
+        norm_size = SIZE_NORMALIZE.get(raw_size, raw_size or prev.get("size"))
+        elems = (pet.get("facets") or {}).get("元素") or _split_cn_list(str(attrs.get("元素") or ""))
+        elem_str = "/".join(elems) if elems else prev.get("element")
+        codex_plain = cno_norm.replace("NO.", "") if cno_norm else str(prev.get("codex") or "")
+
+        by_id[key] = {
+            "codex": codex_plain,
+            "id": key,
+            "name": str(detail.get("title") or pet.get("title") or prev.get("name") or ""),
+            "element": elem_str,
+            "race": str(attrs.get("种族") or prev.get("race") or ""),
+            "stage": str(attrs.get("阶段") or prev.get("stage") or ""),
+            "tier": prev.get("tier"),
+            "evo": prev.get("evo"),
+            "size": norm_size,
+            "jobCount": len(scores),
+            "jobSummary": " / ".join(f"{k} {v}" for k, v in scores.items()) if scores else prev.get("jobSummary"),
+            "scores": scores,
+            "talentCount": len(talent_names) if talent_names else prev.get("talentCount"),
+            "talents": talents_str,
+            "customNote": prev.get("customNote"),
+            "product": product_str,
+            "appetite": prev.get("appetite"),
+            "speed": prev.get("speed"),
+            "official": prev.get("official"),
+        }
+        updated_any = True
+
+    if not updated_any or not by_id:
+        return None
+    kibos_sorted = sorted(
+        by_id.values(),
+        key=lambda r: (
+            int(re.match(r"(\d+)", str(r.get("codex") or "9999")).group(1))
+            if re.match(r"(\d+)", str(r.get("codex") or "")) else 9999,
+            str(r.get("codex") or ""),
+            str(r.get("name") or ""),
+        ),
+    )
+    return {
+        **baseline,
+        "generatedAt": today,
+        "source": "promilia.wiki（星原档案室实时同步）+ NGA bbs.nga.cn/read.php?tid=48013187 曲线",
+        "kibos": kibos_sorted,
+    }
+
+
+def sync_map_registry(out: Path, today: str) -> dict:
+    """Directly read promilia.wiki interactive-map registry & teleports (zero third-party map tool dependency)."""
+    import base64
+    index_url = f"{ARCHIVE}/interactive-map/index.html"
+    html = read_url(index_url).decode("utf-8", "ignore")
+    m = re.search(r'src="(js/regional-map-registry[^"]+\.js)"', html)
+    if not m:
+        raise RuntimeError("未找到星原档案室地图注册表")
+    reg_js = read_url(urljoin(f"{ARCHIVE}/interactive-map/", m.group(1))).decode("utf-8", "ignore")
+    jm = re.search(r"window\.PromiliaRegionalRegistry\s*=\s*(\{.*\})", reg_js, re.S)
+    if not jm:
+        raise RuntimeError("解析星原档案室地图注册表失败")
+    registry = json.loads(jm.group(1).rstrip().rstrip(";"))
+    tc_map = {"tc-100000": "xysg", "tc-101000": "fls", "tc-200000": "xll"}
+    regions_out: dict[str, list[dict]] = {}
+    map_list: list[dict] = []
+    warnings: list[str] = []
+    total_teleports = 0
+
+    for tc_key, meta in (registry.get("maps") or {}).items():
+        if not isinstance(meta, dict):
+            continue
+        region = tc_map.get(tc_key, tc_key)
+        map_list.append({
+            "id": tc_key,
+            "region": region,
+            "name": str(meta.get("name") or region),
+            "width": int(meta.get("width") or 8192),
+            "height": int(meta.get("height") or 8192),
+            "sourcePackageVersion": str(meta.get("sourcePackageVersion") or ""),
+            "tileVersion": str((meta.get("bwiki") or {}).get("tileVersion") or ""),
+        })
+        poi_url = (meta.get("officialData") or {}).get("url")
+        if not poi_url or not allowed_url(poi_url):
+            continue
+        try:
+            poi_txt = read_url(poi_url).decode("utf-8", "ignore")
+            gm = re.search(r'"(H4sI[A-Za-z0-9+/=]+)"', poi_txt)
+            if not gm:
+                continue
+            payload = json.loads(gzip.decompress(base64.b64decode(gm.group(1))))
+            height = int(meta.get("height") or 8192)
+            offset = (8192 - height) // 2
+            pts = []
+            for pt in payload.get("points", []):
+                if not isinstance(pt, dict) or pt.get("categoryLabel") not in ("传送设施", "星脉节点"):
+                    continue
+                raw = pt.get("raw")
+                loc = pt.get("map")
+                if not isinstance(raw, dict) or not raw.get("expandId") or not isinstance(loc, dict):
+                    continue
+                lng, lat = loc.get("lng"), loc.get("lat")
+                if not isinstance(lng, (int, float)) or not isinstance(lat, (int, float)):
+                    continue
+                x, y = round(lng + offset, 1), round(height - lat + offset, 1)
+                if 0 <= x < 8192 and 0 <= y < 8192:
+                    pts.append({"name": pt.get("displayName") or "传送点", "category": pt.get("categoryLabel"), "x": x, "y": y})
+            regions_out[region] = pts
+            total_teleports += len(pts)
+        except (OSError, ValueError) as exc:
+            warnings.append(f"{meta.get('name', tc_key)} 传送点同步失败：{exc}")
+
+    write_json(out / "teleports.json", {
+        "version": 1,
+        "coordinate_space": "map_pixels",
+        "canvas_size": 8192,
+        "origin": "top_left",
+        "updatedAt": today,
+        "regions": regions_out,
+    })
+    write_json(out / "map.json", {
+        "updatedAt": today,
+        "maps": map_list,
+        "teleportCount": total_teleports,
+        "sections": {},
+    })
+    return {
+        "modules": ["map"],
+        "entries": len(map_list),
+        "teleportEntries": total_teleports,
+        "images": 0,
+        "fallbackImages": 0,
+        "missingImages": 0,
+        "warnings": warnings,
+    }
+
+
+def run(
+    scope: str,
+    out: Path,
+    bundled_kibo: Path | None = None,
+    bundled_homestead: Path | None = None,
+    bundled_mounts: Path | None = None,
+) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     root = out / "images"
     root.mkdir(exist_ok=True)
+    today = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if scope == "map":
+        return sync_map_registry(out, today)
     previous = local_json(out / f"{scope}.json")
     data = {**previous.get("sections", {})}
     warnings = []
-    today = datetime.now(timezone.utc).isoformat(timespec="seconds")
     updated = []
     counts = {"images": 0, "fallbackImages": 0, "missingImages": 0}
     pet_catalog = None
+    homestead_data = None
+    mounts_data = None
+
     for module in SCOPES[scope]:
         try:
             primary = catalog(module)
@@ -267,43 +632,81 @@ def run(scope: str, out: Path, bundled_kibo: Path | None) -> dict:
             warnings.append(f"{module} 目录读取失败：{exc}")
             continue
         old_rows = {row["id"]: row for row in data.get(module, [])}
+        target_items = [it for it in primary if _is_rideable_pet(it)] if scope == "mount" else primary
+        pet_details: dict[str, dict] = {}
 
-        def enrich(item: dict) -> tuple[dict, str | None, bool]:
+        def enrich(item: dict) -> tuple[dict, str | None, bool, dict | None]:
             row = {**old_rows.get(item["id"], {}), **compact_row(item, module)}
             detail_failed = False
+            pet_det = None
             if module == "hero":
                 try:
                     row["guide"] = guide_details(item)
                 except (OSError, ValueError):
                     detail_failed = True
+            elif module == "pet":
+                try:
+                    pet_det = read_json(f"{ARCHIVE}/content/v2/details/pet/{item['id']}.json.gz")
+                except (OSError, ValueError):
+                    try:
+                        pet_det = read_json(f"{ARCHIVE}/content/v2/details/pet/{item['id']}.json")
+                    except (OSError, ValueError):
+                        detail_failed = True
+            if scope == "mount":
+                return row, None, detail_failed, pet_det
             image, source = cache_image(root, module, item)
             if image:
                 row.update(image=image, imageSource=source)
-            return row, source, detail_failed
+            return row, source, detail_failed, pet_det
 
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(enrich, primary))
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            results = list(pool.map(enrich, target_items))
         details_failed = 0
-        for row, source, detail_failed in results:
+        for row, source, detail_failed, pet_det in results:
             old_rows[row["id"]] = row
+            if pet_det is not None:
+                pet_details[row["id"]] = pet_det
             counts["images"] += int(bool(source))
             counts["fallbackImages"] += int(source == "bwiki")
-            counts["missingImages"] += int(not row.get("image"))
+            counts["missingImages"] += int(scope != "mount" and not row.get("image"))
             details_failed += int(detail_failed)
         if details_failed:
-            warnings.append(f"{details_failed} 个角色攻略保留旧资料")
+            label = "角色攻略" if module == "hero" else "奇波家园/坐骑详情"
+            warnings.append(f"{details_failed} 条{label}保留旧资料")
         data[module] = list(old_rows.values())
         if module == "pet":
-            baseline = kibo_baseline(local_json(bundled_kibo), local_json(out / "kibo-catalog.json"))
-            pet_catalog = merge_kibos(baseline, primary, data[module], today)
+            if scope == "kibo":
+                baseline = kibo_baseline(local_json(bundled_kibo), local_json(out / "kibo-catalog.json"))
+                pet_catalog = merge_kibos(baseline, primary, data[module], today)
+                home_base = local_json(out / "homestead-kibos.json") or local_json(bundled_homestead)
+                if home_base:
+                    homestead_data = merge_homestead(home_base, primary, pet_details, today)
+            mount_base = local_json(out / "mounts.json") or local_json(bundled_mounts)
+            mounts_data = merge_mounts(mount_base or {}, primary, pet_details, today)
         updated.append(module)
 
     if not updated:
         raise RuntimeError("；".join(warnings) or "没有可更新的目录")
     if pet_catalog is not None:
         write_json(out / "kibo-catalog.json", pet_catalog)
+    if homestead_data is not None:
+        write_json(out / "homestead-kibos.json", homestead_data)
+    if mounts_data is not None:
+        write_json(out / "mounts.json", mounts_data)
     write_json(out / f"{scope}.json", {"updatedAt": today, "sections": data})
-    return {"modules": updated, "entries": sum(len(data[m]) for m in updated), **counts, "warnings": warnings}
+    entry_count = (
+        len(mounts_data["mounts"])
+        if (scope == "mount" and mounts_data is not None)
+        else sum(len(data[m]) for m in updated)
+    )
+    return {
+        "modules": updated,
+        "entries": entry_count,
+        "homesteadEntries": len(homestead_data["kibos"]) if homestead_data else 0,
+        "mountEntries": len(mounts_data["mounts"]) if mounts_data else 0,
+        **counts,
+        "warnings": warnings,
+    }
 
 
 def main() -> None:
@@ -313,9 +716,16 @@ def main() -> None:
     parser.add_argument("--scope", required=True, choices=SCOPES)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--bundled-kibo", type=Path)
+    parser.add_argument("--bundled-homestead", type=Path)
+    parser.add_argument("--bundled-mounts", type=Path)
     args = parser.parse_args()
     try:
-        print(json.dumps(run(args.scope, args.out, args.bundled_kibo), ensure_ascii=False))
+        print(
+            json.dumps(
+                run(args.scope, args.out, args.bundled_kibo, args.bundled_homestead, args.bundled_mounts),
+                ensure_ascii=False,
+            )
+        )
     except (OSError, RuntimeError, ValueError) as exc:
         sys.exit(str(exc))
 

@@ -4,7 +4,6 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Check,
-  HelpCircle,
   Play,
   RotateCcw,
   Swords,
@@ -190,36 +189,15 @@ export function MapBossPanel({
 
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-4 overflow-hidden">
-      {/* 本任务自己的头部 */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-3.5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
-            <Swords size={20} />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-                自动刷地图Boss
-              </h1>
-              <span className="relative inline-flex items-center group/help shrink-0">
-                <HelpCircle className="w-4 h-4 text-[var(--text-muted)] group-hover/help:text-[var(--accent)] transition-colors" />
-                <span
-                  role="tooltip"
-                  className="pointer-events-none opacity-0 group-hover/help:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-56 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 shadow-lg text-left"
-                >
-                  <span className="block text-[12.5px] font-bold text-[var(--text-primary)]">
-                    自动刷地图Boss
-                  </span>
-                  <span className="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                    获取奇波经验、材料和元素微粒
-                  </span>
-                </span>
-              </span>
-            </div>
-            <p className="text-[12.5px] text-[var(--text-secondary)] tabular mt-0.5">
-              已选 {activeQueue.length} / {bossCatalog.length} 个首领 · 共 {totalPlannedKills} 次
-            </p>
-          </div>
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Swords className="w-5 h-5 text-[var(--accent)]" />
+          <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-[-0.015em]">
+            刷地图 Boss
+          </h1>
+          <span className="h-6.5 px-2.5 rounded-md bg-[var(--bg-active)] text-[var(--accent)] text-[12.5px] font-semibold inline-flex items-center tabular">
+            {activeQueue.length}/{bossCatalog.length} · {totalPlannedKills} 次
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -551,9 +529,6 @@ export function MapBossPanel({
                 </label>
               ))}
             </div>
-            <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
-              提示：主 C 请放 1 号位，辅助位放 2/3 号位（有技能就按；轮换顺序 3 → 2 → 1，1 号位站场平 A 时间为其他两位的 2 倍）。
-            </p>
           </div>
 
           {/* Execution Order Preview Strip */}

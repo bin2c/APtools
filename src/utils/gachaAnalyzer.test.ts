@@ -100,7 +100,7 @@ describe("gachaAnalyzer (lsxy-gacha & UIGF dual compatibility)", () => {
     expect(cat1.fiveStarHistory[0].itemName).toBe("佩佩");
     expect(cat1.fiveStarHistory[0].pityUsed).toBe(2);
     expect(cat1.currentPity).toBe(1);
-    expect(cat1.remainingToHardPity).toBe(79);
+    expect(cat1.remainingToHardPity).toBe(89);
 
     const cat9 = analysis.pools.find((p) => p.category.code === 9)!;
     expect(cat9.fiveStarHistory[0].itemName).toBe("红宝石");
@@ -162,14 +162,17 @@ describe("gachaAnalyzer (lsxy-gacha & UIGF dual compatibility)", () => {
     expect(evaluateGachaLuckTitle(65, expected).title).toBe("略非旅者");
     expect(evaluateGachaLuckTitle(70, expected).title).toBe("非酋");
     expect(evaluateGachaLuckTitle(78, expected).title).toBe("大非酋");
-    expect(evaluateGachaLuckTitle(null, expected, 72, 80).title).toBe("蓄力待爆");
+    expect(evaluateGachaLuckTitle(null, expected, 78, 90).title).toBe("蓄力待爆");
   });
 
-  it("uses the 58.3 expected pity for every 80-pull pool", () => {
+  it("uses 90-pull hard pity and 58.3 expected pity for standard and limited pools", () => {
     const analysis = analyzeGachaRecords([]);
     for (const pool of analysis.pools) {
-      if (pool.category.pityLimit === 80) {
+      if (pool.category.code !== 8) {
+        expect(pool.category.pityLimit).toBe(90);
         expect(pool.expectedFiveStarPity).toBe(58.3);
+      } else {
+        expect(pool.category.pityLimit).toBe(50);
       }
     }
     expect(analysis.overallExpectedFiveStarPity).toBe(58.3);

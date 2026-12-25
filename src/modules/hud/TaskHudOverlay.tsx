@@ -3,7 +3,7 @@ import { subscribeSnapshot } from "@/utils/subscribeSnapshot";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Check, Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, Check, Loader2, PauseCircle, Sparkles } from "lucide-react";
 
 interface TaskHudPayload {
   visible: boolean;
@@ -11,6 +11,71 @@ interface TaskHudPayload {
   title: string;
   detail: string;
 }
+
+type HudVisualTone = "star" | "paused" | "warning" | "running";
+
+export function classifyHudTone(hud: TaskHudPayload): HudVisualTone {
+  if (hud.taskKey === "star_alert") return "star";
+  const text = `${hud.title || ""} ${hud.detail || ""}`;
+  if (/暂停|失焦|已停止/.test(text)) return "paused";
+  if (/异常|失败|超时|重试|恢复|脱困|复核|熔断/.test(text)) return "warning";
+  return "running";
+}
+
+const TONE_STYLES: Record<
+  HudVisualTone,
+  {
+    bg: string;
+    border: string;
+    shadow: string;
+    bar: string;
+    dot: string;
+    badgeBg: string;
+    badgeText: string;
+    label: string;
+  }
+> = {
+  star: {
+    bg: "linear-gradient(135deg, rgba(44, 24, 12, 0.94), rgba(26, 20, 40, 0.92))",
+    border: "rgba(251, 191, 36, 0.85)",
+    shadow: "0 8px 28px rgba(245, 158, 11, 0.42), inset 0 2px 0 rgba(251, 191, 36, 0.9)",
+    bar: "#F59E0B",
+    dot: "bg-amber-400",
+    badgeBg: "rgba(245, 158, 11, 0.22)",
+    badgeText: "#FDE68A",
+    label: "发现星彩",
+  },
+  running: {
+    bg: "linear-gradient(135deg, rgba(14, 24, 42, 0.90), rgba(20, 36, 62, 0.86))",
+    border: "rgba(56, 189, 248, 0.72)",
+    shadow: "0 8px 24px rgba(14, 165, 233, 0.28), inset 0 2px 0 rgba(56, 189, 248, 0.92)",
+    bar: "#38BDF8",
+    dot: "bg-sky-400",
+    badgeBg: "rgba(56, 189, 248, 0.16)",
+    badgeText: "#BAE6FD",
+    label: "运行中",
+  },
+  paused: {
+    bg: "linear-gradient(135deg, rgba(46, 16, 22, 0.92), rgba(34, 15, 24, 0.90))",
+    border: "rgba(239, 68, 68, 0.82)",
+    shadow: "0 8px 24px rgba(239, 68, 68, 0.34), inset 0 2px 0 rgba(239, 68, 68, 0.95)",
+    bar: "#EF4444",
+    dot: "bg-red-500",
+    badgeBg: "rgba(239, 68, 68, 0.22)",
+    badgeText: "#FECACA",
+    label: "已暂停",
+  },
+  warning: {
+    bg: "linear-gradient(135deg, rgba(44, 30, 10, 0.92), rgba(34, 24, 12, 0.90))",
+    border: "rgba(245, 158, 11, 0.82)",
+    shadow: "0 8px 24px rgba(245, 158, 11, 0.32), inset 0 2px 0 rgba(245, 158, 11, 0.95)",
+    bar: "#F59E0B",
+    dot: "bg-amber-400",
+    badgeBg: "rgba(245, 158, 11, 0.20)",
+    badgeText: "#FDE68A",
+    label: "恢复中",
+  },
+};
 
 export function TaskHudOverlay() {
   const [pauseKey, setPauseKey] = useState("");
@@ -40,7 +105,9 @@ export function TaskHudOverlay() {
     );
   }, []);
 
-  const isStarAlert = hud.taskKey === "star_alert";
+  const tone = classifyHudTone(hud);
+  const style = TONE_STYLES[tone];
+  const isStarAlert = tone === "star";
 
   const handleConfirmStarAlert = () => {
     void invoke("acknowledge_star_alert").catch(() => {});
@@ -53,43 +120,41 @@ export function TaskHudOverlay() {
       }`}
     >
       <div
-        className="max-w-[504px] px-4 py-1.5 rounded-full border flex items-center gap-2.5"
+        className="max-w-[504px] px-4 py-1.5 rounded-full border-2 flex items-center gap-2.5 transition-colors duration-200"
         style={{
-          background: isStarAlert
-            ? "linear-gradient(135deg, rgba(44, 24, 12, 0.92), rgba(26, 20, 40, 0.90))"
-            : "linear-gradient(135deg, rgba(16, 23, 36, 0.86), rgba(26, 36, 54, 0.82))",
-          borderColor: isStarAlert
-            ? "rgba(251, 191, 36, 0.72)"
-            : "rgba(110, 168, 254, 0.45)",
-          boxShadow: isStarAlert
-            ? "0 8px 28px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.22)"
-            : "0 8px 24px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
+          background: style.bg,
+          borderColor: style.border,
+          boxShadow: style.shadow,
           backdropFilter: "blur(18px) saturate(160%)",
           color: "#F3F6FB",
         }}
       >
         <span className="relative flex h-2.5 w-2.5 shrink-0">
-          <span
-            className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-              isStarAlert ? "bg-amber-400" : "bg-sky-400"
-            }`}
-          />
-          <span
-            className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-              isStarAlert ? "bg-amber-400" : "bg-sky-400"
-            }`}
-          />
+          {tone !== "paused" && (
+            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${style.dot}`} />
+          )}
+          <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${style.dot}`} />
         </span>
-        {isStarAlert ? (
+        {tone === "star" ? (
           <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+        ) : tone === "paused" ? (
+          <PauseCircle className="w-3.5 h-3.5 text-red-400 shrink-0" />
+        ) : tone === "warning" ? (
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
         ) : (
           <Loader2 className="w-3.5 h-3.5 text-sky-300 animate-spin shrink-0" />
         )}
+        <span
+          className="px-1.5 py-0.5 rounded text-[10.5px] font-bold shrink-0"
+          style={{ backgroundColor: style.badgeBg, color: style.badgeText }}
+        >
+          {style.label}
+        </span>
         <span className="text-[13px] font-bold tracking-tight truncate min-w-0 text-white">
           {hud.title || "任务正在执行中"}
         </span>
         {hud.detail && (
-          <span className="text-[12px] text-slate-200 truncate max-w-[195px]">
+          <span className="text-[12px] text-slate-200 truncate max-w-[175px]">
             {hud.detail}
           </span>
         )}

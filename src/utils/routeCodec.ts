@@ -33,7 +33,7 @@ export interface ImportedRouteSet {
 }
 
 /**
- * Parses APBetterMap / ShinyHelper JSON, trajectory CSV (`time,region,x,y`),
+ * Parses standard route JSON, trajectory CSV (`time,region,x,y`),
  * or plain coordinate TXT (`x,y`) into normalized map-space routes.
  */
 export function parseImportedRoutes(
@@ -158,9 +158,9 @@ export function parseImportedRoutes(
 }
 
 /**
- * Serializes routes to APBetterMap / ShinyHelper compatible JSON format.
+ * Serializes routes to standard portable JSON format.
  */
-export function exportApBetterMapJson(region: RegionId, routes: RouteLine[]): string {
+export function exportRouteJson(region: RegionId, routes: RouteLine[]): string {
   return JSON.stringify(
     {
       version: 1,

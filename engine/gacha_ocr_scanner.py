@@ -9,6 +9,7 @@ pagination until the final page.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import ctypes as ct
 from ctypes import wintypes as wt
 from datetime import datetime, timedelta, timezone
@@ -66,6 +67,8 @@ USER32.WindowFromPoint.argtypes = (wt.POINT,)
 USER32.WindowFromPoint.restype = wt.HWND
 USER32.GetAncestor.argtypes = (wt.HWND, wt.UINT)
 USER32.GetAncestor.restype = wt.HWND
+USER32.SetWindowPos.argtypes = (wt.HWND, wt.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, wt.UINT)
+USER32.SetWindowPos.restype = wt.BOOL
 KERNEL32.GetCurrentThreadId.restype = wt.DWORD
 USER32.PostMessageW.argtypes = (wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 USER32.PostMessageW.restype = wt.BOOL
@@ -312,7 +315,7 @@ class ContinuousWindowCapture:
         @cap.event
         def on_frame_arrived(frame, _control):
             now_mono = time.monotonic()
-            if now_mono - last_copy[0] < 0.04:
+            if now_mono - last_copy[0] < 0.02:
                 return
             last_copy[0] = now_mono
             self.latest = (now_mono, frame.frame_buffer[:, :, :3].copy())
@@ -337,7 +340,7 @@ class ContinuousWindowCapture:
             if stop is not None and stop.is_set():
                 return None
             sample = self.latest
-            if sample is not None and (after is None or sample[0] > after) and time.monotonic() - sample[0] <= 2.0:
+            if sample is not None and (after is None or (sample[0] > after and time.monotonic() - sample[0] <= 2.0)):
                 rect = visible_client(self.hwnd)
                 frame = sample[1]
                 if rect:
@@ -704,8 +707,59 @@ def anonymous_three(row):
                recordId=f"ocr-{row['gachaType']}-{row['pulledAtUnix']}-0")
 
 
+def _recover_single_fast_row(ocr, lookup, uid, code, name, label_crop, stamp_crop, tier_hint):
+    """Recover a single uncertain row using only its two tiny cells instead of full-page OCR."""
+    name_text = ""
+    if not (COUNT_ONLY_THREES and tier_hint == 3):
+        for name_img in (
+            cv2.resize(label_crop, None, fx=2.2, fy=2.2, interpolation=cv2.INTER_CUBIC),
+            enhance_for_ocr(label_crop, scale=2.5),
+            enhance_cell_anchored(label_crop, scale=2.5, prefix="名称："),
+        ):
+            cand = " ".join(str(ln["text"]) for ln in ocr.recognize_lines(name_img)).strip()
+            if match_item_in_text(cand, lookup) is not None:
+                name_text = cand
+                break
+            if not name_text and cand:
+                name_text = cand
+
+    time_match = None
+    for time_img in (
+        enhance_for_ocr(stamp_crop, scale=2.2),
+        cv2.resize(stamp_crop, None, fx=2.2, fy=2.2, interpolation=cv2.INTER_CUBIC),
+    ):
+        cand_ts = " ".join(str(ln["text"]) for ln in ocr.recognize_lines(time_img)).strip()
+        m = TIME_RE.search(cand_ts)
+        if m:
+            time_match = m
+            break
+    if time_match is None:
+        return None
+    if COUNT_ONLY_THREES and tier_hint == 3:
+        unix, iso = parse_timestamp_match(time_match)
+        row = {
+            "uid": uid, "gachaType": code, "poolId": code * 1000 + 1,
+            "poolName": name, "stars": 3, "pulledAtUnix": unix,
+            "displayTimeUtc8": iso, "source": "ocr-scan", "rewardIndex": 0,
+        }
+        anonymous_three(row)
+        return row
+    if not name_text:
+        return None
+    rows = extract_page_records(
+        [{"text": f"{name_text} {time_match.group(0)}", "x": 0, "y": 0, "w": 1, "h": 1}],
+        lookup, uid=uid, gacha_type=code, pool_name=name,
+    )
+    if len(rows) == 1:
+        if tier_hint and rows[0]["stars"] != tier_hint:
+            # Color tier disagrees with fuzzy match -> let full-page reader double-check
+            return None
+        return rows[0]
+    return None
+
+
 def read_history_rows_fast(frame, ocr, lookup, uid, code, name):
-    """Read timestamps for merging, and names only for non-blue or uncertain rows."""
+    """Read timestamps + non-3★ names in a single batched rec-only pass, with per-row recovery."""
     rapid = getattr(ocr, "_rapid", None)
     rec = getattr(rapid, "text_rec", None) or getattr(rapid, "text_recognizer", None)
     if not callable(rec):
@@ -717,13 +771,21 @@ def read_history_rows_fast(frame, ocr, lookup, uid, code, name):
     if occupied_indices != list(range(len(occupied_indices))):
         return None
     cells = {}
+    tiers: dict[int, int | None] = {}
+    raw_crops: dict[int, tuple[np.ndarray, np.ndarray]] = {}
     for i in occupied_indices:
         y = 0.415 + i * 0.049
         label = history_crop(frame, 0.320, y, 0.545, y + 0.047)
         stamp = history_crop(frame, 0.672, y, 0.846, y + 0.047)
-        cells[i] = [stamp] if COUNT_ONLY_THREES and clearly_blue(label) else [stamp, label]
-    results = [None] * len(occupied_indices)
-    pending = occupied_indices
+        raw_crops[i] = (label, stamp)
+        tier = quick_tier(label)
+        if tier is None and (clearly_blue(label) or gray_three(label)):
+            tier = 3
+        tiers[i] = tier
+        cells[i] = [stamp] if (COUNT_ONLY_THREES and tier == 3) else [stamp, label]
+
+    results: list[dict | None] = [None] * len(occupied_indices)
+    pending = list(occupied_indices)
     for retry in (False, True):
         batch = [cell for i in pending for cell in cells[i]]
         if retry:
@@ -736,25 +798,44 @@ def read_history_rows_fast(frame, ocr, lookup, uid, code, name):
             cursor = iter(pairs)
             for i in pending:
                 stamp, confidence = next(cursor)
-                label, score = next(cursor) if len(cells[i]) == 2 else (None, 1)
-                match = TIME_RE.fullmatch(stamp.strip())
-                if score < .85 or confidence < .95 or not match:
+                label, score = next(cursor) if len(cells[i]) == 2 else (None, 1.0)
+                match = TIME_RE.search(stamp.strip())
+                if confidence < 0.82 or not match:
                     continue
                 if label is None:
                     unix, iso = parse_timestamp_match(match)
-                    results[i] = {"uid": uid, "gachaType": code, "poolId": code * 1000 + 1,
-                                  "poolName": name, "stars": 3, "pulledAtUnix": unix,
-                                  "displayTimeUtc8": iso, "source": "ocr-scan", "rewardIndex": 0}
+                    results[i] = {
+                        "uid": uid, "gachaType": code, "poolId": code * 1000 + 1,
+                        "poolName": name, "stars": 3, "pulledAtUnix": unix,
+                        "displayTimeUtc8": iso, "source": "ocr-scan", "rewardIndex": 0,
+                    }
                     anonymous_three(results[i])
                     continue
-                lines = [{"text": f"{label} {stamp}", "x": 0, "y": 0, "w": 1, "h": 1}]
+                if score < 0.72:
+                    continue
+                lines = [{"text": f"{label} {match.group(0)}", "x": 0, "y": 0, "w": 1, "h": 1}]
                 rows = extract_page_records(lines, lookup, uid=uid, gacha_type=code, pool_name=name)
                 if len(rows) == 1:
-                    results[i] = rows[0]
+                    row = rows[0]
+                    # Reject low-confidence fuzzy matches unless color tier corroborates the star rarity
+                    if score < 0.82 and tiers[i] is not None and row["stars"] != tiers[i]:
+                        continue
+                    results[i] = row
         except Exception:
             return None
         pending = [i for i in pending if results[i] is None]
         if not pending:
+            return results
+
+    # Partial recovery: if at most 2 rows missed the fast batch, fix ONLY those rows in-place
+    # instead of throwing away the whole page and running slow 2560px full-page OCR!
+    if 0 < len(pending) <= 2:
+        for i in list(pending):
+            lbl_img, ts_img = raw_crops[i]
+            rec_row = _recover_single_fast_row(ocr, lookup, uid, code, name, lbl_img, ts_img, tiers[i])
+            if rec_row is not None:
+                results[i] = rec_row
+        if all(r is not None for r in results):
             return results
     return None
 
@@ -894,18 +975,23 @@ class _Input(ct.Structure):
     _fields_ = [("type", wt.DWORD), ("u", _InputUnion)]
 
 
-def ensure_foreground(hwnd: int, timeout: float = 2.0) -> bool:
+def ensure_foreground(hwnd: int, timeout: float = 2.5) -> bool:
     if not hwnd or not USER32.IsWindow(hwnd):
         return False
     if USER32.IsIconic(hwnd):
         USER32.ShowWindow(hwnd, 9)  # SW_RESTORE
         time.sleep(0.25)
+    HWND_TOPMOST = wt.HWND(-1)
+    HWND_NOTOPMOST = wt.HWND(-2)
+    SWP_NOSIZE_NOMOVE = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
     deadline = time.monotonic() + timeout
+    attempt = 0
     while time.monotonic() < deadline:
         fg = USER32.GetForegroundWindow()
         if fg == hwnd:
-            time.sleep(0.08)
+            time.sleep(0.06)
             return True
+        attempt += 1
         fg_tid = USER32.GetWindowThreadProcessId(fg, None) if fg else 0
         cur_tid = KERNEL32.GetCurrentThreadId()
         attached = bool(fg_tid and fg_tid != cur_tid and USER32.AttachThreadInput(cur_tid, fg_tid, True))
@@ -913,6 +999,10 @@ def ensure_foreground(hwnd: int, timeout: float = 2.0) -> bool:
             # Sending a neutral Alt-up key event unlocks Windows foreground focus restrictions.
             USER32.keybd_event(0x12, 0, 0x0002, 0)
             USER32.ShowWindow(hwnd, 5)  # SW_SHOW
+            if attempt >= 2:
+                # Briefly lift z-order so the game reliably surfaces above any covering window
+                USER32.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE_NOMOVE)
+                USER32.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE_NOMOVE)
             USER32.BringWindowToTop(hwnd)
             USER32.SetForegroundWindow(hwnd)
         finally:
@@ -936,14 +1026,14 @@ def send_absolute_click(sx: int, sy: int, rest_sx: int | None = None, rest_sy: i
     USER32.SetCursorPos(sx, sy)
     if USER32.SendInput(1, ct.byref(move), ct.sizeof(_Input)) != 1:
         return False
-    time.sleep(0.025)
+    time.sleep(0.032)
     if USER32.SendInput(1, ct.byref(down), ct.sizeof(_Input)) != 1:
         return False
-    time.sleep(0.025)
+    time.sleep(0.035)
     if USER32.SendInput(1, ct.byref(up), ct.sizeof(_Input)) != 1:
         return False
     if rest_sx is not None and rest_sy is not None:
-        time.sleep(0.02)
+        time.sleep(0.018)
         rnx = ((rest_sx - vx) * 65536 + vw // 2) // vw
         rny = ((rest_sy - vy) * 65536 + vh // 2) // vh
         park = _Input(0, _InputUnion(mi=_MouseInput(rnx, rny, 0, 0xC001, 0, 0)))
@@ -1173,6 +1263,14 @@ def quick_summary(rows):
 
 
 
+NOVICE_POOL_CODE = 8
+
+
+def _should_skip_novice_pool(code: int, cutoffs: dict[int, int], quick: bool) -> bool:
+    """Novice pool (新手观测) is one-time only; skip it during incremental scans."""
+    return code == NOVICE_POOL_CODE and bool(cutoffs) and not quick
+
+
 def scan_all_history_pools(
     hwnd,
     cap,
@@ -1227,23 +1325,26 @@ def scan_all_history_pools(
         ok, reason = click_at(x, y)
         start = time.monotonic()
         attempts = 1 if ok else 0
-        next_retry_at = start + 1.8
+        retry_interval = 2.6 if page_turn else 1.8
+        next_retry_at = start + retry_interval
         warned = False
         while time.monotonic() - start < 75 and not stop_flag.is_set():
-            time.sleep(0.016)
+            time.sleep(0.012)
             frame = frame_now()
             if expected(frame):
-                time.sleep(0.05)
+                time.sleep(0.032)
                 settled = frame_now()
                 if expected(settled) and (not page_turn or not history_page_changed(settled, page_signature(frame))):
                     return settled
             now = time.monotonic()
-            # A delayed click can still arrive. Repeating a sent page turn can skip a page.
-            if attempts < 3 and now >= next_retry_at and not (page_turn and ok):
+            # If the page has not changed at all after 2.6s (normal turns settle in <0.4s),
+            # the game frame dropped the click — safely retry up to 3 attempts instead of stalling 75s.
+            retry_interval = 2.6 if page_turn else 1.8
+            if attempts < 3 and now >= next_retry_at:
                 retry_ok, retry_reason = click_at(x, y)
                 ok = retry_ok
                 attempts += 1
-                next_retry_at = now + 1.8
+                next_retry_at = now + retry_interval
                 if not retry_ok and retry_reason:
                     reason = retry_reason
             if not warned and now - start > 5.5:
@@ -1272,6 +1373,10 @@ def scan_all_history_pools(
         for code, pool_name, tab_y in pools:
             if stop_flag.is_set():
                 return
+            if _should_skip_novice_pool(code, cutoffs, quick):
+                pool_summaries.append(f"{pool_name} 已跳过（一次性新手池）")
+                report("progress", f"增量模式已自动跳过一次性卡池：{pool_name}")
+                continue
             try:
                 page = 1
                 cutoff = cutoffs.get(code)
@@ -1350,14 +1455,53 @@ def scan_all_history_pools(
                             raise RuntimeError("超出页数上限")
                         frame = move_page(frame, .831, "请翻到下一页")
                         page += 1
-                    resolved = []
-                    for pos, (tier, cells) in enumerate(pending, 1):
+                    resolved: list[tuple[int, dict | None] | None] = [None] * len(pending)
+                    # Batch-resolve all non-3★/uncertain cells in chunks of 16 via single ONNX rec forward passes!
+                    need_idx: list[int] = []
+                    for idx, (tier, cells) in enumerate(pending):
+                        if cells is None:
+                            resolved[idx] = (tier, None)
+                        else:
+                            need_idx.append(idx)
+                    for start_i in range(0, len(need_idx), 16):
                         if stop_flag.is_set():
                             return
-                        try:
-                            resolved.append(resolve_quick_row(ocr, lookup, uid, code, pool_name, tier, cells))
-                        except Exception as exc:
-                            raise RuntimeError(f"第 {(pos-1)//5+1} 页第 {(pos-1)%5+1} 行：{exc}") from exc
+                        chunk_idx = need_idx[start_i:start_i + 16]
+                        flat_imgs = [img for i in chunk_idx for img in pending[i][1]]
+                        pairs = quick_text(ocr, flat_imgs)
+                        if len(pairs) == len(flat_imgs):
+                            for offset, i in enumerate(chunk_idx):
+                                tier, _cells = pending[i]
+                                (label, score), (stamp, confidence) = pairs[offset * 2], pairs[offset * 2 + 1]
+                                suffix = re.search(r"([345])\s*星", label)
+                                known = match_item_in_text(label, lookup)
+                                if suffix and known and int(suffix.group(1)) != known["stars"]:
+                                    continue
+                                if tier is None and suffix and score >= 0.70 and suffix.group(1) in ("3", "4"):
+                                    resolved[i] = (int(suffix.group(1)), None)
+                                    continue
+                                if tier is None and known and known["stars"] in (3, 4) and score >= 0.85 and known["cleanName"] in label:
+                                    resolved[i] = (known["stars"], None)
+                                    continue
+                                ts_m = TIME_RE.search(stamp.strip())
+                                if score >= 0.78 and confidence >= 0.86 and ts_m:
+                                    rows = extract_page_records(
+                                        [{"text": f"{label} {ts_m.group(0)}", "x": 0, "y": 0, "w": 1, "h": 1}],
+                                        lookup, uid=uid, gacha_type=code, pool_name=pool_name,
+                                    )
+                                    if len(rows) == 1 and (not tier or rows[0]["stars"] == tier):
+                                        r0 = rows[0]
+                                        resolved[i] = (5, {"name": r0["itemName"], "time": r0["displayTimeUtc8"]}) if r0["stars"] == 5 else (r0["stars"], None)
+                    # Fallback per-row recovery only for any individual cells that missed the batch
+                    for pos, item in enumerate(resolved, 1):
+                        if stop_flag.is_set():
+                            return
+                        if item is None:
+                            tier, cells = pending[pos - 1]
+                            try:
+                                resolved[pos - 1] = resolve_quick_row(ocr, lookup, uid, code, pool_name, tier, cells)
+                            except Exception as exc:
+                                raise RuntimeError(f"第 {(pos-1)//5+1} 页第 {(pos-1)%5+1} 行：{exc}") from exc
                     if stop_flag.is_set():
                         return
                     summary = quick_summary(resolved)
@@ -1369,96 +1513,108 @@ def scan_all_history_pools(
                 pages_collected: list[list[dict]] = []
                 previous_counter = None
                 previous_ids = None
-                while not stop_flag.is_set():
-                    candidates: dict[tuple[tuple[str, ...], bool], list[dict]] = {}
-                    vote_counts: dict[tuple[tuple[str, ...], bool], int] = {}
-                    best_records: list[dict] | None = None
-                    best_ids: tuple[str, ...] = ()
-                    best_counter = None
-                    best_has_next = False
-                    last_err: Exception | None = None
-                    for attempt in range(4):
-                        if attempt:
-                            time.sleep(.04)
-                            frame = frame_now()
-                        if stop_flag.is_set():
-                            return
-                        try:
-                            if selected_history_pool(frame) != code:
-                                raise RuntimeError("卡池尚未稳定")
-                            records = read_history_rows(frame, ocr, lookup, uid, code, pool_name,
-                                                        diag_dir=diag_dir, page=page, variant_index=attempt)
-                            has_next = arrow_enabled(frame, 0.831)
-                            if not has_next and len(records) == 5:
+
+                def _read_page_snapshot(snap_frame, snap_page: int, snap_has_next: bool):
+                    """Run fast batched OCR on an immutable page snapshot (safe inside background thread)."""
+                    if selected_history_pool(snap_frame) != code:
+                        raise RuntimeError("卡池尚未稳定")
+                    recs = read_history_rows(
+                        snap_frame, ocr, lookup, uid, code, pool_name,
+                        diag_dir=diag_dir, page=snap_page, variant_index=0,
+                    )
+                    if snap_has_next and len(recs) != 5:
+                        # Retry once on variant 1 in case row count was short
+                        recs = read_history_rows(
+                            snap_frame, ocr, lookup, uid, code, pool_name,
+                            diag_dir=diag_dir, page=snap_page, variant_index=1,
+                        )
+                    if snap_has_next and len(recs) != 5:
+                        raise RuntimeError(f"非末页只识别到 {len(recs)}/5 条")
+                    if not recs and snap_page > 1:
+                        raise RuntimeError("翻页后出现空白列表")
+                    for row in recs:
+                        if COUNT_ONLY_THREES and row["stars"] == 3:
+                            anonymous_three(row)
+                    return recs, page_signature(snap_frame)[1]
+
+                def _commit_page_result(recs: list[dict], counter_img, snap_page: int) -> bool:
+                    nonlocal previous_ids, previous_counter
+                    if not recs:
+                        return False
+                    times = [r["pulledAtUnix"] for r in recs]
+                    if pages_collected:
+                        times.insert(0, pages_collected[-1][-1]["pulledAtUnix"])
+                    if any(a < b for a, b in zip(times, times[1:])):
+                        raise RuntimeError("抽卡时间顺序异常")
+                    ids = tuple(r["recordId"] for r in recs)
+                    if ids == previous_ids and previous_counter is not None and cv2.absdiff(counter_img, previous_counter).mean() < 2.1:
+                        raise RuntimeError("无法确认页码变化")
+                    previous_ids, previous_counter = ids, counter_img
+                    pages_collected.append(recs)
+                    staged_count = sum(len(p) for p in pages_collected)
+                    report("progress", f"{pool_name}已读取第 {snap_page} 页（本池待合并 {staged_count} 条）")
+                    if cutoff is not None:
+                        newest_ts = max(r["pulledAtUnix"] for r in recs)
+                        if newest_ts < cutoff - 60:
+                            report("progress", f"{pool_name}第 {snap_page} 页已衔接本地最新记录")
+                            return False
+                    return True
+
+                # Pipeline page capture & Next-Page animation with background ONNX OCR!
+                with ThreadPoolExecutor(max_workers=1) as ocr_pool:
+                    while not stop_flag.is_set():
+                        has_next = arrow_enabled(frame, 0.831)
+                        if not has_next:
+                            occupied_now = [i for i in range(5) if row_has_content(frame, 0.415 + i * 0.049)]
+                            if len(occupied_now) == 5:
                                 # Guard against brief arrow fade-in right after page turn.
-                                time.sleep(0.22)
+                                time.sleep(0.14)
                                 check_frame = frame_now()
                                 if selected_history_pool(check_frame) == code and arrow_enabled(check_frame, 0.831):
                                     has_next = True
                                     frame = check_frame
-                            if has_next and len(records) != 5:
-                                raise RuntimeError(f"非末页只识别到 {len(records)}/5 条")
-                            if not records and page > 1:
-                                raise RuntimeError("翻页后出现空白列表")
-                            for row in records:
-                                if COUNT_ONLY_THREES and row["stars"] == 3:
-                                    anonymous_three(row)
-                            times = [r["pulledAtUnix"] for r in records]
-                            if pages_collected:
-                                times.insert(0, pages_collected[-1][-1]["pulledAtUnix"])
-                            if any(a < b for a, b in zip(times, times[1:])):
-                                raise RuntimeError("抽卡时间顺序异常")
-                            ids = tuple(r["recordId"] for r in records)
-                            counter = page_signature(frame)[1]
-                            # Identical rewards in the same minute can span adjacent pages.
-                            if ids == previous_ids and previous_counter is not None and cv2.absdiff(counter, previous_counter).mean() < 2.1:
-                                raise RuntimeError("无法确认页码变化")
-                            vote = (ids, has_next)
-                            vote_counts[vote] = vote_counts.get(vote, 0) + 1
-                            candidates[vote] = records
-                            best_records, best_ids, best_counter, best_has_next = records, ids, counter, has_next
-                            # Fast path: when first pass cleanly reads a full valid page (5/5 rows) or final page,
-                            # skip redundant second OCR pass to double scan speed.
-                            if attempt == 0 and (len(records) == 5 or not has_next):
-                                break
-                            if vote_counts[vote] >= 2:
-                                break
-                        except RuntimeError as exc:
-                            last_err = exc
-                            if attempt == 3 and not candidates:
-                                raise RuntimeError(f"{pool_name}第 {page} 页复核失败：{exc}") from exc
-                    if not candidates:
-                        raise RuntimeError(f"{pool_name}第 {page} 页复核失败：{last_err or '未识别到有效记录'}")
-                    if len(vote_counts) > 1 and max(vote_counts.values()) < 2:
-                        raise RuntimeError(f"{pool_name}第 {page} 页复核结果不一致")
-                    best_vote = max(
-                        vote_counts,
-                        key=lambda v: (vote_counts[v], len(v[0]), int(v[1])),
-                    )
-                    records = candidates[best_vote]
-                    ids, has_next = best_vote
-                    counter = best_counter if best_counter is not None else page_signature(frame)[1]
-                    if not records:
-                        break
-                    previous_ids, previous_counter = ids, counter
-                    pages_collected.append(records)
-                    staged_count = sum(len(p) for p in pages_collected)
-                    report("progress", f"{pool_name}已读取第 {page} 页（本池待合并 {staged_count} 条）")
 
-                    # Incremental stop check: once every record on this page is strictly > 60s earlier
-                    # than latest DB timestamp for this pool, no split-minute edge case remains.
-                    if cutoff is not None:
-                        newest_ts = max(r["pulledAtUnix"] for r in records)
-                        if newest_ts < cutoff - 60:
-                            report("progress", f"{pool_name}第 {page} 页已衔接本地最新记录")
+                        snap = frame.copy()
+                        cur_page = page
+                        fut = ocr_pool.submit(_read_page_snapshot, snap, cur_page, has_next)
+
+                        # Overlap page-turn animation with background OCR of current page!
+                        next_frame = None
+                        if has_next and cur_page < page_limit and not stop_flag.is_set():
+                            next_frame = move_page(frame, 0.831, "请点右下角下一页继续")
+
+                        try:
+                            records, counter = fut.result()
+                        except Exception as fast_err:
+                            # Synchronous multi-variant recovery on captured snapshot before failing!
+                            recovered = None
+                            last_err: Exception = fast_err
+                            for v_idx in (1, 2, 3):
+                                try:
+                                    recs = read_history_rows(
+                                        snap, ocr, lookup, uid, code, pool_name,
+                                        diag_dir=diag_dir, page=cur_page, variant_index=v_idx,
+                                    )
+                                    if has_next and len(recs) != 5:
+                                        raise RuntimeError(f"非末页只识别到 {len(recs)}/5 条")
+                                    for row in recs:
+                                        if COUNT_ONLY_THREES and row["stars"] == 3:
+                                            anonymous_three(row)
+                                    recovered = (recs, page_signature(snap)[1])
+                                    break
+                                except Exception as exc2:
+                                    last_err = exc2
+                            if recovered is None:
+                                raise RuntimeError(f"{pool_name}第 {cur_page} 页复核失败：{last_err}") from last_err
+                            records, counter = recovered
+
+                        keep_going = _commit_page_result(records, counter, cur_page)
+                        if not keep_going or not has_next:
                             break
-
-                    if not has_next:
-                        break
-                    if page >= page_limit:
-                        raise RuntimeError(f"达到 {page_limit} 页上限，仍有下一页")
-                    frame = move_page(frame, 0.831, "请点右下角下一页继续")
-                    page += 1
+                        if cur_page >= page_limit:
+                            raise RuntimeError(f"达到 {page_limit} 页上限，仍有下一页")
+                        frame = next_frame if next_frame is not None else move_page(frame, 0.831, "请点右下角下一页继续")
+                        page += 1
 
                 if stop_flag.is_set():
                     return
@@ -1476,6 +1632,18 @@ def scan_all_history_pools(
             except Exception as pool_exc:
                 if stop_flag.is_set():
                     return
+                # Never throw away already-verified pages collected earlier in this pool!
+                if not quick and locals().get("pages_collected"):
+                    try:
+                        partial: list[dict] = []
+                        for page_recs in reversed(pages_collected):
+                            partial.extend(reversed(page_recs))
+                        if partial:
+                            assign_occurrences(partial, occurrence)
+                            total += len(partial)
+                            report("records", f"{pool_name}已先保存前 {len(pages_collected)} 页（{len(partial)} 条）", partial)
+                    except Exception:
+                        pass
                 err_msg = str(pool_exc)
                 if quick and diag_dir:
                     try:
@@ -1532,6 +1700,7 @@ def main() -> None:
         emit({"type": "error", "message": "游戏窗口当前已最小化，请还原窗口后再采集。"})
         sys.exit(1)
 
+    emit({"type": "progress", "page": 0, "collected": 0, "message": "正在加载本地识别引擎并切换游戏窗口..."})
     ocr = GachaOcrWorker()
     if ocr.backend == "none":
         emit({"type": "error", "message": "未能初始化系统识别引擎。"})

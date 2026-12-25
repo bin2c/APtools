@@ -68,7 +68,23 @@ export const HOMESTEAD_DATA_URL = "/homestead-kibos.json";
 
 let cached: HomesteadData | null = null;
 
-export async function loadHomesteadData(): Promise<HomesteadData> {
+export function invalidateHomesteadCache(): void {
+  cached = null;
+}
+
+export async function loadHomesteadData(force = false): Promise<HomesteadData> {
+  if (force) cached = null;
+  try {
+    const { hydrateWikiData, getCachedOnlineHomestead } = await import("@/services/wikiData");
+    await hydrateWikiData().catch(() => {});
+    const online = getCachedOnlineHomestead();
+    if (online) {
+      cached = online;
+      return online;
+    }
+  } catch {
+    // Fall back to bundled public JSON
+  }
   if (cached) return cached;
   const res = await fetch(HOMESTEAD_DATA_URL, { cache: "no-cache" });
   if (!res.ok) throw new Error(`读取家园奇波数据失败（HTTP ${res.status}）`);

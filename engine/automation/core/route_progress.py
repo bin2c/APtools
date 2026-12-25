@@ -500,6 +500,14 @@ class RouteProgress:
                 self.leg_pos = pos
                 self.local_edge = max(0, min(edges - 1, global_edge - leg.start_waypoint_index))
                 local_arc = self.metrics[pos].cumulative[min(self.local_edge, len(self.metrics[pos].cumulative) - 1)]
+                # Unresolve actions at/after the new edge so a fresh FlightController replays them cleanly,
+                # instead of tripping missed_event_not_replayed after a segment escape teleport.
+                for action in self.actions_by_leg[pos]:
+                    if action.arc_s >= local_arc - 1e-6:
+                        self.resolved.discard(action.action_id)
+                for later_lp in range(pos + 1, len(self.actions_by_leg)):
+                    for action in self.actions_by_leg[later_lp]:
+                        self.resolved.discard(action.action_id)
                 self.s = self.leg_start_s[pos] + local_arc
                 self.observed_arc = local_arc
                 self.best_effective_s = self.s

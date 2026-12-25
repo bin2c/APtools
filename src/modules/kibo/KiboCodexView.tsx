@@ -61,6 +61,7 @@ export function KiboCodexView() {
   const [scanMode, setScanMode] = useState<"enter_and_scan" | "current_view" | "update_scan">(
     "enter_and_scan",
   );
+  const scanModeTouchedRef = useRef(false);
   const [scanStatus, setScanStatus] = useState<KiboCodexScanStatus>({
     running: false,
     state: "idle",
@@ -184,6 +185,27 @@ export function KiboCodexView() {
     () => new Map(progressList.map((entry) => [entry.kiboId, entry])),
     [progressList],
   );
+
+  const graduatedCount = useMemo(
+    () =>
+      progressList.filter((e) => {
+        if (!e.unlocked) return false;
+        const bondDone = (e.starBondCount ?? 0) >= Math.max(5, e.starBondTarget || 5);
+        const skillDone = (e.skillCasts ?? 0) >= Math.max(50, e.targetCasts || 50);
+        const levelDone = !e.levelTarget || (e.levelCurrent ?? 0) >= e.levelTarget;
+        const potDone =
+          !e.potentialTarget
+          || ((e.potentialCount ?? 0) >= e.potentialTarget && (e.potentialRank || "").toUpperCase().startsWith("S"));
+        return bondDone && skillDone && levelDone && potDone;
+      }).length,
+    [progressList],
+  );
+
+  useEffect(() => {
+    if (!scanModeTouchedRef.current && graduatedCount > 0) {
+      setScanMode("update_scan");
+    }
+  }, [graduatedCount]);
 
   const stats = useMemo(
     () => computeKiboStats(mergedCatalog, progressMap, DEFAULT_SKILL_CAST_TARGET),
@@ -351,20 +373,15 @@ export function KiboCodexView() {
           <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
             <BookOpen size={20} />
           </div>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-                奇波图鉴助手
-              </h1>
-              {catalogMeta.updatedAt && (
-                <span className="text-[12px] px-2 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                  收录 {mergedCatalog.length} 种
-                </span>
-              )}
-            </div>
-            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              自动读取游戏内「星临图志」，集中追踪每只奇波的<strong>星结 5 次</strong>、<strong>主动技能 50 次</strong>、<strong>等级</strong>与<strong>六维潜能（终极 6S：全部 6 项潜能均达 S 级）</strong>完成情况
-            </p>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
+              奇波图鉴
+            </h1>
+            {catalogMeta.updatedAt && (
+              <span className="text-[12.5px] px-2.5 py-0.5 rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)] tabular">
+                {mergedCatalog.length} 种
+              </span>
+            )}
           </div>
         </div>
 
@@ -373,13 +390,18 @@ export function KiboCodexView() {
           <select
             value={scanMode}
             disabled={scanStatus.running}
-            onChange={(e) =>
-              setScanMode(e.target.value as "enter_and_scan" | "current_view" | "update_scan")
-            }
+            onChange={(e) => {
+              scanModeTouchedRef.current = true;
+              setScanMode(e.target.value as "enter_and_scan" | "current_view" | "update_scan");
+            }}
             className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[13px] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
           >
             <option value="enter_and_scan">从大世界自动打开图志并全扫</option>
-            <option value="update_scan">增量更新（跳过所有任务已全满奇波）</option>
+            <option value="update_scan">
+              {graduatedCount > 0
+                ? `增量更新（自动跳过 ${graduatedCount} 只已毕业）`
+                : "增量更新（跳过所有任务已全满奇波）"}
+            </option>
             <option value="current_view">我已打开「星临图志」，直接开始扫</option>
           </select>
 

@@ -80,11 +80,11 @@ export function HomesteadPanel() {
   const [world, setWorld] = useState<string>("世界 4~7");
 
   const load = useMemo(
-    () => async () => {
+    () => async (force = false) => {
       setLoading(true);
       setError(null);
       try {
-        setData(await loadHomesteadData());
+        setData(await loadHomesteadData(force));
       } catch (err) {
         setError(String(err instanceof Error ? err.message : err));
       } finally {
@@ -97,6 +97,12 @@ export function HomesteadPanel() {
   useEffect(() => {
     if (!data && !loading && !error) void load();
   }, [data, loading, error, load]);
+
+  useEffect(() => {
+    const onUpdated = () => { void load(true); };
+    window.addEventListener("aptools-wiki-data-updated", onUpdated);
+    return () => window.removeEventListener("aptools-wiki-data-updated", onUpdated);
+  }, [load]);
 
   /** 每个工种的最高分与 T0 名单 */
   const jobTop = useMemo(() => {
@@ -160,9 +166,6 @@ export function HomesteadPanel() {
           <div className="flex-1 min-w-0">
             <div className="font-semibold text-[var(--text-primary)]">家园奇波数据读取失败</div>
             <div className="text-[var(--text-secondary)] mt-0.5 break-all">{error}</div>
-            <div className="text-[12px] text-[var(--text-muted)] mt-1">
-              数据来自 public/homestead-kibos.json，可用 tools/fetch_homestead_kibos.py 重新生成
-            </div>
           </div>
           <button
             type="button"
@@ -179,7 +182,7 @@ export function HomesteadPanel() {
         <>
           {/* 9 工种速查 */}
           <div className="shrink-0 grid grid-cols-3 md:grid-cols-5 xl:grid-cols-9 gap-2">
-            {jobTop.map(({ job: j, max, names }) => {
+            {jobTop.map(({ job: j, max }) => {
               const Icon = JOB_ICON[j] ?? Sparkles;
               const active = job === j;
               return (
@@ -190,39 +193,28 @@ export function HomesteadPanel() {
                     setJob(j);
                     setSortBy(j);
                   }}
-                  className={`text-left rounded-xl border px-2.5 py-2 cursor-pointer ${
+                  className={`text-left rounded-xl border px-3 py-2.5 cursor-pointer ${
                     active ? "" : "hover:border-[var(--border-strong)]"
                   }`}
                   style={{
-                    backgroundColor: active ? "var(--bg-active)" : "var(--bg-panel)",
+                    backgroundColor: active ? "var(--bg-active)" : "var(--glass-panel)",
                     borderColor: active ? "var(--accent)" : "var(--border-subtle)",
                   }}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--text-primary)]">
-                      <Icon size={13} className="text-[var(--accent)]" />
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      <Icon size={14} className="text-[var(--accent)]" />
                       {j}
                     </span>
                     <span
-                      className="text-[12px] font-bold tabular px-1 rounded"
+                      className="text-[12.5px] font-bold tabular px-1.5 py-0.5 rounded"
                       style={{
                         backgroundColor: scoreTone(boost(max)).bg,
                         color: scoreTone(boost(max)).fg,
                       }}
-                      title={`基础上限 ${max}${worldBonus.upper ? ` + ${worldBonus.upper}` : ""}`}
                     >
                       {boost(max)}
                     </span>
-                  </div>
-                  <div className="text-[10.5px] text-[var(--text-muted)] mt-1 tabular">
-                    T0 {names.length} 只
-                  </div>
-                  <div className="text-[10.5px] text-[var(--text-secondary)] leading-snug mt-0.5 line-clamp-2">
-                    {names
-                      .slice(0, 3)
-                      .map((k) => k.name)
-                      .join("、")}
-                    {names.length > 3 ? "…" : ""}
                   </div>
                 </button>
               );
@@ -393,19 +385,16 @@ export function HomesteadPanel() {
 
             {/* 右侧：评分效果 + 体型规则 */}
             <aside className="xl:col-span-3 min-h-0 overflow-y-auto space-y-3">
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 space-y-2">
-                <div className="text-[13px] font-semibold text-[var(--text-primary)]">
-                  「{job}」{boost(effectScore)} 分的实际效果
+              <div className="az-card p-4 space-y-2.5">
+                <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                  {job} · {boost(effectScore)} 分效果
                 </div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-snug">
-                  分数越高，产出越快；下面是总表曲线里该评分对应的加成。
-                </p>
                 <div className="space-y-1.5">
                   {EFFECT_KEYS.map((key) => {
                     const effect = effectOf(data, boost(effectScore), key);
                     if (!effect) return null;
                     return (
-                      <div key={key} className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <div key={key} className="flex items-center justify-between gap-2 text-[12.5px]">
                         <span className="text-[var(--text-secondary)]">{key}</span>
                         <span className="text-[var(--text-primary)] tabular text-right">
                           {formatEffect(effect)}
@@ -416,30 +405,22 @@ export function HomesteadPanel() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 space-y-2">
-                <div className="text-[13px] font-semibold text-[var(--text-primary)]">世界等级加成</div>
-                <p className="text-[11px] text-[var(--text-muted)] leading-snug">
-                  抓到奇波时，工种评分的上下限按「已解锁的最大世界等级」抬升；降级后仍保留该加成，最终封顶 {cap} 分。
-                </p>
+              <div className="az-card p-4 space-y-2">
+                <div className="text-[14px] font-semibold text-[var(--text-primary)]">世界等级加成</div>
                 <div className="space-y-1">
                   {data.worldBonus.map((w) => (
                     <div
                       key={w.world}
-                      className={`flex items-center justify-between gap-2 text-[11.5px] px-1.5 py-0.5 rounded ${
+                      className={`flex items-center justify-between gap-2 text-[12.5px] px-1.5 py-0.5 rounded ${
                         world === w.world ? "bg-[var(--star-soft)]" : ""
                       }`}
                     >
                       <span className="text-[var(--text-secondary)]">{w.world}</span>
                       <span className="tabular text-[var(--text-primary)]">
-                        上限 +{w.upper} · 下限 +{w.lower}
+                        +{w.upper} / +{w.lower}
                       </span>
                     </div>
                   ))}
-                </div>
-                <div className="text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)]">
-                  例：基础上限 {effectScore} 分 → {world}
-                  {worldBonus.upper ? ` ${effectScore} + ${worldBonus.upper} = ` : " "}
-                  <strong className="text-[var(--star)]">{boost(effectScore)}</strong> 分
                 </div>
               </div>
 
@@ -456,17 +437,6 @@ export function HomesteadPanel() {
                     <span className="text-[var(--text-secondary)] leading-snug">{SIZE_RULES[s]}</span>
                   </div>
                 ))}
-              </div>
-
-              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 space-y-1.5">
-                <div className="text-[13px] font-semibold text-[var(--text-primary)]">怎么看这张表</div>
-                <ul className="text-[11.5px] text-[var(--text-secondary)] leading-relaxed space-y-1 list-disc pl-4">
-                  <li>金色 = 该工种最高档（75 / 70），绿色 60~65，蓝色 50 上下。</li>
-                  <li>「纯」= 单工种，天赋池只有 1~3 组，最容易定向出满级天赋。</li>
-                  <li>点工种卡或表头可切换排序；大型 / 超大型不能进小型加工台与孵化桩。</li>
-                  <li>分数已按当前选择的「已解锁世界」加成显示，悬停可看基础上限。</li>
-                  <li>数据：{data.sourceTitle}（{data.generatedAt} 生成）。</li>
-                </ul>
               </div>
             </aside>
           </div>

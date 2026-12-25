@@ -1204,6 +1204,53 @@ impl Database {
         Ok(changed)
     }
 
+    pub fn restore_star_map_markers_for_uid(
+        &self,
+        raw_uid: &str,
+        markers: &[StarMapMarker],
+    ) -> Result<usize, DbError> {
+        if markers.is_empty() {
+            return Ok(0);
+        }
+        let uid = normalize_uid(raw_uid);
+        let mut conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let tx = conn.transaction()?;
+        let mut inserted = 0usize;
+        for m in markers {
+            tx.execute(
+                "INSERT INTO star_map_markers
+                 (uid, game_day, region, x, y, score, route_id, route_name, detected_at, evidence_path)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    uid,
+                    m.game_day,
+                    m.region,
+                    m.x,
+                    m.y,
+                    m.score,
+                    m.route_id,
+                    m.route_name,
+                    m.detected_at,
+                    m.evidence_path,
+                ],
+            )?;
+            inserted += 1;
+        }
+        tx.commit()?;
+        Ok(inserted)
+    }
+
+    fn normalize_snapshot_file_path(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if let Some(rest) = trimmed.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}");
+        }
+        if let Some(rest) = trimmed.strip_prefix(r"\\?\") {
+            return rest.to_string();
+        }
+        trimmed.to_string()
+    }
+
     pub fn upsert_star_calendar_snapshot_for_uid(
         &self,
         raw_uid: &str,
@@ -1215,9 +1262,16 @@ impl Database {
         created_at: &str,
     ) -> Result<StarCalendarSnapshot, DbError> {
         let uid = normalize_uid(raw_uid);
+        let file_path = Self::normalize_snapshot_file_path(file_path);
         let (created_at, created_when) = normalize_rfc3339_or_now(created_at);
         let day = if game_day.trim().is_empty() { game_day_for_utc(created_when) } else { game_day.trim().to_string() };
         let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        // Remove any legacy \\?\ prefixed duplicate for the exact same file before upserting.
+        let verbatim = format!(r"\\?\{}", file_path);
+        let _ = conn.execute(
+            "DELETE FROM star_calendar_snapshots WHERE uid = ?1 AND file_path = ?2",
+            params![uid, verbatim],
+        );
         conn.execute(
             "INSERT INTO star_calendar_snapshots
              (uid, game_day, region, marker_count, file_path, route_name, created_at)
@@ -1241,7 +1295,7 @@ impl Database {
             game_day: day,
             region: region.to_string(),
             marker_count,
-            file_path: file_path.to_string(),
+            file_path,
             route_name: route_name.to_string(),
             created_at,
         })
@@ -1267,14 +1321,19 @@ impl Database {
                 game_day: row.get(2)?,
                 region: row.get(3)?,
                 marker_count: row.get::<_, i64>(4)?.max(0) as u32,
-                file_path: row.get(5)?,
+                file_path: Self::normalize_snapshot_file_path(&row.get::<_, String>(5)?),
                 route_name: row.get(6)?,
                 created_at: row.get(7)?,
             })
         })?;
         let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::<String>::new();
         for row in rows {
-            out.push(row?);
+            let item = row?;
+            let key = item.file_path.to_ascii_lowercase();
+            if seen.insert(key) {
+                out.push(item);
+            }
         }
         Ok(out)
     }

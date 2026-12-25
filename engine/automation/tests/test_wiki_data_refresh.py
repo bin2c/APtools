@@ -44,3 +44,65 @@ def test_wiki_urls_reject_non_sources_and_unencrypted_requests():
     assert not allowed_url("https://promilia.wiki.example/media/example.webp")
     assert not allowed_url("http://promilia.wiki/media/example.webp")
     assert not allowed_url("https://promilia.wiki@localhost/media/example.webp")
+
+
+def test_merge_homestead_and_mounts_extract_promilia_ecology():
+    from engine.wiki_data_refresh import merge_homestead, merge_mounts
+
+    primary = [
+        {
+            "id": "500295",
+            "title": "猎燃狂鲨",
+            "iconographyNumber": "156",
+            "facets": {"元素": ["水", "火"], "骑乘类型": ["陆行", "游泳"]},
+        }
+    ]
+    details = {
+        "500295": {
+            "id": "500295",
+            "title": "猎燃狂鲨",
+            "attributes": [
+                {"label": "图鉴编号", "value": "NO.156"},
+                {"label": "元素", "value": "水、火"},
+                {"label": "种族", "value": "异生类·鳞形族"},
+                {"label": "阶段", "value": "成熟期"},
+                {"label": "体型", "value": "中"},
+                {"label": "家园工种", "value": "浇水、燃火"},
+            ],
+            "petTraits": [{"title": "蓄力燃烧", "body": "暴击率提升"}],
+            "petAcquisition": {"locations": [{"mapName": "弗利斯"}], "sources": [{"kind": "野外捕捉", "title": "海岸"}]},
+            "petEcology": {
+                "labor": [{"name": "浇水", "min": 50, "max": 70}, {"name": "燃火", "min": 45, "max": 65}],
+                "talentPools": [{"name": "浪涌灌注"}],
+                "ranch": [{"name": "灵鳞", "intervalSeconds": 720}],
+                "mount": {
+                    "fixedSpeed": False,
+                    "displaySpeed": {
+                        "byMode": {
+                            "陆行": {"min": 598, "max": 715, "cruise": 6.5},
+                            "游泳": {"min": 837, "max": 1000, "cruise": 9.1},
+                        }
+                    },
+                    "skill": {"name": "炽热横行", "description": "水中移速提高20%"},
+                },
+                "acquisition": {"catchable": True},
+            },
+        }
+    }
+
+    home = merge_homestead({"jobs": ["浇水", "燃火"], "sizes": ["中型"], "curve": [], "kibos": []}, primary, details, "2026-12-24")
+    assert home is not None and len(home["kibos"]) == 1
+    k0 = home["kibos"][0]
+    assert k0["scores"] == {"浇水": 70, "燃火": 65}
+    assert k0["size"] == "中型"
+    assert k0["talents"] == "浪涌灌注"
+    assert k0["product"] == "灵鳞(720s)"
+
+    mounts = merge_mounts({}, primary, details, "2026-12-24")
+    assert mounts is not None and len(mounts["mounts"]) == 1
+    m0 = mounts["mounts"][0]
+    assert m0["moves"] == ["陆行", "游泳"]
+    assert m0["run"] == 650.0 and m0["swim"] == 910.0
+    assert m0["speedMax"] == 1000
+    assert m0["skill"]["name"] == "炽热横行"
+

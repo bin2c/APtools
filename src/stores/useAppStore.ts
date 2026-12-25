@@ -25,9 +25,24 @@ import type {
 import type { MapKiboHighlight } from "@/types/kibo";
 import type { StaminaProfile, StaminaSyncStatus } from "@/types/stamina";
 
+export type AutoTaskSectionId =
+  | "hub"
+  | "queue"
+  | "route"
+  | "boss"
+  | "shiny"
+  | "editor"
+  | "dispatch"
+  | "capture"
+  | "duel"
+  | "silver"
+  | "combat";
+
 interface AppStoreState {
   initialized: boolean;
   activeModule: NavModuleId;
+  autoTaskSection: AutoTaskSectionId;
+  commandPaletteOpen: boolean;
   sidebarCollapsed: boolean;
   settings: AppSettings;
   alarmRules: AlarmRule[];
@@ -55,6 +70,9 @@ interface AppStoreState {
 
   initialize: () => Promise<void>;
   setActiveModule: (module: NavModuleId) => void;
+  setAutoTaskSection: (section: AutoTaskSectionId) => void;
+  openAutoTask: (section: AutoTaskSectionId) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
   appendLog: (category: AppLogCategory, message: string, level?: AppLogLevel) => void;
   clearLogs: () => void;
   focusKiboOnMap: (target: MapKiboHighlight) => void;
@@ -181,6 +199,8 @@ function persistSessionModule(module: NavModuleId): void {
 export const useAppStore = create<AppStoreState>((set, get) => ({
   initialized: false,
   activeModule: readInitialModule(),
+  autoTaskSection: "hub",
+  commandPaletteOpen: false,
   sidebarCollapsed: false,
   settings: DEFAULT_SETTINGS,
   alarmRules: [],
@@ -274,6 +294,19 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       activeModule: module,
       unreadErrorCount: module === "logs" ? 0 : s.unreadErrorCount,
     }));
+  },
+
+  setAutoTaskSection(section) {
+    set({ autoTaskSection: section });
+  },
+
+  openAutoTask(section) {
+    persistSessionModule("autotask");
+    set({ activeModule: "autotask", autoTaskSection: section });
+  },
+
+  setCommandPaletteOpen(open) {
+    set({ commandPaletteOpen: open });
   },
 
   appendLog(category, message, level = "info") {
@@ -433,8 +466,17 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   async launchGame(target) {
     try {
       const chosen = await nativeBridge.launchGame(target);
-      get().appendLog("window", `已调用启动器开启游戏：${chosen}`, "info");
-      get().notify("正在启动游戏或启动器，启动后将自动绑定游戏窗口...");
+      const isDirect = chosen.toLowerCase().endsWith("azurpromilia.exe");
+      get().appendLog(
+        "window",
+        isDirect ? `已直接启动游戏客户端：${chosen}` : `已调用启动器：${chosen}`,
+        "info",
+      );
+      get().notify(
+        isDirect
+          ? "正在直接启动游戏客户端，启动后将自动绑定窗口..."
+          : "正在打开启动器...",
+      );
     } catch (err) {
       get().notify(`启动游戏失败：${String(err)}`);
     }

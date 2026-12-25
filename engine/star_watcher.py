@@ -97,13 +97,22 @@ def find_game_window() -> int | None:
 
 
 class StarcolorMarker:
-    """紫金图标多尺度颜色检测（与 ShinyHelper 的 starcolor_marker.py 同算法）。
+    """紫金图标多尺度颜色检测 + 28x32 灰度结构/锐度复核（拦截紫花黄土等自然误报）。
 
-    只做候选颜色掩膜筛选 + 96 点归一化颜色相关，不做灰度模板；
     画面先由调用方缩到 641 高，单帧约 80~200ms。
     """
 
     def __init__(self, source_bgra: np.ndarray):
+        self._canon_w = 28
+        self._canon_h = 32
+        canon = cv2.resize(source_bgra, (self._canon_w, self._canon_h), interpolation=cv2.INTER_AREA)
+        self._canon_alpha = canon[:, :, 3] >= 200
+        canon_gray = cv2.cvtColor(canon[:, :, :3], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        tg = canon_gray[self._canon_alpha] - float(canon_gray[self._canon_alpha].mean())
+        self._canon_gray_unit = tg / (float(np.linalg.norm(tg)) + 1e-6)
+        self.min_gray_ncc = 0.30
+        self.min_grad_p90 = 95.0
+        self.min_v_span = 36.0
         self.templates = []
         height, width = source_bgra.shape[:2]
         for size in ICON_HEIGHTS:
@@ -126,7 +135,31 @@ class StarcolorMarker:
             gold = round(scaled_width * 0.57), round(size * 0.84)
             self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
 
-    def best(self, frame_bgr: np.ndarray):
+    def verify_patch(self, frame_bgr: np.ndarray, x0: int, y0: int, w: int, h: int) -> bool:
+        fh, fw = frame_bgr.shape[:2]
+        x0_c = max(0, int(x0))
+        y0_c = max(0, int(y0))
+        x1_c = min(fw, x0_c + int(w))
+        y1_c = min(fh, y0_c + int(h))
+        patch = frame_bgr[y0_c:y1_c, x0_c:x1_c]
+        if patch.shape[0] < 6 or patch.shape[1] < 6:
+            return False
+        p_canon = cv2.resize(patch, (self._canon_w, self._canon_h), interpolation=cv2.INTER_LINEAR)
+        p_gray = cv2.cvtColor(p_canon, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        vals = p_gray[self._canon_alpha]
+        if float(np.percentile(vals, 95) - np.percentile(vals, 15)) < self.min_v_span:
+            return False
+        pg = vals - float(vals.mean())
+        pg_norm = float(np.linalg.norm(pg))
+        if pg_norm <= 1e-5:
+            return False
+        if float(np.dot(self._canon_gray_unit, pg) / pg_norm) < self.min_gray_ncc:
+            return False
+        gx = cv2.Sobel(p_gray, cv2.CV_32F, 1, 0, ksize=3)
+        gy = cv2.Sobel(p_gray, cv2.CV_32F, 0, 1, ksize=3)
+        return float(np.percentile(np.hypot(gx, gy)[2:-2, 2:-2], 90)) >= self.min_grad_p90
+
+    def best(self, frame_bgr: np.ndarray, verify_threshold: float = 0.78):
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
         lavender = cv2.inRange(hsv, (104, 36, 110), (155, 255, 255))
         gold = cv2.inRange(hsv, (11, 44, 128), (40, 255, 255))
@@ -153,10 +186,25 @@ class StarcolorMarker:
                 patches -= patches.mean(axis=1, keepdims=True)
                 norms = np.sqrt(np.sum(patches * patches, axis=(1, 2)))
                 scores = np.sum(patches * colors, axis=(1, 2)) / np.maximum(norms, 1)
-                idx = int(np.argmax(scores))
-                score = float(scores[idx])
-                if best is None or score > best[0]:
-                    best = (score, float(x[idx]) + w / 2, float(y[idx]) + h / 2)
+                floor = max(verify_threshold, best[0] if best is not None else verify_threshold)
+                hi = np.where(scores >= floor)[0]
+                if hi.size == 0:
+                    continue
+                order = hi[np.argsort(scores[hi])[::-1]]
+                checked: list[tuple[int, int]] = []
+                for idx in order:
+                    sc = float(scores[idx])
+                    if best is not None and sc <= best[0]:
+                        break
+                    x0, y0 = int(x[idx]), int(y[idx])
+                    if any(abs(x0 - cx0) <= 3 and abs(y0 - cy0) <= 3 for cx0, cy0 in checked):
+                        continue
+                    checked.append((x0, y0))
+                    if self.verify_patch(frame_bgr, x0, y0, w, h):
+                        best = (sc, float(x0) + w / 2, float(y0) + h / 2)
+                        break
+                    if len(checked) >= 12:
+                        break
         return best
 
 

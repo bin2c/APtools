@@ -99,13 +99,8 @@ function CapturePanel({ uid, status, onStatus, onStop, emergencyHotkey }: Props 
   const displayStatus = ownTask ? status : DEFAULT_AUTO_TASK_STATUS;
   return (
     <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-4 overflow-hidden">
-      <header className="shrink-0 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
-        <div>
-          <h1 className="text-[20px] font-bold">抓取家园毕业奇波</h1>
-          <p className="mt-1 text-[12.5px] text-[var(--text-secondary)]">
-            每个家族抓一只。先查看地图点位，靠近并锁定目标，出现 G 星结提示后开始。
-          </p>
-        </div>
+      <header className="shrink-0 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[20px] font-bold tracking-[-0.015em]">抓取家园毕业奇波</h1>
         <TaskStatusBar status={displayStatus} onStop={onStop} emergencyHotkey={emergencyHotkey} />
       </header>
 

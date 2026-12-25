@@ -552,10 +552,19 @@ class FlightController:
                     continue
                 leg_base = progress._global_start()
                 if progress.s > leg_base + rec.arc_s + 0.6:
-                    rec.status = "failed"
-                    rec.reason = "missed_event_not_replayed"
+                    if rec.critical or self.plan.source == "preset":
+                        rec.status = "failed"
+                        rec.reason = "missed_event_not_replayed"
+                    else:
+                        # Non-critical move climb/descend on auto-route: skip cleanly instead of aborting the whole route.
+                        rec.status = "skipped"
+                        rec.reason = "missed_noncritical_skipped"
+                        for base_id in rec.base_action_ids:
+                            progress.resolved.add(base_id)
+                            if progress.pending_event == base_id:
+                                progress.pending_event = None
                     rec.completed_at = now
-                    self._emit("altitude_done", action_id=rec.action_id, status="failed", evidence="",
+                    self._emit("altitude_done", action_id=rec.action_id, status=rec.status, evidence="",
                                reason=rec.reason, original_indices=list(rec.original_indices),
                                key_sent=rec.key_sent, critical=rec.critical)
                     # A missed critical action is never resolved by a burst replay or silent skip.

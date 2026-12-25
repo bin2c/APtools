@@ -247,15 +247,29 @@ def run_kibo_loop(
                     raw_targets = json.loads(codex_targets_path.read_text(encoding="utf-8"))
                     if isinstance(raw_targets, dict) and raw_targets.get("enabled"):
                         codex_targets = raw_targets
-                        pending_cnt = len(raw_targets.get("pendingNames") or [])
-                        done_cnt = len(raw_targets.get("completedNames") or [])
-                        record(
-                            f"已联动奇波图鉴：优先挑选未满技能奇波（待刷 {pending_cnt} 只，自动跳过已满 {done_cnt} 只）",
-                            "PREFLIGHT",
-                            1,
-                        )
                 except Exception:
                     codex_targets = None
+            if codex_targets is None:
+                try:
+                    engine_root = Path(__file__).resolve().parent.parent
+                    if str(engine_root) not in sys.path:
+                        sys.path.insert(0, str(engine_root))
+                    import skill_sync  # type: ignore
+
+                    db_candidate = (Path(diag_dir).resolve().parent / "aptools.db") if diag_dir is not None else None
+                    codex_targets = skill_sync.load_codex_targets(
+                        db_path=str(db_candidate) if (db_candidate and db_candidate.is_file()) else None,
+                    )
+                except Exception:
+                    codex_targets = None
+            if codex_targets and codex_targets.get("enabled"):
+                pending_cnt = len(codex_targets.get("pendingNames") or [])
+                done_cnt = len(codex_targets.get("completedNames") or [])
+                record(
+                    f"已联动奇波图鉴：优先挑选未满技能奇波并按剩余次数动态缩减轮数（待刷 {pending_cnt} 只，自动跳过已满 {done_cnt} 只）",
+                    "PREFLIGHT",
+                    1,
+                )
 
             inventory = Inventory(
                 game,

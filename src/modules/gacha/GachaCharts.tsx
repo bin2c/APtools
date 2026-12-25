@@ -72,20 +72,20 @@ export function resolveAvatarUrl(itemId: number, itemName: string): string | nul
 export function pityColor(pity: number): string {
   if (pity <= 35) return "#16A34A"; // 欧皇绿
   if (pity <= 60) return "#0EA5E9"; // 常规天青
-  if (pity <= 72) return "#D97706"; // 警戒琥珀
+  if (pity <= 75) return "#D97706"; // 警戒琥珀
   return "#DC2626"; // 高保底红
 }
 
 function pityBarGradient(pity: number): string {
   if (pity <= 35) return "linear-gradient(90deg, #22C55E 0%, #4ADE80 100%)";
   if (pity <= 60) return "linear-gradient(90deg, #0284C7 0%, #38BDF8 100%)";
-  if (pity <= 72) return "linear-gradient(90deg, #D97706 0%, #FBBF24 100%)";
+  if (pity <= 75) return "linear-gradient(90deg, #D97706 0%, #FBBF24 100%)";
   return "linear-gradient(90deg, #DC2626 0%, #F87171 100%)";
 }
 
 function pityLuckTag(pity: number): { text: string; color: string; bg: string } | null {
   if (pity <= 25) return { text: "欧皇", color: "#15803D", bg: "rgba(34, 197, 94, 0.14)" };
-  if (pity >= 74) return { text: "吃满", color: "#B91C1C", bg: "rgba(239, 68, 68, 0.14)" };
+  if (pity >= 78) return { text: "吃满", color: "#B91C1C", bg: "rgba(239, 68, 68, 0.14)" };
   return null;
 }
 
@@ -179,7 +179,7 @@ export function GachaCharts({
     currentPity ?? 0,
     expectedPity,
     ...fiveStarHistory.map((f) => f.pityUsed),
-    80,
+    90,
   );
   const avgPct = avgPity !== null ? Math.min(100, (avgPity / maxScale) * 100) : null;
   const expectedPct = Math.min(100, (expectedPity / maxScale) * 100);
@@ -251,11 +251,11 @@ export function GachaCharts({
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" />
-                61~72 偏非
+                61~75 偏非
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444]" />
-                ≥73 高保底
+                ≥76 高保底
               </span>
               <span className="inline-flex items-center gap-1 text-[var(--accent)] font-medium">
                 <span className="w-3 border-t-2 border-dotted border-[var(--accent)]" />

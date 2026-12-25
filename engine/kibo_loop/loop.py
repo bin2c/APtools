@@ -106,13 +106,27 @@ def run_inventory(game, inventory, target, report, *, limit_batches=None, checkp
             report(progress, "当前候选列表已刷完")
             return
 
-        if min(progress.counts[:slots]) < target:
+        batch_target = target
+        if hasattr(inventory, "effective_batch_target"):
+            try:
+                batch_target, reason = inventory.effective_batch_target(target, slots)
+                if reason:
+                    report(progress, reason)
+            except Exception:
+                batch_target = target
+
+        if min(progress.counts[:slots]) < batch_target:
             game.enter_prepared()
-            cast_rounds(game, target, slots, progress, report, checkpoint=checkpoint)
+            cast_rounds(game, batch_target, slots, progress, report, checkpoint=checkpoint)
         report(progress, "本批完成")
         if on_batch is not None:
             try:
-                on_batch(progress, target)
+                on_batch(progress, batch_target)
+            except Exception:
+                pass
+        if hasattr(inventory, "record_batch_casts"):
+            try:
+                inventory.record_batch_casts(batch_target)
             except Exception:
                 pass
         inventory.complete()

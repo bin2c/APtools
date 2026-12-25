@@ -198,6 +198,13 @@ class MountController:
             self.backend.tap_key(self.toggle_key, hold=self.key_hold_sec)
             return "tap_toggle"
         if snapshot.state not in ("walk", "mount"):
+            # Bright background (e.g. sunlit tents/sand at tp_fls_07) can wash out all 4 HUD boxes
+            # into state='unknown'; pan camera horizontally so darker terrain enters the corner.
+            if snapshot.state == "unknown" and hasattr(self.backend, "move_rel"):
+                try:
+                    self.backend.move_rel(240, 0)
+                except Exception:
+                    pass
             self._emit("mount_action", action="wait_for_hud", state=snapshot.state)
             return "wait_for_hud"
         self._emit("mount_action", action="double_jump_fly", state=snapshot.state)

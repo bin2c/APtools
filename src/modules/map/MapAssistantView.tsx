@@ -10,7 +10,6 @@ import {
   Layers,
   Maximize2,
   Minimize2,
-  Navigation,
   Pencil,
   Play,
   Radio,
@@ -51,7 +50,7 @@ import {
 } from "@/types/map";
 import {
   calculateRoutesDistanceMetres,
-  exportApBetterMapJson,
+  exportRouteJson,
   parseImportedRoutes,
 } from "@/utils/routeCodec";
 import {
@@ -177,6 +176,16 @@ export function MapAssistantView({
   const [draftLines, setDraftLines] = useState<RouteLine[]>([]);
   const [redoStack, setRedoStack] = useState<RouteLine[]>([]);
   const [activeStroke, setActiveStroke] = useState<RouteLine | null>(null);
+  type MapUndoAction =
+    | { kind: "draft_line" }
+    | { kind: "clear_drafts"; lines: RouteLine[] }
+    | { kind: "clear_coverage"; region: RegionId; strokes: CoverageStroke[]; radiusM: number; day: string }
+    | { kind: "clear_star_markers"; markers: StarMapMarker[] };
+  const [mapUndoStack, setMapUndoStack] = useState<MapUndoAction[]>([]);
+  const mapUndoStackRef = useRef<MapUndoAction[]>([]);
+  mapUndoStackRef.current = mapUndoStack;
+  const regionRef = useRef<RegionId>(region);
+  regionRef.current = region;
 
   // 5. Save & Export PNG + JSON
   const [saveName, setSaveName] = useState("");
@@ -408,9 +417,22 @@ export function MapAssistantView({
       const cov = await mapBridge.loadMapCoverage(region);
       if (!active || id !== request) return;
       setCoverageStrokes(cov.strokes);
+      if (cov.strokes.length > 0) setShowCoverage(true);
       setCoverageScope({ region, gameDay: cov.gameDay });
       setMountRadiusM(cov.mountRadius);
     };
+    const pollId = window.setInterval(() => {
+      void mapBridge.loadMapCoverage(region).then((cov) => {
+        if (!active) return;
+        setCoverageStrokes((prev) => {
+          if (cov.strokes.length === prev.length) return prev;
+          if (cov.strokes.length > 0) setShowCoverage(true);
+          return cov.strokes;
+        });
+      }).catch(() => {
+        // ignore transient poll errors
+      });
+    }, 4000);
     let unlisten: (() => void) | undefined;
     void mapBridge.subscribeCoverageDayChanged(() => {
       if (!active) return;
@@ -428,6 +450,7 @@ export function MapAssistantView({
     });
     return () => {
       active = false;
+      window.clearInterval(pollId);
       unlisten?.();
     };
   }, [region]);
@@ -468,11 +491,16 @@ export function MapAssistantView({
 
   const clearTodayStarMarkers = async () => {
     try {
-      const removed = await starSnapshotBridge.clearStarMapMarkers(getGameDayBjt(Date.now()));
+      const today = getGameDayBjt(Date.now());
+      const toRestore = starMarkers.filter((m) => m.uid === activeUid && m.gameDay === today);
+      const removed = await starSnapshotBridge.clearStarMapMarkers(today);
+      if (removed > 0 && toRestore.length > 0) {
+        setMapUndoStack((prev) => [...prev.slice(-29), { kind: "clear_star_markers", markers: toRestore }]);
+      }
       setSelectedStarMarkerId(null);
       setHoveredStarMarkerId(null);
       await loadStarMarkers();
-      notify(removed > 0 ? `已清空今日 ${removed} 处地图标记` : "今日暂无地图标记");
+      notify(removed > 0 ? `已清空今日 ${removed} 处地图标记（按 Ctrl+Z 可撤销）` : "今日暂无地图标记");
     } catch (err) {
       notify(`清空地图标记失败：${String(err)}`);
     }
@@ -632,6 +660,7 @@ export function MapAssistantView({
     try {
       const next = !overlayEnabled;
       if (next) {
+        setFollowPlayer(true);
         await mapBridge.updateMapOverlayData(overlayPayload);
         if (!livePos.running) {
           const started = await mapBridge.startLiveTracker();
@@ -660,6 +689,7 @@ export function MapAssistantView({
       notify("已停止实时坐标同步");
     } else {
       try {
+        setFollowPlayer(true);
         const started = await mapBridge.startLiveTracker();
         setLivePos(started);
         notify("已开启小地图实时坐标同步");
@@ -685,20 +715,59 @@ export function MapAssistantView({
   };
 
   const clearCoverage = async () => {
+    const prevStrokes = coverageStrokes;
+    const prevRegion = region;
+    const prevRadius = savedRadiusM;
+    const prevDay = coverageDay ?? getGameDayBjt(Date.now());
+    if (prevStrokes.length > 0) {
+      setMapUndoStack((prev) => [
+        ...prev.slice(-29),
+        { kind: "clear_coverage", region: prevRegion, strokes: prevStrokes, radiusM: prevRadius, day: prevDay },
+      ]);
+    }
     await mapBridge.clearMapCoverage(region);
     setCoverageStrokes([]);
-    notify(`已清空 ${REGION_LABELS[region]} 今日覆盖`);
+    notify(`已清空 ${REGION_LABELS[region]} 今日覆盖（按 Ctrl+Z 可撤销）`);
   };
 
-  // Undo / Redo for custom drawing
+  // Unified Undo (Ctrl+Z): supports undoing clear_coverage, clear_star_markers, clear_drafts, and drawn lines
   const handleUndo = useCallback(() => {
+    const stack = mapUndoStackRef.current;
+    if (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      setMapUndoStack((prev) => prev.slice(0, -1));
+      if (top.kind === "clear_coverage") {
+        void mapBridge.saveMapCoverage(top.region, top.radiusM, top.strokes, top.day).then(() => {
+          if (regionRef.current === top.region) {
+            setCoverageStrokes(top.strokes);
+          }
+          notify(`已撤销清除本区，恢复 ${REGION_LABELS[top.region]} ${top.strokes.length} 条覆盖记录`);
+        });
+        return;
+      }
+      if (top.kind === "clear_star_markers") {
+        void starSnapshotBridge
+          .restoreStarMapMarkers(top.markers)
+          .then(async (restored) => {
+            await loadStarMarkers();
+            notify(`已撤销清除标记，恢复 ${restored} 处星彩/奇波蛋标记`);
+          })
+          .catch((err) => notify(`撤销清除标记失败：${String(err)}`));
+        return;
+      }
+      if (top.kind === "clear_drafts") {
+        setDraftLines(top.lines);
+        notify(`已撤销清空，恢复 ${top.lines.length} 条手绘路线`);
+        return;
+      }
+    }
     setDraftLines((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
       setRedoStack((r) => [...r, last]);
       return prev.slice(0, -1);
     });
-  }, []);
+  }, [loadStarMarkers, notify]);
 
   const handleRedo = useCallback(() => {
     setRedoStack((prev) => {
@@ -734,7 +803,7 @@ export function MapAssistantView({
     notify(`已保存自定义路线图「${label}」`);
   }, [allDisplayedRoutes, notify, region, saveName]);
 
-  // Export HD Composite PNG + APBetterMap JSON
+  // Export HD Composite PNG + Standard Route JSON
   const handleExportPng = async () => {
     setExporting(true);
     try {
@@ -754,7 +823,7 @@ export function MapAssistantView({
         coverageStrokes,
       });
       const routesJson =
-        allDisplayedRoutes.length > 0 ? exportApBetterMapJson(region, allDisplayedRoutes) : null;
+        allDisplayedRoutes.length > 0 ? exportRouteJson(region, allDisplayedRoutes) : null;
       const baseName = `${activeSource?.label ?? REGION_LABELS[region]}`;
       const res = await mapBridge.exportMapBundle(baseName, pngDataUrl, routesJson);
       setLastExport(res);
@@ -766,7 +835,7 @@ export function MapAssistantView({
     }
   };
 
-  // Import APBetterMap JSON / CSV / TXT
+  // Import standard Route JSON / CSV / TXT
   const handleImportFile = async (file: File) => {
     try {
       const text = await file.text();
@@ -1056,6 +1125,7 @@ export function MapAssistantView({
       setActiveStroke((current) => {
         if (current && current.points.length >= 2) {
           setDraftLines((prev) => [...prev, current]);
+          setMapUndoStack((prev) => [...prev.slice(-29), { kind: "draft_line" }]);
           setRedoStack([]);
         }
         return null;
@@ -1132,42 +1202,25 @@ export function MapAssistantView({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => void toggleLiveSync()}
-                className="h-8.5 px-2.5 rounded-lg border text-[12.5px] font-medium flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                style={{
-                  backgroundColor: livePos.running ? "var(--bg-active)" : "var(--bg-panel)",
-                  borderColor: livePos.running ? "var(--accent)" : "var(--border-subtle)",
-                  color: livePos.running ? "var(--accent)" : "var(--text-primary)",
-                }}
-              >
-                {livePos.running ? <Square className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
-                <span>{livePos.running ? "停止同步" : "同步坐标"}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFollowPlayer((v) => !v)}
-                className="h-8.5 px-2.5 rounded-lg border text-[12.5px] font-medium flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
-                style={{
-                  backgroundColor: followPlayer ? "var(--bg-active)" : "var(--bg-panel)",
-                  borderColor: followPlayer ? "var(--accent)" : "var(--border-subtle)",
-                  color: followPlayer ? "var(--accent)" : "var(--text-secondary)",
-                }}
-              >
-                <Navigation className="w-3.5 h-3.5 shrink-0" />
-                <span>跟随 ({hotkeyFollow})</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void toggleLiveSync()}
+              className="w-full h-9 px-3 rounded-lg border text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              style={{
+                backgroundColor: livePos.running ? "var(--bg-active)" : "var(--bg-panel)",
+                borderColor: livePos.running ? "var(--accent)" : "var(--border-subtle)",
+                color: livePos.running ? "var(--accent)" : "var(--text-primary)",
+              }}
+            >
+              {livePos.running ? <Square className="w-3.5 h-3.5 shrink-0" /> : <Play className="w-3.5 h-3.5 shrink-0" />}
+              <span>{livePos.running ? "停止同步" : "同步坐标"}</span>
+            </button>
 
             <button
               type="button"
               disabled={togglingOverlay}
               onClick={() => void toggleMapOverlay()}
-              title="贴合游戏窗口的透明鼠标穿透层：大世界在小地图显示路线与2倍视野，按 M 打开大地图自动贴合显示全图路线"
-              className="w-full h-9 px-3 rounded-lg border text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
+              className="w-full h-9 px-3 rounded-lg border text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors whitespace-nowrap"
               style={{
                 backgroundColor: overlayEnabled ? "var(--accent)" : "var(--bg-panel)",
                 borderColor: overlayEnabled ? "var(--accent)" : "var(--border-subtle)",
@@ -1175,12 +1228,8 @@ export function MapAssistantView({
               }}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>{overlayEnabled ? "关闭小地图覆盖模式" : "开启小地图覆盖模式"}</span>
+              <span>{overlayEnabled ? "关闭小地图覆盖" : "开启小地图覆盖"}</span>
             </button>
-
-            <div className="text-[11px] text-[var(--text-muted)] text-center leading-tight">
-              小地图实时路线 + 视野×2，按 M 自动显大地图
-            </div>
 
             {/* 奇波路线覆盖（与同步/跟随并列常驻） */}
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2 space-y-2">
@@ -1444,8 +1493,8 @@ export function MapAssistantView({
               已保存自定义路线 ({customOptions.length})
             </div>
             {customOptions.length === 0 ? (
-              <div className="text-[11.5px] text-[var(--text-muted)] leading-relaxed px-1">
-                画线后在下方「自定义画图」中保存与导出，或导入 APBetterMap JSON
+              <div className="text-[11.5px] text-[var(--text-muted)] px-1">
+                暂无自定义路线
               </div>
             ) : (
               <div className="space-y-1 max-h-[120px] overflow-y-auto">
@@ -1567,7 +1616,8 @@ export function MapAssistantView({
                   <button
                     type="button"
                     onClick={handleUndo}
-                    disabled={draftLines.length === 0}
+                    disabled={draftLines.length === 0 && mapUndoStack.length === 0}
+                    title="撤销 (Ctrl+Z)：支持撤销画线、清除本区和清除标记"
                     className="h-7.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11.5px] flex items-center justify-center gap-1 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-40 cursor-pointer"
                   >
                     <Undo2 className="w-3 h-3" />
@@ -1585,6 +1635,9 @@ export function MapAssistantView({
                   <button
                     type="button"
                     onClick={() => {
+                      if (draftLines.length > 0) {
+                        setMapUndoStack((prev) => [...prev.slice(-29), { kind: "clear_drafts", lines: draftLines }]);
+                      }
                       setDraftLines([]);
                       setRedoStack([]);
                     }}
@@ -1671,10 +1724,6 @@ export function MapAssistantView({
                       <span>打开导出目录</span>
                     </button>
                   )}
-
-                  <div className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    保存后会出现在上方「已保存自定义路线」，可再次选中继续编辑。
-                  </div>
                 </div>
               </div>
           </section>

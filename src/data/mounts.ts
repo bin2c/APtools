@@ -80,7 +80,23 @@ export const MOUNTS_DATA_URL = "/mounts.json";
 
 let cached: MountsData | null = null;
 
-export async function loadMountsData(): Promise<MountsData> {
+export function invalidateMountsCache(): void {
+  cached = null;
+}
+
+export async function loadMountsData(force = false): Promise<MountsData> {
+  if (force) cached = null;
+  try {
+    const { hydrateWikiData, getCachedOnlineMounts } = await import("@/services/wikiData");
+    await hydrateWikiData().catch(() => {});
+    const online = getCachedOnlineMounts();
+    if (online) {
+      cached = online;
+      return online;
+    }
+  } catch {
+    // Fall back to bundled public JSON
+  }
   if (cached) return cached;
   const res = await fetch(MOUNTS_DATA_URL, { cache: "no-cache" });
   if (!res.ok) throw new Error(`读取坐骑数据失败（HTTP ${res.status}）`);

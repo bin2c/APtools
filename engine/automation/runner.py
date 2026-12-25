@@ -11,6 +11,7 @@ works for foreground manually-started tasks and offline dry runs.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -37,14 +38,109 @@ from engine.automation.core.teleport_v2 import TeleportController  # noqa: E402
 from engine.automation.core.anchor_catalog import default_anchor_catalog  # noqa: E402
 from engine.automation.core.mount_controller import MountController  # noqa: E402
 from engine.automation.core.navigator import Route  # noqa: E402
-from engine.automation.core.star_markers import settle_route, StarRunSession, prepare_star_payload, resolve_star_pose  # noqa: E402
+from engine.automation.core.star_markers import append_map_coverage_stroke, settle_route, StarRunSession, prepare_star_payload, resolve_star_pose  # noqa: E402
 from engine.automation.core.star_snapshot import default_snapshot_dir, save_run_snapshot, save_shiny_capture_screenshot  # noqa: E402
+from engine.automation.core.runtime_guard import FailureScreenshotStore, cleanup_runtime_storage  # noqa: E402
 from engine.automation.core.teleport_macro import replay_teleport_steps  # noqa: E402
 from engine.automation.runner_record import run_record_session  # noqa: E402
 from engine.automation.runner_support import find_game_window  # noqa: E402,F401
 from engine.automation.tasks.auto_boss import AutoBossTask, parse_boss_queue  # noqa: E402
 from engine.automation.tasks.auto_route import AutoRouteTask  # noqa: E402
 from engine.automation.tasks.auto_shiny import AutoShinyTask  # noqa: E402
+
+
+def resolve_route_by_id(
+    route_id: str,
+    routes_file: Path,
+    fallback_routes_file: Path | None = None,
+) -> Route | None:
+    """Resolve a single route ID or comma-separated multi-sub-route IDs into a Route.
+
+    User ``routes_file`` entries override ``fallback_routes_file`` entries of the same ID,
+    while newly bundled built-in sub-routes remain available even before user routes sync.
+    """
+    catalog: dict[str, dict] = {}
+    if fallback_routes_file is not None and fallback_routes_file.is_file():
+        try:
+            for item in load_routes(fallback_routes_file).get("routes", []):
+                if isinstance(item, dict) and item.get("id"):
+                    catalog[str(item["id"])] = item
+        except Exception:
+            pass
+    if routes_file.is_file():
+        for item in load_routes(routes_file).get("routes", []):
+            if isinstance(item, dict) and item.get("id"):
+                catalog[str(item["id"])] = item
+
+    parts = [p.strip() for p in str(route_id or "").split(",") if p.strip()]
+    if not parts:
+        return None
+    if len(parts) == 1:
+        item = catalog.get(parts[0])
+        return Route.from_dict(item) if item is not None else None
+
+    found = [catalog.get(pid) for pid in parts]
+    if any(item is None for item in found):
+        return None
+    first = found[0]
+    assert first is not None
+    region = str(first.get("region", ""))
+    combined_segments: list[dict] = []
+    combined_waypoints: list[dict] = []
+    names: list[str] = []
+    for item in found:
+        assert item is not None
+        names.append(str(item.get("name") or item.get("id")))
+        sub_segs = item.get("segments")
+        sub_tp = item.get("startTeleportId")
+        if isinstance(sub_segs, list) and sub_segs:
+            for local_pos, seg in enumerate(sub_segs):
+                seg_copy = copy.deepcopy(seg)
+                seg_copy["index"] = len(combined_segments)
+                if local_pos == 0 and not seg_copy.get("teleportId") and sub_tp:
+                    seg_copy["teleportId"] = sub_tp
+                combined_segments.append(seg_copy)
+                for wp in seg_copy.get("waypoints", []):
+                    if isinstance(wp, dict):
+                        combined_waypoints.append({"x": wp["x"], "y": wp["y"]})
+                    elif isinstance(wp, (list, tuple)) and len(wp) >= 2:
+                        combined_waypoints.append({"x": wp[0], "y": wp[1]})
+        else:
+            raw_wps = item.get("waypoints") or item.get("points") or []
+            norm_wps = [
+                ({"x": wp["x"], "y": wp["y"]} if isinstance(wp, dict) else {"x": wp[0], "y": wp[1]})
+                for wp in raw_wps
+            ]
+            combined_segments.append({
+                "index": len(combined_segments),
+                "mode": "fly",
+                "action": "move",
+                "teleportId": sub_tp,
+                "waypoints": norm_wps,
+                "altitudeEvents": [],
+            })
+            combined_waypoints.extend(norm_wps)
+
+    if not combined_segments or not combined_waypoints:
+        return None
+    region_cn = {"xysg": "新芽山谷", "fls": "弗利斯", "xll": "夏露露村"}.get(region, region)
+    combined_name = (
+        f"{region_cn} · 全部 {len(parts)} 条子路线"
+        if len(parts) >= 3
+        else " + ".join(names)
+    )
+    first_tp = combined_segments[0].get("teleportId") or first.get("startTeleportId")
+    composite = {
+        "id": ",".join(parts),
+        "name": combined_name,
+        "region": region,
+        "type": str(first.get("type") or "route"),
+        "loop": False,
+        "startTeleportId": first_tp,
+        "waypoints": combined_waypoints,
+        "segments": combined_segments,
+    }
+    return Route.from_dict(composite)
 
 
 class DryRunInputBackend(InputBackend):
@@ -151,17 +247,32 @@ def _mount_star_hook(star, interrupts, clock, notify, *, locator=None, route_ref
     return hook
 
 def _star_hook(hub, star, interrupts, clock, notify, *, locator=None, route_ref=None, db_path=None, egg=None):
-    """Global shiny guard for route/boss tasks; records the current map position."""
+    """Global shiny guard for route/boss tasks; records the current map position & coverage."""
     last_seq = -1
     pending_eggs = None
+    last_cov_at = float("-inf")
+    last_cov_pose: tuple[str, float, float] | None = None
 
     def hook(ctx, *, frame=None) -> None:
-        nonlocal last_seq, pending_eggs
+        nonlocal last_seq, pending_eggs, last_cov_at, last_cov_pose
         frame = frame if frame is not None else hub.latest()
         now = clock()
         fresh = frame is not None and frame.seq > last_seq and validate_frame(frame, now)[0]
         if fresh:
             last_seq = frame.seq
+        # Auto-record exploration coverage onto map_coverage whenever running route/shiny
+        if db_path and now - last_cov_at >= 2.0:
+            ref = route_ref or {}
+            cov_pose = resolve_star_pose(ctx, locator, ref.get("region", ""))
+            if cov_pose and cov_pose[0] in ("xysg", "fls", "xll"):
+                if (
+                    last_cov_pose is None
+                    or cov_pose[0] != last_cov_pose[0]
+                    or math.hypot(cov_pose[1] - last_cov_pose[1], cov_pose[2] - last_cov_pose[2]) >= 45.0
+                ):
+                    last_cov_at = now
+                    if append_map_coverage_stroke(db_path, cov_pose[0], cov_pose[1], cov_pose[2]):
+                        last_cov_pose = cov_pose
         if egg is not None:
             scores = egg.scan_all(frame.image, now) if fresh else []
             if scores:
@@ -177,10 +288,13 @@ def _star_hook(hub, star, interrupts, clock, notify, *, locator=None, route_ref=
                         pending_eggs = None
                         for slot, score in enumerate(scores, 1):
                             prefix = "egg:" if slot == 1 else f"egg:{slot}:"
-                            notify(prepare_star_payload(
-                                {"kind": "egg", "score": score}, pose=pose,
+                            payload = prepare_star_payload(
+                                {"kind": "egg", "score": score, "screenCount": len(scores)}, pose=pose,
                                 route_id=prefix + ref.get("id", ""), route_name=ref.get("name", ""),
-                                db_path=db_path, detected_at=detected_at))
+                                db_path=db_path, detected_at=detected_at)
+                            if payload.get("duplicate"):
+                                continue
+                            notify(payload)
         if not fresh:
             return
         if star is None:
@@ -266,6 +380,10 @@ def main(argv: list[str] | None = None) -> int:
         if payload.get("duplicate"):
             return
         recorded = star_run.record(payload)
+        payload["taskType"] = args.task
+        base_rname = str(payload.get("routeName") or route_ref.get("name") or "自动任务").strip()
+        source_tag = "[刷闪完成]" if args.task == "shiny" else "[扫图]"
+        tagged_rname = base_rname if base_rname.startswith(("[刷闪完成]", "[扫图]")) else f"{source_tag} {base_rname}"
         if args.task in ("route", "shiny") and payload.get("evidencePath"):
             try:
                 cap = {
@@ -273,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
                     "gameDay": payload.get("gameDay") or "",
                     "region": str(payload.get("region") or route_ref.get("region") or "xysg"),
                     "markerCount": 1,
-                    "routeName": f"{payload.get('routeName') or route_ref.get('name') or '自动任务'} · 星彩证据截图",
+                    "routeName": f"{tagged_rname} · 星彩证据截图",
                     "createdAt": payload.get("detectedAt") or "",
                 }
                 log("info", "已截取星彩局部证据小图并写入星彩日历", snapshot=cap)
@@ -302,6 +420,10 @@ def main(argv: list[str] | None = None) -> int:
         hwnd = args.hwnd or (0 if args.replay_dir else (find_game_window() or 0))
         if use_round005:
             data_root = (Path(args.db_path).parent if args.db_path else (ROOT / "logs"))
+            try:
+                cleanup_runtime_storage(data_root)
+            except Exception:
+                pass
             evidence_path = log_file.with_suffix(".events.jsonl") if log_file is not None else (data_root / "automation_logs" / f"{session_id}.events.jsonl")
             budget_path = data_root / "automation" / "round005_retry_budget.json"
             try:
@@ -460,18 +582,19 @@ def main(argv: list[str] | None = None) -> int:
                 return False
             return refresh_legacy_service.refresh_line()
         user_routes = Path(args.routes_file) if args.routes_file else ((Path(args.db_path).parent / "automation" / "routes.json") if args.db_path else None)
-        routes_file = user_routes if (user_routes is not None and user_routes.is_file()) else (store.config_dir / "routes.json")
+        packaged_routes = store.config_dir / "routes.json"
+        routes_file = user_routes if (user_routes is not None and user_routes.is_file()) else packaged_routes
         route_id = args.route_id
         if args.task == "shiny":
             route_id = route_id or tasks_cfg["shiny"]["default_route_id"]
         if args.task in ("route", "shiny"):
             if not route_id:
                 route_id = load_routes(routes_file)["routes"][0]["id"]
-            route = None
-            for item in load_routes(routes_file)["routes"]:
-                if item["id"] == route_id:
-                    route = Route.from_dict(item)
-                    break
+            route = resolve_route_by_id(
+                route_id,
+                routes_file,
+                fallback_routes_file=packaged_routes if routes_file != packaged_routes else None,
+            )
             if route is None:
                 sys.stderr.write(f"路线不存在: {route_id}\n")
                 return 4
@@ -492,6 +615,17 @@ def main(argv: list[str] | None = None) -> int:
                     route.is_v2 = True
                     start_choice = start_arg
                     log("info", f"已指定起始传送点：{start_arg}")
+            if start_choice != "none" and not route.start_teleport_id and not route.start_teleport_steps:
+                seg0_tp = getattr(route.segments[0], "teleport_id", None) if route.segments else None
+                if seg0_tp:
+                    route.start_teleport_id = str(seg0_tp)
+                elif teleport_service is not None and route.region:
+                    from engine.automation.core.teleport_support import pick_region_entry_beacon
+                    first_xy = (route.waypoints[0].x, route.waypoints[0].y) if route.waypoints else None
+                    picked_id = pick_region_entry_beacon(route.region, first_xy)
+                    if picked_id:
+                        route.start_teleport_id = str(picked_id)
+                        start_choice = str(picked_id)
             route.start_choice = start_choice
             if locator is None and not args.replay_dir:
                 sys.stderr.write("定位服务不可用，无法跟随路线\n")
@@ -578,16 +712,39 @@ def main(argv: list[str] | None = None) -> int:
                     on_event=lambda ev, fields: log("info", f"跑图战斗:{ev}", ev=ev, **fields),
                 )
 
-                task_ref.append(AutoRouteTask(hub=hub, locator=locator, backend=backend, route=route, config=tasks_cfg,
-                                              nav_config=nav_cfg, checkpoints=checkpoints, bridge=bridge,
-                                              interrupts=interrupts, clock=clock, sleep=time.sleep,
-                                              hold_on_interrupt=True, pre_tick_hook=None,
-                                              teleport_handler=beacon_handler, start_teleport_handler=start_handler,
-                                              beacon_teleport_handler=segment_beacon_handler,
-                                              mount_controller=mount_controller, control_v2=use_round005,
-                                              route_combat_handler=route_combat,
-                                              on_event=lambda ev, fields: log("info", f"跑图:{ev}", ev=ev, **fields),
-                                              task_name="自动跑图" if args.task == "route" else "自动刷闪"))
+                from engine.automation.tasks.explorer_route import ExplorerRouteTask, is_explorer_fly_route
+                use_explorer_fly = (
+                    args.task == "route"
+                    and use_round005
+                    and os.getenv("APTOOLS_LEGACY_ROUTE_FOLLOW") != "1"
+                    and is_explorer_fly_route(route, mount_mode=args.mount_mode or "")
+                )
+                if use_explorer_fly:
+                    task_ref.append(ExplorerRouteTask(
+                        hub=hub, locator=locator, backend=backend, route=route, config=tasks_cfg,
+                        nav_config=nav_cfg, checkpoints=checkpoints, bridge=bridge,
+                        interrupts=interrupts, clock=clock, sleep=time.sleep,
+                        hold_on_interrupt=True, pre_tick_hook=None,
+                        teleport_handler=beacon_handler, start_teleport_handler=start_handler,
+                        beacon_teleport_handler=segment_beacon_handler,
+                        mount_controller=mount_controller,
+                        route_combat_handler=route_combat,
+                        routes_path=str(routes_file),
+                        on_event=lambda ev, fields: log("info", str(fields.get("message") or f"跑图:{ev}"), ev=ev, **fields),
+                        task_name="自动跑图",
+                    ))
+                else:
+                    task_ref.append(AutoRouteTask(hub=hub, locator=locator, backend=backend, route=route, config=tasks_cfg,
+                                                  nav_config=nav_cfg, checkpoints=checkpoints, bridge=bridge,
+                                                  interrupts=interrupts, clock=clock, sleep=time.sleep,
+                                                  hold_on_interrupt=True, pre_tick_hook=None,
+                                                  teleport_handler=beacon_handler, start_teleport_handler=start_handler,
+                                                  beacon_teleport_handler=segment_beacon_handler,
+                                                  mount_controller=mount_controller, control_v2=use_round005,
+                                                  route_combat_handler=route_combat,
+                                                  routes_path=str(routes_file),
+                                                  on_event=lambda ev, fields: log("info", str(fields.get("message") or f"跑图:{ev}"), ev=ev, **fields),
+                                                  task_name="自动跑图" if args.task == "route" else "自动刷闪"))
             mount_star_hook = mount_controller.frame_hook
 
             def mount_marker_hook(frame):
@@ -738,15 +895,33 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 snapshot_cfg = tasks_cfg.get("star_snapshot") or {}
                 snap_dir = (Path(args.db_path).parent / "star_snapshots") if args.db_path else default_snapshot_dir()
+                raw_snap_route = str(route_ref.get("name", "") or "").strip()
+                snap_tag = "[刷闪完成]" if args.task == "shiny" else ("[扫图]" if args.task == "route" else "")
+                snap_route_label = (
+                    raw_snap_route
+                    if (not snap_tag or raw_snap_route.startswith(("[刷闪完成]", "[扫图]")))
+                    else f"{snap_tag} {raw_snap_route or '自动任务'}".strip()
+                )
                 snap = save_run_snapshot(star_run, task, auto_save=bool(snapshot_cfg.get("auto_save", False)),
                                          finished=(result.status == "finished"), output_dir=snap_dir,
-                                         route_name=route_ref.get("name", ""), region=route_ref.get("region", ""))
+                                         route_name=snap_route_label, region=route_ref.get("region", ""))
                 if snap:
                     log("info", "星彩地图快照已保存", snapshot=snap)
                     if bridge is not None:
                         bridge.send({"type": "star_snapshot", **snap})
             except Exception as exc:
                 log("warn", f"保存星彩地图快照失败: {exc}")
+        if result.status not in ("finished", "stopped", "emergency_stop", "interrupted") and hub is not None:
+            try:
+                latest_f = hub.latest()
+                fail_root = (Path(args.db_path).parent / "failure_snapshots") if args.db_path else None
+                snap_p = FailureScreenshotStore(fail_root).save(
+                    getattr(latest_f, "image", None), args.task, result.status, detail=str(result.detail or ""),
+                )
+                if snap_p is not None:
+                    log("warn", f"已自动留存失败现场截图: {snap_p.name}", failureSnapshot=str(snap_p))
+            except Exception:
+                pass
         output = {"type": "result", "task": args.task, "status": result.status, "roundsCompleted": result.rounds_completed,
                   "ticks": result.ticks, "elapsedSec": result.elapsed_sec, "taskId": result.task_id, "detail": result.detail,
                   "stats": hub.stats()}
@@ -756,6 +931,15 @@ def main(argv: list[str] | None = None) -> int:
             bridge.send({"type": "result", **output})
         return 0 if result.status == "finished" else (2 if result.status in ("emergency_stop", "stopped", "interrupted") else 3)
     except Exception as exc:
+        if hub is not None:
+            try:
+                latest_f = hub.latest()
+                fail_root = (Path(args.db_path).parent / "failure_snapshots") if args.db_path else None
+                FailureScreenshotStore(fail_root).save(
+                    getattr(latest_f, "image", None), args.task, type(exc).__name__, detail=str(exc),
+                )
+            except Exception:
+                pass
         import traceback
         traceback.print_exc(file=sys.stderr)
         _emit_stdout({"type": "error", "message": str(exc)})

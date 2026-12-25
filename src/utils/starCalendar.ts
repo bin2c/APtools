@@ -1,4 +1,89 @@
-import type { StarCalendarDayEntry } from "@/types/app";
+import type { StarCalendarDayEntry, StarCalendarSnapshot } from "@/types/app";
+
+export type StarSnapshotSourceKind = "shiny" | "route" | "other";
+
+export interface StarDaySnapshotBreakdown {
+  total: number;
+  routeCount: number;
+  shinyCount: number;
+  otherCount: number;
+}
+
+export function classifyStarSnapshotSource(routeName: string): StarSnapshotSourceKind {
+  const raw = String(routeName || "").trim();
+  const low = raw.toLowerCase();
+  if (
+    raw.includes("刷闪") ||
+    raw.includes("灭族") ||
+    low.includes("shiny")
+  ) {
+    return "shiny";
+  }
+  if (
+    raw.includes("扫图") ||
+    raw.includes("跑图") ||
+    raw.includes("路线") ||
+    raw.includes("全图") ||
+    raw.includes("新芽") ||
+    raw.includes("弗利斯") ||
+    low.includes("route") ||
+    low.includes("hzr_")
+  ) {
+    return "route";
+  }
+  return "other";
+}
+
+export function formatStarSnapshotNote(routeName: string): {
+  kind: StarSnapshotSourceKind;
+  badge: string;
+  note: string;
+} {
+  const kind = classifyStarSnapshotSource(routeName);
+  const cleaned = String(routeName || "")
+    .replace(/^\[(?:刷闪完成|扫图)\]\s*/g, "")
+    .trim();
+  if (kind === "shiny") {
+    return {
+      kind,
+      badge: "刷闪完成",
+      note: cleaned ? `刷闪完成 · ${cleaned}` : "刷闪完成",
+    };
+  }
+  if (kind === "route") {
+    return {
+      kind,
+      badge: "扫图",
+      note: cleaned ? `扫图 · ${cleaned}` : "扫图发现",
+    };
+  }
+  return {
+    kind,
+    badge: "自动记录",
+    note: cleaned || "自动任务",
+  };
+}
+
+export function summarizeSnapshotsByDay(
+  snapshots: readonly StarCalendarSnapshot[],
+): Record<string, StarDaySnapshotBreakdown> {
+  const map: Record<string, StarDaySnapshotBreakdown> = {};
+  for (const snap of snapshots) {
+    const cur = map[snap.gameDay] ?? {
+      total: 0,
+      routeCount: 0,
+      shinyCount: 0,
+      otherCount: 0,
+    };
+    cur.total += 1;
+    const kind = classifyStarSnapshotSource(snap.routeName);
+    if (kind === "shiny") cur.shinyCount += 1;
+    else if (kind === "route") cur.routeCount += 1;
+    else cur.otherCount += 1;
+    map[snap.gameDay] = cur;
+  }
+  return map;
+}
 
 export type StarCalendarSortKey =
   | "date_desc"
@@ -121,16 +206,62 @@ export function formatWeekdayZh(gameDay: string): string {
   return names[dt.getUTCDay()] ?? "";
 }
 
-/** 导出 CSV 文本（含 UTF-8 BOM 方便 Excel 直接打开） */
+const REGION_NAME_ZH: Record<string, string> = {
+  xysg: "新芽山谷",
+  fls: "弗利斯",
+  xll: "夏露露村",
+  manual: "手动记录",
+};
+
+function csvCell(value: string | number): string {
+  const text = String(value ?? "");
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+/** 导出 CSV 文本（含 UTF-8 BOM，方便 Excel 直接打开查看每日抓取次数与汇总） */
 export function buildStarCalendarCsv(
-  entries: readonly StarCalendarDayEntry[]
+  entries: readonly StarCalendarDayEntry[],
+  snapshotCountByDay?: Record<string, number>,
 ): string {
-  const header = "游戏日,星期,发现总数,监控自动计数,手动记录数,最近发现区域,最近更新时间";
+  const header = "游戏日,星期,抓取/发现总数,监控自动计数,手动记录数,星彩快照数,最近发现区域,最近更新时间";
+  let sumTotal = 0;
+  let sumAuto = 0;
+  let sumManual = 0;
+  let sumSnaps = 0;
+
   const rows = entries.map((e) => {
     const weekday = formatWeekdayZh(e.gameDay);
-    const region = (e.lastRegion ?? "").replace(/,/g, " ");
-    const updated = (e.lastDetectedAt ?? "").replace(/,/g, " ");
-    return `${e.gameDay},${weekday},${e.count},${e.autoCount},${e.manualCount},${region},${updated}`;
+    const snapCount = snapshotCountByDay?.[e.gameDay] ?? 0;
+    const rawRegion = (e.lastRegion ?? "").trim();
+    const region = REGION_NAME_ZH[rawRegion] ?? rawRegion;
+    const updated = (e.lastDetectedAt ?? "").replace("T", " ").replace(/Z$/, "");
+    sumTotal += e.count;
+    sumAuto += e.autoCount;
+    sumManual += e.manualCount;
+    sumSnaps += snapCount;
+    return [
+      e.gameDay,
+      weekday,
+      e.count,
+      e.autoCount,
+      e.manualCount,
+      snapCount,
+      region,
+      updated,
+    ]
+      .map(csvCell)
+      .join(",");
   });
-  return "\uFEFF" + [header, ...rows].join("\n");
+
+  if (entries.length > 0) {
+    rows.push(
+      ["合计", `共 ${entries.length} 天`, sumTotal, sumAuto, sumManual, sumSnaps, "", ""]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  return "\uFEFF" + [header, ...rows].join("\r\n");
 }

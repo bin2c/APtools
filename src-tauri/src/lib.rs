@@ -1,4 +1,5 @@
 mod auto_task;
+mod child_session;
 mod db;
 mod gacha_ocr;
 mod hotkeys;
@@ -204,10 +205,7 @@ async fn launch_game(
         let chosen = target
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
-            .or_else(|| {
-                let candidates = window_mgr::detect_game_launchers(&custom_path);
-                candidates.into_iter().find(|c| c.exists && c.kind != "platform").map(|c| c.target)
-            })
+            .or_else(|| window_mgr::resolve_preferred_game_target(&custom_path))
             .ok_or_else(|| {
                 "未找到游戏客户端，请在下拉菜单选择平台或浏览 AzurPromilia.exe".to_string()
             })?;
@@ -290,6 +288,7 @@ fn save_app_settings(
         let _ = win.set_ignore_cursor_events(settings.click_through);
         #[cfg(windows)]
         if let Ok(hwnd) = win.hwnd() {
+            window_mgr::apply_window_chrome(hwnd.0 as isize, settings.theme == "dark");
             let _ = window_mgr::apply_window_opacity(hwnd.0 as isize, settings.window_opacity);
         }
     }
@@ -887,6 +886,21 @@ fn read_local_helper_backup(file_name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn export_star_calendar_csv(
+    uid: String,
+    csv_content: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let export_dir = state.data_dir.join("exports");
+    std::fs::create_dir_all(&export_dir).map_err(|e| format!("创建导出目录失败: {e}"))?;
+    let safe_uid = sanitize_filename(&uid);
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let out_path = export_dir.join(format!("APtools_star_calendar_{safe_uid}_{stamp}.csv"));
+    std::fs::write(&out_path, csv_content.as_bytes()).map_err(|e| format!("写入 CSV 文件失败: {e}"))?;
+    Ok(out_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 fn export_gacha_backup(
     uid: String,
     json_content: String,
@@ -1160,15 +1174,13 @@ impl TempMinimizeGuard {
         let mut minimized_here = false;
         if let Some(st) = app.try_state::<AppState>() {
             minimized_here = st.task_hud.minimize_main_if_needed(app, game_hwnd);
-            if minimized_here || st.task_hud.is_main_backgrounded(app, game_hwnd) {
-                st.task_hud.show(
-                    app,
-                    game_hwnd,
-                    "resource_update",
-                    "体力与周常更新任务正在执行中",
-                    "正在读取日常委托体力与周常数据...",
-                );
-            }
+            st.task_hud.show(
+                app,
+                game_hwnd,
+                "resource_update",
+                "体力与周常更新任务正在执行中",
+                "正在读取日常委托体力与周常数据...",
+            );
         }
         Self {
             app: app.clone(),
@@ -1745,6 +1757,10 @@ pub fn run() {
                 let _ = win.set_always_on_top(initial_settings.always_on_top);
                 #[cfg(windows)]
                 if let Ok(hwnd) = win.hwnd() {
+                    window_mgr::apply_window_chrome(
+                        hwnd.0 as isize,
+                        initial_settings.theme == "dark",
+                    );
                     let _ = window_mgr::apply_window_opacity(
                         hwnd.0 as isize,
                         initial_settings.window_opacity,
@@ -1909,6 +1925,7 @@ pub fn run() {
             read_local_helper_backup,
             find_gacha_helper,
             launch_gacha_helper,
+            export_star_calendar_csv,
             export_gacha_backup,
             start_gacha_ocr_scan,
             stop_gacha_ocr_scan,
@@ -1964,12 +1981,24 @@ pub fn run() {
             wiki_data::refresh_wiki_data,
             star_snapshots::list_star_map_markers,
             star_snapshots::clear_star_map_markers,
+            star_snapshots::restore_star_map_markers,
             star_snapshots::list_star_calendar_snapshots,
             star_snapshots::read_star_snapshot_data_url,
             star_snapshots::open_star_snapshots_dir,
             star_snapshots::get_star_snapshot_dir,
             star_snapshots::set_star_snapshot_dir,
             star_snapshots::pick_star_snapshot_dir,
+            child_session::child_session_status,
+            child_session::child_session_diagnose,
+            child_session::child_session_repair,
+            child_session::child_session_logs,
+            child_session::child_session_enable,
+            child_session::child_session_start,
+            child_session::child_session_stop,
+            child_session::child_session_command,
+            child_session::child_session_launch_app,
+            child_session::child_session_append_log,
+            child_session::child_session_exit_if_child,
         ])
         .build(tauri::generate_context!())
         .expect("error while building APtools");

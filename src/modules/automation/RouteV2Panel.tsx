@@ -396,14 +396,10 @@ export function RouteV2Panel({ route, selectedSegment, onSelectSegment, updateRo
                 })}
               </div>
             </div>
-          ) : (
-            <div className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-              这是一条旧式直线路点路线，会按步行移动正常运行。开车内分段录制后会自动替换为分段路线。
-            </div>
-          )}
+          ) : null}
         </>
       ) : (
-        <div className="text-[11.5px] text-[var(--text-muted)]">先在左侧选择或新建一条路线。</div>
+        <div className="text-[12px] text-[var(--text-muted)]">未选择路线</div>
       )}
     </div>
   );

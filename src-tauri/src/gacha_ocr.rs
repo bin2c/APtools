@@ -68,18 +68,24 @@ impl GachaOcrManager {
         let (script, mappings) = Self::resolve_paths(&app)?;
         let python = crate::runtime_paths::resolve_python_exe(Some(&app));
 
+        // Focus the game window FIRST while APtools still owns OS foreground permission,
+        // so Windows reliably surfaces the game above other windows (even on dual monitors).
+        let _ = crate::window_mgr::focus_window(hwnd);
+
         if let Some(st) = app.try_state::<AppState>() {
             let did_minimize = st.task_hud.minimize_main_if_needed(&app, Some(hwnd));
             self.restore_window_flag.store(did_minimize, Ordering::SeqCst);
-            if did_minimize || st.task_hud.is_main_backgrounded(&app, Some(hwnd)) {
-                st.task_hud.show(
-                    &app,
-                    Some(hwnd),
-                    "gacha_ocr",
-                    "抽卡记录采集任务正在执行中",
-                    &format!("正在采集 {pool_name}..."),
-                );
+            if did_minimize {
+                // Re-focus game after minimizing main window in case Windows activated another window.
+                let _ = crate::window_mgr::focus_window(hwnd);
             }
+            st.task_hud.show(
+                &app,
+                Some(hwnd),
+                "gacha_ocr",
+                "抽卡记录自动采集任务正在执行中",
+                &format!("正在采集 {pool_name}..."),
+            );
         } else {
             self.restore_window_flag.store(false, Ordering::SeqCst);
         }
@@ -237,7 +243,14 @@ impl GachaOcrManager {
                 let _ = app.emit("gacha-ocr-progress", &next);
                 if let Some(st) = app.try_state::<AppState>() {
                     if next.running {
-                        st.task_hud.update_detail_if_active(&app, "gacha_ocr", &next.message);
+                        let hud_detail = format!("第 {} 页 · 已采集 {} 条 · {}", next.page, next.collected, next.message);
+                        st.task_hud.show(
+                            &app,
+                            Some(hwnd),
+                            "gacha_ocr",
+                            "抽卡记录自动采集任务正在执行中",
+                            &hud_detail,
+                        );
                     }
                 }
                 if kind == "error" || kind == "done" {

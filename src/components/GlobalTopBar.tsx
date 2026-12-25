@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Gamepad2,
   Minus,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
@@ -15,9 +16,12 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Square,
+  Sun,
   Trash2,
   UserCheck,
+  Volume2,
   VolumeX,
   X,
 } from "lucide-react";
@@ -55,6 +59,7 @@ export function GlobalTopBar() {
   const deleteAccount = useAppStore((s) => s.deleteAccount);
   const notify = useAppStore((s) => s.notify);
   const pauseAllTasks = useAppStore((s) => s.pauseAllTasks);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const [pausingTasks, setPausingTasks] = useState(false);
 
   const pauseTasks = async () => {
@@ -322,12 +327,10 @@ export function GlobalTopBar() {
         </div>
       </dialog>
       <header className="shrink-0 select-none">
-        {/* Titlebar with sidebar and window controls */}
+        {/* Row 1: Window Bar (34px) — Brand & APtools Window Controls */}
         <div
-          className="az-glass-titlebar h-[38px] px-4 flex items-center justify-between gap-2 border-b"
-          style={{
-            borderColor: "var(--border-subtle)",
-          }}
+          className="az-glass-titlebar h-[34px] px-3 flex items-center justify-between gap-2 border-b"
+          style={{ borderColor: "var(--border-subtle)" }}
         >
           <button
             type="button"
@@ -336,36 +339,21 @@ export function GlobalTopBar() {
             aria-expanded={!sidebarCollapsed}
             aria-label={sidebarLabel}
             title={sidebarLabel}
-            className="w-8 h-7 shrink-0 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            className="w-7 h-6 shrink-0 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
-          <div data-tauri-drag-region className="flex items-center gap-2.5 flex-1 h-full">
-            <span
-              className="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 pointer-events-none"
-              style={{
-                backgroundColor: "var(--bg-panel)",
-                borderColor: "var(--border-subtle)",
-                boxShadow: "var(--shadow-card)",
-              }}
-            >
-              <img
-                src="/app-icon.png"
-                alt="APtools"
-                className="w-[18px] h-[18px] rounded object-contain pointer-events-none"
-              />
-            </span>
-            <span className="text-[14px] font-bold tracking-[-0.01em] text-[var(--text-primary)]">
+
+          <div data-tauri-drag-region className="flex items-center gap-2 flex-1 h-full">
+            <img
+              src="/app-icon.png"
+              alt="APtools"
+              className="w-[15px] h-[15px] rounded object-contain pointer-events-none shrink-0"
+            />
+            <span className="text-[13.5px] font-bold tracking-[-0.01em] text-[var(--text-primary)]">
               APtools
             </span>
-            <span
-              className="px-2 py-0.5 rounded-md border text-[11px] font-medium tabular"
-              style={{
-                backgroundColor: "var(--bg-panel)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
+            <span className="text-[11.5px] font-medium tabular text-[var(--text-muted)]">
               v{appVersion}
             </span>
           </div>
@@ -373,19 +361,58 @@ export function GlobalTopBar() {
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              onClick={() => void updateSettings({ alwaysOnTop: !settings.alwaysOnTop })}
+              aria-label={settings.alwaysOnTop ? "取消置顶" : "窗口置顶"}
+              title={settings.alwaysOnTop ? "取消置顶" : "窗口置顶"}
+              className="w-7 h-6 rounded-md flex items-center justify-center cursor-pointer hover:bg-[var(--bg-hover)]"
+              style={{
+                backgroundColor: settings.alwaysOnTop ? "var(--bg-active)" : "transparent",
+                color: settings.alwaysOnTop ? "var(--accent)" : "var(--text-secondary)",
+              }}
+            >
+              {settings.alwaysOnTop ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+            </button>
+
+            <button
+              ref={opacityBtnRef}
+              type="button"
+              onClick={openOpacityMenu}
+              title={`窗口透明度 ${Math.round(settings.windowOpacity * 100)}%`}
+              className="h-6 px-1.5 rounded-md hover:bg-[var(--bg-hover)] flex items-center gap-1 text-[11.5px] tabular text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>{Math.round(settings.windowOpacity * 100)}%</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                void updateSettings({ theme: settings.theme === "dark" ? "light" : "dark" })
+              }
+              aria-label={settings.theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+              title={settings.theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+              className="w-7 h-6 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {settings.theme === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+
+            <span className="w-px h-3.5 bg-[var(--border-subtle)] mx-1" aria-hidden="true" />
+
+            <button
+              type="button"
               onClick={() => void nativeBridge.minimizeWindow()}
               aria-label="最小化"
-              className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="w-7 h-6 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <Minus className="w-4 h-4" />
+              <Minus className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => void nativeBridge.toggleMaximizeWindow()}
               aria-label="最大化或还原"
-              className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="w-7 h-6 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <Square className="w-3.5 h-3.5" />
+              <Square className="w-3 h-3" />
             </button>
             <button
               type="button"
@@ -398,61 +425,49 @@ export function GlobalTopBar() {
               }}
               aria-label={closeLabel}
               title={closeLabel}
-              className="w-8 h-7 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+              className="w-7 h-6 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
-        {/* Row 2: Global Navigation & Control Bar (50px) — Window, Monitor, Pin, Opacity */}
+        {/* Row 2: Game & Command Bar (44px) — Context | Jump | Live Actions */}
         <div
-          className="az-glass-bar h-[50px] px-4 flex items-center justify-between gap-4 border-b"
-          style={{
-            borderColor: "var(--border-subtle)",
-          }}
+          className="az-glass-bar h-[44px] px-4 flex items-center justify-between gap-3 border-b"
+          style={{ borderColor: "var(--border-subtle)" }}
         >
-          {/* Left: Game Window Selector + UID Account Switcher */}
-          <div className="flex items-center gap-2 min-w-0">
+          {/* Left: Bound Window + UID */}
+          <div className="flex items-center gap-2 min-w-0 shrink">
             <button
               ref={windowBtnRef}
               type="button"
               onClick={openWindowMenu}
               title="选择游戏窗口"
-              className="h-9 px-3.5 rounded-xl border flex items-center gap-2.5 hover:bg-[var(--bg-hover)] cursor-pointer max-w-[340px]"
-              style={{
-                backgroundColor: "var(--bg-panel)",
-                borderColor: boundWindow.bound && boundWindow.isAlive ? "var(--border-strong)" : "var(--border-subtle)",
-                boxShadow: "var(--shadow-card)",
-              }}
+              className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] flex items-center gap-2 cursor-pointer max-w-[240px]"
             >
               <span
-                className="w-2.5 h-2.5 rounded-full shrink-0"
+                className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: windowStatusColor }}
               />
-              <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+              <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                 {boundTitle}
               </span>
-              <span className="text-[13px] text-[var(--text-muted)] tabular shrink-0">
+              <span className="text-[12px] text-[var(--text-muted)] tabular shrink-0 hidden xl:inline">
                 {boundMeta}
               </span>
-              <ChevronDown className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
             </button>
 
             <button
               ref={accountBtnRef}
               type="button"
               onClick={openAccountMenu}
-              title="切换游戏账号 UID（不同 UID 数据独立保存）"
-              className="h-9 px-3 rounded-xl border flex items-center gap-2 hover:bg-[var(--bg-hover)] cursor-pointer max-w-[210px] shrink-0"
-              style={{
-                backgroundColor: "var(--bg-panel)",
-                borderColor: "var(--border-subtle)",
-                boxShadow: "var(--shadow-card)",
-              }}
+              title="切换游戏账号 UID"
+              className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)] flex items-center gap-1.5 cursor-pointer max-w-[170px] shrink-0"
             >
-              <UserCheck className="w-4 h-4 text-[var(--accent)] shrink-0" />
-              <span className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate tabular">
+              <UserCheck className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <span className="text-[13px] font-medium text-[var(--text-primary)] truncate tabular">
                 {(() => {
                   const uid = settings.activeUid || "default";
                   const acct = accounts.find((a) => a.uid === uid);
@@ -466,143 +481,115 @@ export function GlobalTopBar() {
             </button>
           </div>
 
-          {/* Right: Special Kibo Monitor + Always-on-Top + Opacity */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Center: Ctrl+K Instant Command Launcher */}
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            title="快速搜索任意功能或自动任务 (Ctrl+K)"
+            className="hidden md:flex h-8 flex-1 max-w-[340px] px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] items-center justify-between gap-2 text-[13px] text-[var(--text-muted)] cursor-pointer"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">直达功能 / 自动任务</span>
+            </span>
+            <kbd className="px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11px] font-semibold text-[var(--text-secondary)] shrink-0">
+              Ctrl K
+            </kbd>
+          </button>
+
+          {/* Right: Live Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              className={`h-8 rounded-lg border flex items-center ${
+                starMonitor.alertActive ? "star-alert-pulse" : ""
+              }`}
+              style={{
+                backgroundColor: starMonitor.alertActive
+                  ? "var(--star-soft)"
+                  : starMonitor.enabled
+                    ? "var(--bg-active)"
+                    : "var(--bg-elevated)",
+                borderColor: starMonitor.alertActive
+                  ? "var(--star-border)"
+                  : starMonitor.enabled
+                    ? "var(--accent)"
+                    : "var(--border-subtle)",
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => void toggleStarMonitor()}
+                title={starMonitor.enabled ? "关闭特殊奇波监控" : "开启特殊奇波监控"}
+                className="h-full pl-2.5 pr-1.5 flex items-center gap-1.5 text-[13px] font-medium cursor-pointer"
+                style={{
+                  color: starMonitor.alertActive
+                    ? "var(--star)"
+                    : starMonitor.enabled
+                      ? "var(--accent)"
+                      : "var(--text-primary)",
+                }}
+              >
+                <img
+                  src="/icons/starcolor-marker.png"
+                  alt=""
+                  className="w-4 h-4 object-contain shrink-0"
+                />
+                <span>
+                  {starMonitor.alertActive
+                    ? "发现星彩"
+                    : starMonitor.enabled
+                      ? "监控中"
+                      : "星彩监控"}
+                </span>
+              </button>
+              <button
+                ref={starCountBtnRef}
+                type="button"
+                onClick={openStarCountMenu}
+                title="调整今日发现数 / 试报提示音"
+                className="mr-1 px-1.5 py-0.5 rounded text-[11.5px] tabular hover:bg-[var(--bg-hover)] cursor-pointer"
+                style={{
+                  backgroundColor: "var(--bg-panel)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                {starMonitor.todayCount}
+              </button>
+            </div>
+
+            {starMonitor.alertActive && (
+              <button
+                type="button"
+                onClick={() => void acknowledgeStarAlert()}
+                className="h-8 px-2.5 rounded-lg text-[13px] font-semibold flex items-center gap-1 cursor-pointer"
+                style={{ backgroundColor: "var(--star)", color: "#FFFFFF" }}
+              >
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>静音</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => void pauseTasks()}
               disabled={pausingTasks}
-              title={`强制暂停自动任务（${settings.hotkeyEmergencyStop}）`}
-              className="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-[var(--shadow-card)] flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer disabled:cursor-wait disabled:opacity-60"
+              title={`强制暂停全部自动任务 (${settings.hotkeyEmergencyStop})`}
+              className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--danger)] hover:text-[var(--danger)] flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-secondary)] whitespace-nowrap cursor-pointer disabled:cursor-wait disabled:opacity-60"
             >
-              <Pause className="w-4 h-4" aria-hidden="true" />
-              {pausingTasks ? "正在暂停…" : "强制暂停自动任务"}
-            </button>
-            <div className="flex items-center gap-1.5">
-              <div
-                className={`h-9 rounded-xl border flex items-center ${
-                  starMonitor.alertActive ? "star-alert-pulse" : ""
-                }`}
-                style={{
-                  backgroundColor: starMonitor.alertActive
-                    ? "var(--star-soft)"
-                    : starMonitor.enabled
-                      ? "var(--bg-active)"
-                      : "var(--bg-panel)",
-                  borderColor: starMonitor.alertActive
-                    ? "var(--star-border)"
-                    : starMonitor.enabled
-                      ? "var(--accent)"
-                      : "var(--border-subtle)",
-                  boxShadow: "var(--shadow-card)",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => void toggleStarMonitor()}
-                  className="h-full pl-3.5 pr-2 flex items-center gap-2 text-[14px] font-medium cursor-pointer"
-                  style={{
-                    color: starMonitor.alertActive
-                      ? "var(--star)"
-                      : starMonitor.enabled
-                        ? "var(--accent)"
-                        : "var(--text-primary)",
-                  }}
-                >
-                  <img
-                    src="/icons/starcolor-marker.png"
-                    alt="特殊奇波标志"
-                    className="w-5 h-5 object-contain shrink-0"
-                  />
-                  <span>
-                    {starMonitor.alertActive
-                      ? "发现特殊奇波"
-                      : starMonitor.enabled
-                        ? "特殊奇波监控中"
-                        : "特殊奇波监控"}
-                  </span>
-                </button>
-                <button
-                  ref={starCountBtnRef}
-                  type="button"
-                  onClick={openStarCountMenu}
-                  title="点击自定义今日发现数量"
-                  className="mr-1.5 px-2 py-0.5 rounded text-[12px] tabular hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                  style={{
-                    backgroundColor: "var(--bg-elevated)",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  今日 {starMonitor.todayCount}
-                </button>
-              </div>
-
-              {starMonitor.alertActive ? (
-                <button
-                  type="button"
-                  onClick={() => void acknowledgeStarAlert()}
-                  className="h-9 px-3 rounded-lg text-[13.5px] font-semibold flex items-center gap-1.5 cursor-pointer"
-                  style={{ backgroundColor: "var(--star)", color: "#FFFFFF" }}
-                >
-                  <VolumeX className="w-4 h-4" />
-                  <span>静音</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void triggerStarTestAlert()}
-                  title="提示音试报"
-                  className="h-9 px-3 rounded-lg border text-[13.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-                  style={{
-                    backgroundColor: "var(--bg-panel)",
-                    borderColor: "var(--border-subtle)",
-                  }}
-                >
-                  提示音试报
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void updateSettings({ alwaysOnTop: !settings.alwaysOnTop })}
-              title={settings.alwaysOnTop ? "取消置顶" : "窗口置顶"}
-              className="h-9 px-3 rounded-xl border flex items-center gap-1.5 text-[13.5px] font-medium cursor-pointer hover:bg-[var(--bg-hover)]"
-              style={{
-                backgroundColor: settings.alwaysOnTop ? "var(--bg-active)" : "var(--bg-panel)",
-                borderColor: settings.alwaysOnTop ? "var(--accent)" : "var(--border-subtle)",
-                color: settings.alwaysOnTop ? "var(--accent)" : "var(--text-secondary)",
-                boxShadow: "var(--shadow-card)",
-              }}
-            >
-              {settings.alwaysOnTop ? <Pin className="w-4 h-4" /> : <PinOff className="w-4 h-4" />}
-              <span>置顶</span>
+              <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{pausingTasks ? "暂停中" : "急停"}</span>
+              <kbd className="text-[11px] font-semibold text-[var(--text-muted)]">
+                {settings.hotkeyEmergencyStop}
+              </kbd>
             </button>
 
-            <button
-              ref={opacityBtnRef}
-              type="button"
-              onClick={openOpacityMenu}
-              title="调整透明度"
-              className="h-9 px-3 rounded-xl border flex items-center gap-1.5 text-[13.5px] tabular text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-              style={{
-                backgroundColor: "var(--bg-panel)",
-                borderColor: "var(--border-subtle)",
-                boxShadow: "var(--shadow-card)",
-              }}
-            >
-              <Eye className="w-4 h-4" />
-              <span>{Math.round(settings.windowOpacity * 100)}%</span>
-            </button>
-
-            {/* Launch Game / Switch Launcher Split Control */}
+            {/* Launch Game / Focus Game Split Control */}
             <div
               ref={launcherBtnRef}
-              className="h-9 rounded-xl flex items-center overflow-hidden border"
+              className="h-8 rounded-lg flex items-center overflow-hidden border"
               style={{
                 backgroundColor: "var(--accent)",
                 borderColor: "var(--accent-strong)",
-                boxShadow: "var(--shadow-card)",
               }}
             >
               <button
@@ -616,13 +603,13 @@ export function GlobalTopBar() {
                 }}
                 title={
                   boundWindow.bound && boundWindow.isAlive
-                    ? "游戏已在运行，点击切回游戏窗口"
-                    : "启动游戏（优先使用自定义路径或游戏客户端）"
+                    ? "切回游戏窗口"
+                    : "启动游戏"
                 }
-                className="h-full pl-3 pr-2.5 flex items-center gap-1.5 text-[13.5px] font-semibold hover:brightness-110 cursor-pointer"
+                className="h-full pl-2.5 pr-2 flex items-center gap-1.5 text-[13px] font-semibold hover:brightness-110 cursor-pointer"
                 style={{ color: "var(--accent-fg)" }}
               >
-                <Gamepad2 className="w-4 h-4 shrink-0" />
+                <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {boundWindow.bound && boundWindow.isAlive ? "切到游戏" : "启动游戏"}
                 </span>
@@ -631,8 +618,8 @@ export function GlobalTopBar() {
                 type="button"
                 onClick={openLauncherMenu}
                 aria-label="选择启动器"
-                title="选择或配置游戏启动器（支持官方/B站/TapTap/WeGame/Steam/Epic/自定义）"
-                className="h-full px-2 border-l border-white/20 flex items-center justify-center hover:brightness-110 cursor-pointer"
+                title="选择或配置游戏启动器"
+                className="h-full px-1.5 border-l border-white/20 flex items-center justify-center hover:brightness-110 cursor-pointer"
                 style={{ color: "var(--accent-fg)" }}
               >
                 <ChevronDown className="w-3.5 h-3.5" />
@@ -654,13 +641,8 @@ export function GlobalTopBar() {
           }}
         >
           <div className="flex items-center justify-between pb-2.5 border-b border-[var(--border-subtle)]">
-            <div>
-              <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                启动游戏 · 全部启动器
-              </div>
-              <div className="text-[11.5px] text-[var(--text-muted)]">
-                优先查找游戏客户端，通用平台需手动选择
-              </div>
+            <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+              启动游戏
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -723,11 +705,13 @@ export function GlobalTopBar() {
                       <button
                         type="button"
                         onClick={() => {
-                          void updateSettings({ customLauncherPath: item.target });
+                          void updateSettings({ customLauncherPath: item.target }).then(() =>
+                            refreshLaunchers(),
+                          );
                           setCustomPathDraft(item.target);
-                          notify(`已将「${item.name}」设为默认启动器`);
+                          notify(`已将「${item.name}」设为默认启动项`);
                         }}
-                        title="设为默认启动器"
+                        title="设为默认启动项"
                         className="h-7 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
                       >
                         {isDefault && <Check className="w-3 h-3 text-[var(--accent)]" />}
@@ -754,12 +738,12 @@ export function GlobalTopBar() {
 
           <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
             <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
-              自定义启动器路径或协议链接（如 .exe / .lnk / steam:// / wegame://）
+              自定义路径
             </label>
             <div className="flex items-center gap-1.5">
               <input
                 type="text"
-                placeholder="例如 E:\...\Launcher.exe 或 steam://rungameid/..."
+                placeholder="AzurPromilia.exe 或启动器路径"
                 value={customPathDraft}
                 onChange={(e) => setCustomPathDraft(e.target.value)}
                 className="flex-1 min-w-0 h-8 px-2.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[12.5px] text-[var(--text-primary)]"
@@ -884,10 +868,6 @@ export function GlobalTopBar() {
               })
             )}
           </div>
-
-          <div className="mt-2.5 pt-2 border-t border-[var(--border-subtle)] px-1 text-[12px] text-[var(--text-muted)]">
-            已自动过滤非游戏窗口，保持游戏不最小化即可同步。
-          </div>
         </div>
       )}
 
@@ -947,22 +927,35 @@ export function GlobalTopBar() {
               <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)]">
             <button
               type="button"
-              onClick={() => setStarCountMenuOpen(false)}
-              className="h-7 px-2.5 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              onClick={() => {
+                setStarCountMenuOpen(false);
+                void triggerStarTestAlert();
+              }}
+              className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1 cursor-pointer"
             >
-              取消
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>试报提示音</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void submitStarCount()}
-              className="h-7 px-3 rounded-md text-[12px] font-semibold cursor-pointer"
-              style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-            >
-              确定
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setStarCountMenuOpen(false)}
+                className="h-7 px-2.5 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => void submitStarCount()}
+                className="h-7 px-3 rounded-md text-[12px] font-semibold cursor-pointer"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+              >
+                确定
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -979,13 +972,8 @@ export function GlobalTopBar() {
           }}
         >
           <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]">
-            <div>
-              <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                本地多账号数据隔离 (UID)
-              </div>
-              <div className="text-[11.5px] text-[var(--text-muted)]">
-                按 UID 独立保存体力、图鉴、周常、星彩日历与抽卡记录
-              </div>
+            <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+              账号切换 (UID)
             </div>
             <button
               type="button"
@@ -1129,9 +1117,6 @@ export function GlobalTopBar() {
               >
                 切换
               </button>
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              在游戏主界面执行「一键录入 / 更新数据 / 图志扫描」时也会自动识别并切换当前 UID。
             </div>
           </div>
         </div>

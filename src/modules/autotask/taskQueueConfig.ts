@@ -1,64 +1,116 @@
-/** Modular Task Queue configuration & persistence for AutoTaskView. */
+/** Modular Task Queue configuration, per-item independent params, & 04:00+ scheduler persistence. */
 
 import { loadSavedBossQueueConfig } from "@/utils/bossQueue";
 import { loadAutoCombatConfig } from "./autoCombatConfig";
 
-export type QueueModuleId = "boss" | "route" | "shiny" | "dispatch" | "silver";
+export type QueueModuleId = "boss" | "route" | "shiny" | "duel" | "dispatch" | "silver";
 
 export type NotifyChannel = "serverchan" | "feishu" | "wecom";
 
 export type PostQueueAction = "none" | "exit_game" | "shutdown";
 
+export type DuelQueueRegion = "fls" | "xysg" | "xll" | "current";
+
+export interface QueueItemParams {
+  /** 自动跑图：独立指定地图/分段路线 ID（支持逗号分隔多段或自定义路线 ID） */
+  routeId?: string;
+  routeLabel?: string;
+  rounds?: number;
+  /** 自动刷闪：独立指定路线、模式与轮数 */
+  shinyRouteId?: string;
+  shinyMode?: "clear" | "fast";
+  shinyInfinite?: boolean;
+  /** 自动奇波对决：独立指定地图与赶路方式 */
+  duelRegion?: DuelQueueRegion;
+  duelMoveMode?: "fly" | "ground";
+  /** 刷奇波技能：独立指定每只施放次数 */
+  silverCasts?: number;
+}
+
 export interface TaskQueueItem {
   uid: string;
   moduleId: QueueModuleId;
   enabled: boolean;
+  params?: QueueItemParams;
 }
 
 export interface TaskQueueConfig {
   items: TaskQueueItem[];
+  scheduleEnabled: boolean;
+  /** HH:MM local time, e.g. "04:05" (after 04:00 daily reset) */
+  scheduleTime: string;
+  /** true = repeat every day; false = trigger once and turn off */
+  scheduleDaily: boolean;
+  /** YYYY-MM-DD local date when the scheduler last fired */
+  scheduleLastTriggeredDate: string;
   notifyEnabled: boolean;
   notifyChannel: NotifyChannel;
   notifyTarget: string;
   postAction: PostQueueAction;
+  /** 若在后台子会话中运行，队列完成后自动退出子会话 */
+  autoExitChildSession: boolean;
 }
 
 export interface QueueModuleMeta {
   id: QueueModuleId;
   label: string;
   description: string;
-  navTarget: "boss" | "route" | "shiny" | "dispatch" | "silver";
+  navTarget: "boss" | "route" | "shiny" | "duel" | "dispatch" | "silver";
 }
+
+export const ROUTE_QUEUE_PRESETS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3", label: "新芽山谷 · 全图（3段）" },
+  { id: "hzr_xysg_part1", label: "新芽山谷 · 路线1" },
+  { id: "hzr_xysg_part2", label: "新芽山谷 · 路线2" },
+  { id: "hzr_xysg_part3", label: "新芽山谷 · 路线3" },
+  { id: "hzr_fls_part1,hzr_fls_part2,hzr_fls_part3", label: "弗利斯城邦 · 全图（3段）" },
+  { id: "hzr_fls_part1", label: "弗利斯城邦 · 路线1" },
+  { id: "hzr_fls_part2", label: "弗利斯城邦 · 路线2" },
+  { id: "hzr_fls_part3", label: "弗利斯城邦 · 路线3" },
+];
+
+export const DUEL_REGION_LABELS: Record<DuelQueueRegion, string> = {
+  fls: "弗利斯城邦",
+  xysg: "新芽山谷",
+  xll: "夏露露村",
+  current: "当前地图",
+};
 
 export const QUEUE_MODULES: QueueModuleMeta[] = [
   {
-    id: "boss",
-    label: "刷地图 Boss",
-    description: "按已选 Boss 队列依次打满目标次数",
-    navTarget: "boss",
-  },
-  {
     id: "route",
     label: "自动跑图",
-    description: "按已选跑图路线与循环轮数巡游探索",
+    description: "独立选择地图路线与轮数",
     navTarget: "route",
+  },
+  {
+    id: "boss",
+    label: "刷地图 Boss",
+    description: "按已选首领队列打满次数",
+    navTarget: "boss",
   },
   {
     id: "shiny",
     label: "自动刷闪",
-    description: "按已选刷闪路线（如蝴蝶灭族路线）循环刷闪",
+    description: "独立选择刷闪路线、模式与轮数",
     navTarget: "shiny",
   },
   {
+    id: "duel",
+    label: "奇波对决",
+    description: "独立选择地图逐档清未打勾 NPC",
+    navTarget: "duel",
+  },
+  {
     id: "dispatch",
-    label: "家园奇波派驻",
-    description: "按家园配置自动完成奇波派驻",
+    label: "家园派驻",
+    description: "一键最优分配 15 只家园奇波",
     navTarget: "dispatch",
   },
   {
     id: "silver",
-    label: "刷奇波技能次数",
-    description: "日渡尘影三人队伍自动刷技能次数",
+    label: "刷奇波技能",
+    description: "日渡尘影三人队伍刷技能次数",
     navTarget: "silver",
   },
 ];
@@ -71,14 +123,105 @@ export const TASK_QUEUE_STORAGE_KEY = "aptools_task_queue_config_v1";
 
 const DEFAULT_CONFIG: TaskQueueConfig = {
   items: [
-    { uid: "init-boss", moduleId: "boss", enabled: true },
-    { uid: "init-shiny", moduleId: "shiny", enabled: true },
+    {
+      uid: "init-route-xysg",
+      moduleId: "route",
+      enabled: true,
+      params: {
+        routeId: "hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3",
+        routeLabel: "新芽山谷 · 全图（3段）",
+        rounds: 1,
+      },
+    },
+    {
+      uid: "init-route-fls",
+      moduleId: "route",
+      enabled: true,
+      params: {
+        routeId: "hzr_fls_part1,hzr_fls_part2,hzr_fls_part3",
+        routeLabel: "弗利斯城邦 · 全图（3段）",
+        rounds: 1,
+      },
+    },
   ],
+  scheduleEnabled: false,
+  scheduleTime: "04:05",
+  scheduleDaily: true,
+  scheduleLastTriggeredDate: "",
   notifyEnabled: false,
   notifyChannel: "serverchan",
   notifyTarget: "",
   postAction: "none",
+  autoExitChildSession: false,
 };
+
+export function normalizeScheduleTime(raw: string): string {
+  const m = /^(\d{1,2}):(\d{1,2})$/.exec(String(raw || "").trim());
+  if (!m) return "04:05";
+  const hh = Math.max(0, Math.min(23, Number(m[1])));
+  const mm = Math.max(0, Math.min(59, Number(m[2])));
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+export function formatLocalDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Determine whether the scheduler should fire right now, and compute the next scheduled run Date.
+ * Uses a 15-minute catch-up window after scheduleTime so enabling "04:05" at 11:00 schedules tomorrow 04:05
+ * rather than firing immediately in the middle of the day.
+ */
+export function evaluateSchedule(
+  timeHHMM: string,
+  now: Date,
+  lastTriggeredDate: string,
+): { shouldTriggerNow: boolean; nextRunAt: Date; todayKey: string } {
+  const norm = normalizeScheduleTime(timeHHMM);
+  const [hh, mm] = norm.split(":").map(Number);
+  const todayKey = formatLocalDateKey(now);
+
+  const todayTarget = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    hh,
+    mm,
+    0,
+    0,
+  );
+  const diffMs = now.getTime() - todayTarget.getTime();
+  const catchUpWindowMs = 15 * 60 * 1000;
+  const alreadyFiredToday = lastTriggeredDate === todayKey;
+
+  if (!alreadyFiredToday && diffMs >= 0 && diffMs < catchUpWindowMs) {
+    return { shouldTriggerNow: true, nextRunAt: todayTarget, todayKey };
+  }
+
+  if (diffMs < 0 && !alreadyFiredToday) {
+    return { shouldTriggerNow: false, nextRunAt: todayTarget, todayKey };
+  }
+
+  const tomorrow = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1,
+    hh,
+    mm,
+    0,
+    0,
+  );
+  return { shouldTriggerNow: false, nextRunAt: tomorrow, todayKey };
+}
+
+export function formatCountdown(target: Date, now: Date): string {
+  const ms = Math.max(0, target.getTime() - now.getTime());
+  const totalMin = Math.ceil(ms / 60_000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h > 0) return `${h} 小时 ${m} 分钟`;
+  return `${Math.max(1, m)} 分钟`;
+}
 
 export function loadTaskQueueConfig(): TaskQueueConfig {
   try {
@@ -86,13 +229,20 @@ export function loadTaskQueueConfig(): TaskQueueConfig {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<TaskQueueConfig>;
       const items = Array.isArray(parsed.items)
-        ? parsed.items.filter(
-            (x): x is TaskQueueItem =>
-              Boolean(x) &&
-              typeof x.uid === "string" &&
-              typeof x.moduleId === "string" &&
-              x.moduleId in QUEUE_MODULE_MAP,
-          )
+        ? parsed.items
+            .filter(
+              (x): x is TaskQueueItem =>
+                Boolean(x) &&
+                typeof x.uid === "string" &&
+                typeof x.moduleId === "string" &&
+                x.moduleId in QUEUE_MODULE_MAP,
+            )
+            .map((x) => ({
+              uid: x.uid,
+              moduleId: x.moduleId,
+              enabled: x.enabled !== false,
+              params: x.params && typeof x.params === "object" ? { ...x.params } : undefined,
+            }))
         : DEFAULT_CONFIG.items;
       const channel =
         parsed.notifyChannel === "feishu" || parsed.notifyChannel === "wecom"
@@ -104,16 +254,24 @@ export function loadTaskQueueConfig(): TaskQueueConfig {
           : "none";
       return {
         items,
+        scheduleEnabled: Boolean(parsed.scheduleEnabled),
+        scheduleTime: normalizeScheduleTime(String(parsed.scheduleTime ?? "04:05")),
+        scheduleDaily: parsed.scheduleDaily !== false,
+        scheduleLastTriggeredDate: String(parsed.scheduleLastTriggeredDate ?? ""),
         notifyEnabled: Boolean(parsed.notifyEnabled),
         notifyChannel: channel,
         notifyTarget: String(parsed.notifyTarget ?? ""),
         postAction,
+        autoExitChildSession: Boolean(parsed.autoExitChildSession),
       };
     }
   } catch {
     // ignore corrupted storage
   }
-  return { ...DEFAULT_CONFIG, items: DEFAULT_CONFIG.items.map((x) => ({ ...x })) };
+  return {
+    ...DEFAULT_CONFIG,
+    items: DEFAULT_CONFIG.items.map((x) => ({ ...x, params: x.params ? { ...x.params } : undefined })),
+  };
 }
 
 export function saveTaskQueueConfig(next: TaskQueueConfig): TaskQueueConfig {
@@ -125,15 +283,116 @@ export function saveTaskQueueConfig(next: TaskQueueConfig): TaskQueueConfig {
   return next;
 }
 
-export function createQueueItem(moduleId: QueueModuleId): TaskQueueItem {
+export function defaultParamsForModule(
+  moduleId: QueueModuleId,
+  existingItems: ReadonlyArray<TaskQueueItem> = [],
+): QueueItemParams | undefined {
+  if (moduleId === "route") {
+    const usedRoutes = new Set(
+      existingItems
+        .filter((i) => i.moduleId === "route")
+        .map((i) => i.params?.routeId)
+        .filter(Boolean),
+    );
+    const xysgFull = ROUTE_QUEUE_PRESETS[0];
+    const flsFull = ROUTE_QUEUE_PRESETS[4];
+    const picked = !usedRoutes.has(xysgFull.id)
+      ? xysgFull
+      : !usedRoutes.has(flsFull.id)
+        ? flsFull
+        : ROUTE_QUEUE_PRESETS.find((p) => !usedRoutes.has(p.id)) ?? xysgFull;
+    return { routeId: picked.id, routeLabel: picked.label, rounds: 1 };
+  }
+  if (moduleId === "shiny") {
+    return {
+      shinyRouteId: "xysg_butterfly_shiny",
+      shinyMode: "clear",
+      shinyInfinite: false,
+      rounds: 20,
+    };
+  }
+  if (moduleId === "duel") {
+    const usedRegions = new Set(
+      existingItems
+        .filter((i) => i.moduleId === "duel")
+        .map((i) => i.params?.duelRegion)
+        .filter(Boolean),
+    );
+    const regionOrder: DuelQueueRegion[] = ["fls", "xysg", "xll", "current"];
+    const pickedRegion = regionOrder.find((r) => !usedRegions.has(r)) ?? "fls";
+    return { duelRegion: pickedRegion, duelMoveMode: "fly" };
+  }
+  if (moduleId === "silver") {
+    return { silverCasts: 25 };
+  }
+  return undefined;
+}
+
+export function createQueueItem(
+  moduleId: QueueModuleId,
+  existingItems: ReadonlyArray<TaskQueueItem> = [],
+): TaskQueueItem {
   return {
     uid: `${moduleId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     moduleId,
     enabled: true,
+    params: defaultParamsForModule(moduleId, existingItems),
   };
 }
 
-/** Summarize the saved settings of a module for display inside the Task Queue card. */
+export function formatRouteIdLabel(routeId: string, customLabel?: string): string {
+  if (customLabel) return customLabel;
+  const preset = ROUTE_QUEUE_PRESETS.find((p) => p.id === routeId);
+  if (preset) return preset.label;
+  const parts = routeId.split(",").map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 0 && parts.every((p) => p.startsWith("hzr_xysg_part"))) {
+    return parts.length === 3
+      ? "新芽山谷 · 全图（3段）"
+      : `新芽山谷 · ${parts.map((p) => p.replace(/^hzr_xysg_part/, "路线")).join("+")}`;
+  }
+  if (parts.length > 0 && parts.every((p) => p.startsWith("hzr_fls_part"))) {
+    return parts.length === 3
+      ? "弗利斯城邦 · 全图（3段）"
+      : `弗利斯城邦 · ${parts.map((p) => p.replace(/^hzr_fls_part/, "路线")).join("+")}`;
+  }
+  return routeId || "未指定路线";
+}
+
+/** Summarize an individual queue item's effective configuration. */
+export function describeQueueItemSummary(item: TaskQueueItem): string {
+  const p = item.params;
+  try {
+    if (item.moduleId === "route") {
+      if (p?.routeId) {
+        const rounds = Math.max(1, Number(p.rounds || 1));
+        return `${formatRouteIdLabel(p.routeId, p.routeLabel)} · ${rounds} 轮`;
+      }
+    }
+    if (item.moduleId === "shiny") {
+      if (p?.shinyRouteId || p?.shinyMode !== undefined) {
+        const rid = p.shinyRouteId || "xysg_butterfly_shiny";
+        const mode = p.shinyMode === "fast" ? "极速扫闪" : "清怪刷闪";
+        const inf = Boolean(p.shinyInfinite);
+        const rounds = Math.max(1, Number(p.rounds || 20));
+        return `${rid === "xysg_butterfly_shiny" ? "蝴蝶灭族路线" : rid} · ${mode} · ${inf ? "一直" : `${rounds} 轮`}`;
+      }
+    }
+    if (item.moduleId === "duel") {
+      const reg = p?.duelRegion ?? "fls";
+      const move = p?.duelMoveMode === "ground" ? "纯地面" : "飞行直达";
+      return `${DUEL_REGION_LABELS[reg]} · ${move}`;
+    }
+    if (item.moduleId === "silver") {
+      const casts = Math.max(1, Number(p?.silverCasts || 25));
+      return `日渡尘影 · 每只 ${casts} 次`;
+    }
+  } catch {
+    // fallback below
+  }
+  return describeModuleSummary(item.moduleId);
+}
+
+/** Summarize global saved settings of a module (fallback for legacy items without params). */
 export function describeModuleSummary(moduleId: QueueModuleId): string {
   try {
     if (moduleId === "boss") {
@@ -149,13 +408,17 @@ export function describeModuleSummary(moduleId: QueueModuleId): string {
       if (moduleId === "route") {
         const rid = String(sel.routeId || "");
         const rounds = Number(sel.maxRounds || 1);
-        return rid ? `路线 ${rid} · ${rounds} 轮` : "使用当前已选跑图路线";
+        if (!rid) return "使用当前已选跑图路线";
+        return `${formatRouteIdLabel(rid)} · ${rounds} 轮`;
       }
       const rid = String(sel.shinyRouteId || "xysg_butterfly_shiny");
       const mode = sel.shinyMode === "fast" ? "极速扫闪" : "清怪刷闪";
       const inf = sel.shinyInfinite !== false;
       const rounds = Number(sel.shinyRounds || 20);
       return `${rid === "xysg_butterfly_shiny" ? "蝴蝶灭族路线" : rid} · ${mode} · ${inf ? "一直" : `${rounds} 轮`}`;
+    }
+    if (moduleId === "duel") {
+      return "弗利斯城邦 · 飞行直达";
     }
     if (moduleId === "dispatch") {
       return "按当前家园奇波派驻方案执行";

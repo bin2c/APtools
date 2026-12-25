@@ -331,7 +331,7 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
         boss_present = bool(snap.boss.get("present"))
         if boss_present:
             last_boss_bar_at = now
-        name_interval = 0.35 if (boss_present or locked) else 2.0
+        name_interval = 0.35 if (boss_present or locked) else (0.6 if tracker.state.target_seen else 2.0)
         if now - last_name_at >= name_interval:
             last_name_at = now
             if name_provider is not None:
@@ -339,16 +339,20 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                     target_name = name_provider(frame)
                 except Exception:
                     target_name = None
-            elif boss_present or locked:
+            elif boss_present or locked or tracker.state.target_seen:
                 target_name = _read_name(frame, ocr, target, known_names)
             else:
                 target_name = None
         hp = float(snap.boss.get("hp_ratio")) if boss_present and snap.boss.get("hp_ratio") is not None else None
+        target_name_alive = bool(target_name and target.matches_name(target_name))
+        target_still_alive = boss_present or target_name_alive or locked
+        boss_visible_for_attack = boss_present or target_name_alive
         death_evidence = False
-        if not boss_present and tracker.state.target_seen and tracker.state.min_hp is not None \
+        if not target_still_alive and tracker.state.target_seen and tracker.state.min_hp is not None \
                 and tracker.state.last_progress_at is not None:
             # Guard against ult/flight/occlusion hiding the HP bar at low HP
-            # (real log showed 4.7% HP hidden for 3.01s with Boss still alive at 5/5!).
+            # (real log showed 4.7% HP hidden for 3.01s with Boss still alive at 5/5,
+            # and Kereixia at 2.6% HP still had nameplate + lock visible while HP bar fell below threshold).
             missing_dur = 0.0 if missing_since is None else (now - missing_since)
             if missing_since is None:
                 missing_since = now
@@ -356,7 +360,7 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                 death_evidence = True
             elif tracker.state.min_hp <= 0.25 and missing_dur >= 8.0:
                 death_evidence = True
-        elif boss_present:
+        elif target_still_alive:
             missing_since = None
         obs = {
             "target_name": target_name, "target_present": boss_present, "boss_hp": hp,
@@ -458,7 +462,12 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                 vanished_since = now
                 backend.emergency_stop()
                 report("目标暂时消失，正在重新锁定并检查血条", {"state": "target_vanished"})
-            if now - vanished_since < 4.0:
+            vanish_timeout = 6.0 if (
+                tracker.state.target_seen
+                and tracker.state.min_hp is not None
+                and tracker.state.min_hp <= 0.08
+            ) else 4.0
+            if now - vanished_since < vanish_timeout:
                 if not locked and tracker.request_lock(now):
                     backend.click("middle", hold=float(boss_cfg.get("engage", {}).get("lock_click_hold_sec", 0.04)))
                     tracker.notify_lock_clicked(now)
@@ -467,7 +476,7 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
             reason = "target_vanished"
             break
         vanished_since = None
-        if event.state == "lock_lost" and not boss_present:
+        if event.state == "lock_lost" and not boss_visible_for_attack:
             backend.emergency_stop()
             continue
         if event.reposition_requested:
@@ -525,7 +534,7 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
                     tracker.notify_lock_clicked(now)
                 except Exception:
                     backend.emergency_stop()
-            if not boss_present:
+            if not boss_visible_for_attack:
                 continue
         # OK-AP-style red/yellow flash defense: only preempt when actively locked on the Boss.
         if locked and boss_present and now - last_flash_at >= 0.55:

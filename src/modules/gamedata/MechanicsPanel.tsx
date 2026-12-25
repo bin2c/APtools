@@ -64,41 +64,31 @@ export function MechanicsPanel() {
 
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-3 overflow-y-auto pr-1">
-      {/* 结论卡 */}
       <div
-        className="rounded-xl border px-4 py-3"
+        className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2"
         style={{ borderColor: "var(--star-border)", backgroundColor: "var(--star-soft)" }}
       >
-        <div className="inline-flex items-center gap-1.5 text-[13.5px] font-bold text-[var(--star)]">
-          <Trophy size={15} />
-          理论跑图第一：{champion.name}
+        <div className="inline-flex items-center gap-2 text-[14.5px] font-bold text-[var(--star)]">
+          <Trophy size={16} />
+          <span>理论跑图第一：{champion.name}</span>
         </div>
-        <div className="text-[12px] text-[var(--text-secondary)] mt-1 leading-relaxed">
-          基础 {champion.base} × 个体 1.10 × 骑术 1.10 = 面板极速{" "}
-          <strong className="text-[var(--text-primary)]">{champion.panelMax}</strong>（≈
-          {(champion.panelMax / data.unit.pointsPerMps).toFixed(2)} m/s）；冲刺基准 {data.sprint.base} ×
-          爆发 {champion.burst}× ={" "}
-          <strong className="text-[var(--text-primary)]">{champion.sprintPeak}</strong>（≈
-          {(champion.sprintPeak / data.unit.pointsPerMps).toFixed(2)} m/s），冲刺冷却仅{" "}
-          <strong className="text-[var(--text-primary)]">{champion.cooldown}s</strong>
-          （全游最短）。同样是 900 基础的炎豹，缺爆发与短冷却，只能排第二。
+        <div className="text-[13px] text-[var(--text-primary)] tabular">
+          面板 {champion.panelMax} · 冲刺 {champion.sprintPeak} · 冷却 {champion.cooldown}s
         </div>
       </div>
 
-      {/* 公式 + 参数 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 space-y-2">
-          <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]">
-            <Gauge size={14} className="text-[var(--accent)]" />
+        <div className="az-card p-4 space-y-2">
+          <div className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--text-primary)]">
+            <Gauge size={15} className="text-[var(--accent)]" />
             移速公式
           </div>
-          <div className="rounded-lg bg-[var(--bg-elevated)] px-2.5 py-2 text-[12px] font-mono text-[var(--text-primary)] leading-relaxed">
+          <div className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-[12.5px] font-mono text-[var(--text-primary)] leading-relaxed">
             {data.formula.panel}
           </div>
-          <div className="rounded-lg bg-[var(--bg-elevated)] px-2.5 py-2 text-[12px] font-mono text-[var(--text-primary)] leading-relaxed">
+          <div className="rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-[12.5px] font-mono text-[var(--text-primary)] leading-relaxed">
             {data.formula.sprint}
           </div>
-          <div className="text-[11.5px] text-[var(--text-muted)]">{data.unit.note}</div>
         </div>
 
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-3.5 space-y-2">
@@ -228,18 +218,6 @@ export function MechanicsPanel() {
           </tbody>
         </table>
       </section>
-
-      <p className="text-[11px] text-[var(--text-muted)]">
-        口径：{data.sourceTitle} · 面板只展示常态巡航速度，不显示 1200 疾跑基准；个体随机与骑术按上限计算。
-        <a
-          href={data.source}
-          target="_blank"
-          rel="noreferrer"
-          className="text-[var(--accent)] hover:underline ml-1"
-        >
-          原帖
-        </a>
-      </p>
     </div>
   );
 }

@@ -230,10 +230,15 @@ class Inventory:
             for n in (codex_targets or {}).get("completedNames", [])
             if str(n).strip()
         }
-        self._remaining_casts = dict((codex_targets or {}).get("remainingCasts", {}))
+        self._remaining_casts = {
+            re.sub(r"\s+", "", str(k)): max(0, int(v))
+            for k, v in dict((codex_targets or {}).get("remainingCasts", {})).items()
+            if str(k).strip()
+        }
         self._ocr = None
         self._ocr_cache: dict[bytes, str] = {}
         self._last_selected_name: str = ""
+        self.equipped_names: list[str] = []
 
     def close(self):
         if self._ocr is not None:
@@ -443,14 +448,62 @@ class Inventory:
         else:
             raise AfterInputTimeout(f"未确认 {slot + 1} 号角色装上所选奇波")
         self.checkpoint.finish_swap(slot_sample(after, slot))
-        if self._last_selected_name:
-            rem = self._remaining_casts.get(self._last_selected_name)
+        selected_name = self._last_selected_name
+        while len(self.equipped_names) <= slot:
+            self.equipped_names.append("")
+        self.equipped_names[slot] = selected_name
+        if selected_name:
+            rem = self._remaining_casts.get(selected_name)
             suffix = f"（图鉴待补 {rem} 次）" if rem else ""
-            self.report(f"第 {slot + 1} 槽已换上 {rating} 级「{self._last_selected_name}」{suffix}")
+            self.report(f"第 {slot + 1} 槽已换上 {rating} 级「{selected_name}」{suffix}")
             self._last_selected_name = ""
         else:
             self.report(f"第 {slot + 1} 槽已换上 {rating} 级奇波")
         return True
 
+    def effective_batch_target(self, base_target: int, slots: int) -> tuple[int, str]:
+        """Dynamically shrink per-batch rounds using known Codex remaining casts.
+
+        Absorbed from AzurAssistant's ``KiboFarmAtlasFilter``: if every equipped slot has a
+        known species name and remaining count, cap rounds at ``min(base_target, max(remaining))``.
+        If any slot's name/remaining is unknown, conservatively keep ``base_target``.
+        """
+        base = max(1, int(base_target))
+        if not self._codex_enabled or slots <= 0 or not self._remaining_casts:
+            return base, ""
+        names = [self.equipped_names[i] if i < len(self.equipped_names) else "" for i in range(slots)]
+        if any(not n or n not in self._remaining_casts for n in names):
+            return base, ""
+        # If duplicate species share the same batch, all copies contribute casts in parallel.
+        per_species_counts: dict[str, int] = {}
+        for n in names:
+            per_species_counts[n] = per_species_counts.get(n, 0) + 1
+        needed = 0
+        for n, copies in per_species_counts.items():
+            rem = max(0, int(self._remaining_casts.get(n, base)))
+            rounds_for_species = (rem + copies - 1) // copies if rem > 0 else 0
+            needed = max(needed, rounds_for_species)
+        if needed <= 0:
+            return 1, ""
+        effective = max(1, min(base, needed))
+        if effective < base:
+            detail = " / ".join(f"{n}还差{self._remaining_casts[n]}次" for n in dict.fromkeys(names))
+            return effective, f"图鉴动态减轮：{detail} → 本批仅刷 {effective} 轮（上限 {base} 轮）"
+        return base, ""
+
+    def record_batch_casts(self, actual_target: int) -> None:
+        """Update in-memory remaining casts after a batch finishes so newly graduated Kibos are skipped."""
+        if not self._codex_enabled or actual_target <= 0:
+            return
+        for name in self.equipped_names:
+            if not name or name not in self._remaining_casts:
+                continue
+            rem = max(0, self._remaining_casts[name] - int(actual_target))
+            self._remaining_casts[name] = rem
+            if rem == 0:
+                self._pending_names.discard(name)
+                self._completed_names.add(name)
+
     def complete(self):
+        self.equipped_names.clear()
         self.checkpoint.finish_batch()

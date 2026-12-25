@@ -47,6 +47,7 @@
       "../public/character-guides.json": "public/character-guides.json",
       "../public/gacha-assets/avatars/*.png": "public/gacha-assets/avatars/",
       "../engine/*.py": "engine/",
+      "../engine/child_session/*": "engine/child_session/",
       "../engine/requirements.txt": "engine/requirements.txt",
       "../engine/README.md": "engine/README.md",
       "../engine/maps_cache/*": "engine/maps_cache/",

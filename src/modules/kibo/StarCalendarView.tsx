@@ -22,6 +22,7 @@ import {
   extractAvailableMonths,
   formatWeekdayZh,
   sortStarCalendarDays,
+  summarizeSnapshotsByDay,
   summarizeStarCalendar,
   type StarCalendarSortKey,
 } from "@/utils/starCalendar";
@@ -56,11 +57,17 @@ export function StarCalendarView() {
   const [monthFilter, setMonthFilter] = useState<string>("all");
   const [selectedDay, setSelectedDay] = useState<string>(todayGameDay);
   const { snapshots, refreshSnapshots } = useStarCalendarSnapshots(activeUid);
+  const snapshotBreakdownByDay = useMemo(
+    () => summarizeSnapshotsByDay(snapshots),
+    [snapshots],
+  );
   const snapshotCountByDay = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const snap of snapshots) counts[snap.gameDay] = (counts[snap.gameDay] ?? 0) + 1;
+    for (const [day, info] of Object.entries(snapshotBreakdownByDay)) {
+      counts[day] = info.total;
+    }
     return counts;
-  }, [snapshots]);
+  }, [snapshotBreakdownByDay]);
   const selectedSnapshots = useMemo(
     () => snapshots.filter((snap) => snap.gameDay === selectedDay),
     [snapshots, selectedDay],
@@ -153,12 +160,25 @@ export function StarCalendarView() {
     [filteredAndSorted]
   );
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     if (filteredAndSorted.length === 0) {
       notify("当前列表暂无可导出的数据");
       return;
     }
-    const csv = buildStarCalendarCsv(filteredAndSorted);
+    const csv = buildStarCalendarCsv(filteredAndSorted, snapshotCountByDay);
+    try {
+      const savedPath = await nativeBridge.exportStarCalendarCsv(activeUid, csv);
+      if (savedPath) {
+        notify(`已导出星彩日历 CSV：${savedPath}`);
+        const folder = savedPath.replace(/[\\/][^\\/]+$/, "");
+        if (folder && folder !== savedPath) {
+          void nativeBridge.openLocalPath(folder);
+        }
+        return;
+      }
+    } catch {
+      // Fall back to browser download if native command isn't available yet
+    }
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -172,21 +192,15 @@ export function StarCalendarView() {
   const todayEntry = days.find((d) => d.gameDay === todayGameDay);
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5 gap-4">
-      {/* 顶部标题与总览区 */}
+    <div className="h-full w-full flex flex-col overflow-hidden px-6 py-5 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--star-soft)] border border-[var(--star-border)] flex items-center justify-center text-[var(--star)]">
             <CalendarDays size={20} />
           </div>
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--text-primary)] leading-tight">
-              星彩日历
-            </h1>
-            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              按游戏日（每日 04:00 跨日）统计特殊奇波发现次数，与顶部「今日」计数实时双向同步
-            </p>
-          </div>
+          <h1 className="text-[20px] font-bold text-[var(--text-primary)] leading-tight">
+            星彩日历
+          </h1>
         </div>
 
         <div className="flex items-center gap-2">
@@ -204,11 +218,12 @@ export function StarCalendarView() {
           </button>
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="h-9 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+            onClick={() => void handleExportCsv()}
+            title="导出每日抓取/发现次数、快照数与汇总为 CSV（UTF-8 BOM，Excel 可直接打开）"
+            className="h-9 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[13px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Download size={14} />
-            导出表格
+            导出 CSV
           </button>
         </div>
       </div>
@@ -395,15 +410,34 @@ export function StarCalendarView() {
                               今日
                             </span>
                           )}
-                          {(snapshotCountByDay[entry.gameDay] ?? 0) > 0 && (
+                          {(snapshotBreakdownByDay[entry.gameDay]?.routeCount ?? 0) > 0 && (
                             <span
-                              title={`已保存 ${snapshotCountByDay[entry.gameDay]} 张星彩地图快照`}
+                              title={`扫图快照 ${snapshotBreakdownByDay[entry.gameDay].routeCount} 张`}
                               className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9] border border-[#C4B5FD] inline-flex items-center gap-1"
                             >
-                              <Sparkles size={11} />
-                              含地图
+                              扫图 {snapshotBreakdownByDay[entry.gameDay].routeCount}
                             </span>
                           )}
+                          {(snapshotBreakdownByDay[entry.gameDay]?.shinyCount ?? 0) > 0 && (
+                            <span
+                              title={`刷闪完成 ${snapshotBreakdownByDay[entry.gameDay].shinyCount} 次`}
+                              className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/40 inline-flex items-center gap-1"
+                            >
+                              <Sparkles size={11} />
+                              刷闪完成 {snapshotBreakdownByDay[entry.gameDay].shinyCount}
+                            </span>
+                          )}
+                          {(snapshotBreakdownByDay[entry.gameDay]?.otherCount ?? 0) > 0 &&
+                            (snapshotBreakdownByDay[entry.gameDay]?.routeCount ?? 0) === 0 &&
+                            (snapshotBreakdownByDay[entry.gameDay]?.shinyCount ?? 0) === 0 && (
+                              <span
+                                title={`已保存 ${snapshotCountByDay[entry.gameDay]} 张星彩地图快照`}
+                                className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#EDE9FE] text-[#6D28D9] border border-[#C4B5FD] inline-flex items-center gap-1"
+                              >
+                                <Sparkles size={11} />
+                                含地图
+                              </span>
+                            )}
                         </div>
                       </td>
 
@@ -452,7 +486,17 @@ export function StarCalendarView() {
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap text-[13px] text-[var(--text-secondary)]">
-                        监控 {entry.autoCount} · 手动 {entry.manualCount}
+                        {(() => {
+                          const bd = snapshotBreakdownByDay[entry.gameDay];
+                          const parts: string[] = [];
+                          if (bd?.routeCount) parts.push(`扫图 ${bd.routeCount}`);
+                          if (bd?.shinyCount) parts.push(`刷闪完成 ${bd.shinyCount}`);
+                          parts.push(`监控 ${entry.autoCount}`);
+                          if (entry.manualCount > 0 || parts.length <= 1) {
+                            parts.push(`手动 ${entry.manualCount}`);
+                          }
+                          return parts.join(" · ");
+                        })()}
                       </td>
 
                       <td className="py-3 px-4 whitespace-nowrap text-[13px] text-[var(--text-muted)] tabular-nums">

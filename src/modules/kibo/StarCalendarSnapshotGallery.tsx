@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FolderCog, FolderOpen, Images, Maximize2, RefreshCw, RotateCcw, X } from "lucide-react";
 import { starSnapshotBridge } from "@/services/starSnapshotBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import type { StarCalendarSnapshot, StarSnapshotDirInfo } from "@/types/app";
 import { REGION_LABELS, type RegionId } from "@/types/map";
+import {
+  classifyStarSnapshotSource,
+  formatStarSnapshotNote,
+  type StarSnapshotSourceKind,
+} from "@/utils/starCalendar";
 
 interface StarCalendarSnapshotGalleryProps {
   gameDay: string;
@@ -31,6 +36,23 @@ export function StarCalendarSnapshotGallery({
   const [modal, setModal] = useState<StarCalendarSnapshot | null>(null);
   const [dirInfo, setDirInfo] = useState<StarSnapshotDirInfo | null>(null);
   const [pickingDir, setPickingDir] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<"all" | StarSnapshotSourceKind>("all");
+
+  const counts = useMemo(() => {
+    let route = 0;
+    let shiny = 0;
+    for (const s of snapshots) {
+      const k = classifyStarSnapshotSource(s.routeName);
+      if (k === "shiny") shiny += 1;
+      else if (k === "route") route += 1;
+    }
+    return { total: snapshots.length, route, shiny };
+  }, [snapshots]);
+
+  const visibleSnapshots = useMemo(() => {
+    if (sourceFilter === "all") return snapshots;
+    return snapshots.filter((s) => classifyStarSnapshotSource(s.routeName) === sourceFilter);
+  }, [snapshots, sourceFilter]);
 
   useEffect(() => {
     void starSnapshotBridge.getStarSnapshotDir().then((info) => {
@@ -124,6 +146,30 @@ export function StarCalendarSnapshotGallery({
           <span className="text-[12px] text-[var(--text-muted)]">
             {snapshots.length > 0 ? `共 ${snapshots.length} 张` : "暂无"}
           </span>
+          {snapshots.length > 0 && (
+            <div className="ml-1 inline-flex items-center gap-1">
+              {(
+                [
+                  { id: "all", label: `全部 ${counts.total}` },
+                  { id: "route", label: `扫图 ${counts.route}` },
+                  { id: "shiny", label: `刷闪完成 ${counts.shiny}` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSourceFilter(tab.id)}
+                  className={`h-6.5 px-2 rounded-md text-[11.5px] font-medium cursor-pointer ${
+                    sourceFilter === tab.id
+                      ? "bg-[var(--bg-active)] text-[var(--accent)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -171,21 +217,23 @@ export function StarCalendarSnapshotGallery({
         </div>
       )}
 
-      {snapshots.length === 0 ? (
+      {visibleSnapshots.length === 0 ? (
         <div className="mt-2 text-[12px] text-[var(--text-muted)]">
-          当天还没有保存地图快照。跑图或刷闪过程中发现星彩后，任务结束会自动生成带日期的地图快照。
+          {snapshots.length === 0 ? "当天暂无快照" : "当前筛选分类下暂无快照"}
         </div>
       ) : (
         <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
-          {snapshots.map((snap) => {
+          {visibleSnapshots.map((snap) => {
             const url = dataUrls[snap.id];
+            const meta = formatStarSnapshotNote(snap.routeName);
+            const isShiny = meta.kind === "shiny";
             return (
               <button
                 key={snap.id}
                 type="button"
                 onClick={() => url && setModal(snap)}
                 title="点击放大查看"
-                className="group w-[208px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-left hover:border-[var(--star-border)] transition-colors cursor-pointer"
+                className="group w-[224px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-left hover:border-[var(--star-border)] transition-colors cursor-pointer"
               >
                 <div className="relative w-full h-[118px] bg-[#101622] flex items-center justify-center overflow-hidden">
                   {url ? (
@@ -198,6 +246,16 @@ export function StarCalendarSnapshotGallery({
                   <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-black/65 text-[11px] font-medium text-[#FFE08A]">
                     {regionLabel(snap.region)} · {snap.markerCount} 处星彩
                   </span>
+                  <span
+                    className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold"
+                    style={
+                      isShiny
+                        ? { backgroundColor: "rgba(245, 158, 11, 0.92)", color: "#111827" }
+                        : { backgroundColor: "rgba(99, 102, 241, 0.88)", color: "#FFFFFF" }
+                    }
+                  >
+                    {meta.badge}
+                  </span>
                   {url && (
                     <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-lg bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                       <Maximize2 size={13} />
@@ -205,8 +263,8 @@ export function StarCalendarSnapshotGallery({
                   )}
                 </div>
                 <div className="px-2.5 py-2">
-                  <div className="text-[12px] text-[var(--text-primary)] truncate" title={snap.routeName}>
-                    {snap.routeName || "自动任务"}
+                  <div className="text-[12px] font-medium text-[var(--text-primary)] truncate" title={meta.note}>
+                    {meta.note}
                   </div>
                   <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular">
                     保存时间：{displayTime(snap.createdAt)}
@@ -233,7 +291,7 @@ export function StarCalendarSnapshotGallery({
               className="max-w-[92vw] max-h-[82vh] rounded-xl shadow-2xl border border-white/20 object-contain"
             />
             <div className="text-[12.5px] text-[#E2E8F0] bg-black/55 px-3 py-1 rounded-full">
-              {modal.gameDay} · {regionLabel(modal.region)} · 发现 {modal.markerCount} 处星彩 · 保存于 {displayTime(modal.createdAt)}
+              {modal.gameDay} · {formatStarSnapshotNote(modal.routeName).note} · {regionLabel(modal.region)} · 发现 {modal.markerCount} 处星彩 · 保存于 {displayTime(modal.createdAt)}
             </div>
             <button
               type="button"

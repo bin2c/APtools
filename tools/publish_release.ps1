@@ -203,10 +203,10 @@ if (-not $SkipPortable) {
   Copy-Item -Force $builtExe (Join-Path $PortableDir "APtools.exe")
 
   # Ship only engine files in the index, excluding local checkpoints and logs.
-  $files = git -C $RepoRoot -c core.quotePath=false ls-files -- engine public/map-assets/teleports.json public/map-assets/overview public/character-guides.json public/gacha-assets/avatars
+  $files = git -C $RepoRoot -c core.quotePath=false ls-files -- engine public/map-assets/teleports.json public/map-assets/overview public/character-guides.json public/character-materials.json public/gacha-assets/avatars
   if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate release files" }
   foreach ($rel in $files) {
-    if ($rel -notmatch '^public/map-assets/teleports\.json$|^engine/(automation/config|boss_presets)/.+\.json$|\.(py|png|jpg|webp|npz|npy)$|/(requirements\.txt|日渡尘影\.json|character-guides\.json)$') { continue }
+    if ($rel -notmatch '^public/map-assets/teleports\.json$|^engine/(automation/config|boss_presets)/.+\.json$|\.(py|cs|png|jpg|webp|npz|npy)$|/(requirements\.txt|日渡尘影\.json|character-guides\.json|character-materials\.json)$') { continue }
     $target = Join-Path $PortableDir $rel
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
     Copy-Item -LiteralPath (Join-Path $RepoRoot $rel) -Destination $target -Force
@@ -256,7 +256,7 @@ if (-not $SkipZip) {
 $zipCheck = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
 try {
   $zipNames = @($zipCheck.Entries | ForEach-Object { ($_.FullName -replace '\\', '/') })
-  foreach ($requiredEntry in @("public/map-assets/teleports.json", "public/map-assets/overview/xysg.webp", "public/map-assets/overview/fls.webp", "public/map-assets/overview/xll.webp", "APtools.exe", "engine/live_tracker.py", "engine/game_view.py", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
+  foreach ($requiredEntry in @("public/map-assets/teleports.json", "public/map-assets/overview/xysg.webp", "public/map-assets/overview/fls.webp", "public/map-assets/overview/xll.webp", "APtools.exe", "engine/live_tracker.py", "engine/game_view.py", "engine/child_session/manager.py", "engine/child_session/ChildSessionHost.cs", "python/python.exe", "启动APtools.bat", "检查运行环境.bat")) {
     if (-not ($zipNames -contains $requiredEntry)) {
       throw "Zip root is missing '$requiredEntry'. The package would not run after extraction."
     }

@@ -12,7 +12,7 @@ export function evaluateGachaLuckTitle(
   avgPity: number | null,
   expectedPity: number,
   currentPity = 0,
-  pityLimit = 80,
+  pityLimit = 90,
 ): LuckTitleBadge {
   if (avgPity === null || expectedPity <= 0) {
     if (pityLimit > 0 && currentPity >= Math.round(pityLimit * 0.85)) {
@@ -405,7 +405,7 @@ export function analyzeGachaRecords(records: GachaRecord[]): GachaOverviewAnalys
     overallAvgFiveStarPity,
     overallExpectedFiveStarPity,
     maxCurrentPityPool?.currentPity ?? 0,
-    maxCurrentPityPool?.category.pityLimit ?? 80,
+    maxCurrentPityPool?.category.pityLimit ?? 90,
   );
 
   return {

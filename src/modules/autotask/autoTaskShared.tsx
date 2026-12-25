@@ -78,7 +78,7 @@ export function TaskLogPanel({
 
       <div className="shrink-0 text-[13px] text-[var(--text-secondary)]">{status.message}</div>
 
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 font-mono text-[12.5px] space-y-1.5 text-[var(--text-secondary)]">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 font-mono text-[13px] space-y-1.5 text-[var(--text-secondary)]">
         {status.logs.length === 0 ? (
           <div className="text-[var(--text-muted)]">等待启动...</div>
         ) : (
@@ -133,7 +133,7 @@ export function SwitchRow({
 }) {
   return (
     <label className="flex items-center justify-between gap-2.5 cursor-pointer">
-      <span className="text-[13px] font-medium text-[var(--text-primary)]">{label}</span>
+      <span className="text-[14px] font-medium text-[var(--text-primary)]">{label}</span>
       <button
         type="button"
         role="switch"

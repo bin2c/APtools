@@ -147,7 +147,6 @@ export function EquipmentCodexView() {
 
   const weaponCount = EQUIPMENT_WEAPONS.length;
   const setCount = EQUIPMENT_SETS.length;
-  const dungeonCount = EQUIPMENT_DUNGEONS.length;
   const pairCount = EQUIPMENT_PAIRS.length;
 
   return (
@@ -155,17 +154,11 @@ export function EquipmentCodexView() {
       {/* Header & filters */}
       <section className="az-card p-5 space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)] shrink-0">
               <Sword size={20} />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-[18px] font-bold text-[var(--text-primary)]">装备图鉴</h2>
-              <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                武器池、套装效果与全部获取途径：{dungeonCount} 个副本、{weaponCount} 把武器、{setCount} 套套装，
-                每两个副本组成一组，上/下装互补，一次刷取可毕业两套。
-              </p>
-            </div>
+            <h2 className="text-[20px] font-bold text-[var(--text-primary)]">装备图鉴</h2>
           </div>
           <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] shrink-0">
             <WikiDataUpdateButton scope="equipment" />
@@ -258,9 +251,6 @@ export function EquipmentCodexView() {
       <section className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold text-[var(--text-primary)]">获取途径 · 双副本组合</h3>
-          <span className="text-[12px] text-[var(--text-muted)]">
-            括号内为游戏内委托名 / 俗称
-          </span>
         </div>
 
         {visiblePairs.length === 0 ? (
@@ -393,8 +383,8 @@ export function EquipmentCodexView() {
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden">
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold text-[var(--text-primary)]">武器池</h3>
-          <span className="text-[12px] text-[var(--text-muted)]">
-            {weaponRows.length} 条 · 主词条为属性，副词条与技能按表内顺序
+          <span className="text-[12px] text-[var(--text-muted)] tabular">
+            {weaponRows.length} 条
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -473,8 +463,8 @@ export function EquipmentCodexView() {
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden">
         <div className="px-4 py-3 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold text-[var(--text-primary)]">套装图鉴</h3>
-          <span className="text-[12px] text-[var(--text-muted)]">
-            {visibleSets.length} 套 · 上装 / 下装分属两个副本，组合刷取即可凑齐
+          <span className="text-[12px] text-[var(--text-muted)] tabular">
+            {visibleSets.length} 套
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -540,11 +530,6 @@ export function EquipmentCodexView() {
           </table>
         </div>
       </section>
-
-      <div className="text-[11.5px] text-[var(--text-muted)] pb-1 leading-relaxed">
-        数据整理自作者提供的武器池 / 装备图鉴表；委托名用于游戏内快速定位副本，正式名用于核对掉落。
-        武器和套装图标优先使用星原档案室更新结果，内置图标来自 BWIKI。
-      </div>
     </div>
   );
 }

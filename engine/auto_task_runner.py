@@ -67,6 +67,16 @@ TASK_PRESETS: dict[str, dict] = {
     "homestead_capture": {"name": "抓取家园毕业奇波", "steps": ["核对目标", "星结", "确认结果"]},
     "homestead_dispatch": {"name": "一键派驻最优家园奇波", "steps": ["检查", "撤回", "扫描", "优化", "派驻"]},
     "homestead_preview": {"name": "预览家园奇波派驻", "steps": ["检查", "保留", "扫描", "优化", "预览"]},
+    "kibo_duel": {
+        "name": "自动奇波对决",
+        "steps": [
+            {"label": "绑定游戏窗口并扫描 XXXm 追踪标", "kind": "preflight"},
+            {"label": "自动追踪跑路/飞行并避障靠近目标", "kind": "verify_screen"},
+            {"label": "到达目标面前并按 F 发起对话", "kind": "verify_change"},
+            {"label": "进入奇波对决并执行对决结算流程", "kind": "verify_change"},
+            {"label": "完成本场对决并等待下一个追踪标", "kind": "verify_change"},
+        ],
+    },
 }
 
 
@@ -175,6 +185,8 @@ def main() -> None:
     if raw_task_id.startswith("homestead_capture:"):
         base_task_id = "homestead_capture"
         capture_target = unquote(raw_task_id.split(":", 2)[1])
+    elif raw_task_id.startswith("kibo_duel"):
+        base_task_id = "kibo_duel"
     elif raw_task_id.startswith("silver_farm:"):
         parts = raw_task_id.split(":")
         base_task_id = "silver_farm"
@@ -255,6 +267,25 @@ def main() -> None:
         if detail is not None:
             payload["checkpoint"] = detail
         emit(payload)
+
+    if base_task_id == "kibo_duel":
+        try:
+            engine_dir = Path(__file__).resolve().parent
+            if str(engine_dir) not in sys.path:
+                sys.path.insert(0, str(engine_dir))
+            from kibo_duel_runner import run_kibo_duel  # type: ignore
+
+            run_kibo_duel(
+                raw_task_id=raw_task_id,
+                hwnd=args.hwnd,
+                diag_dir=diag_dir,
+                stop_event=stop_event,
+                report=report,
+                dry_run=args.dry_run,
+            )
+        except Exception as exc:
+            report("ERROR", 0, f"自动奇波对决异常停止：{exc}")
+        return
 
     if base_task_id == "homestead_capture":
         if not 1 <= len(capture_target) <= 24 or not all("\u3400" <= ch <= "\u9fff" for ch in capture_target):

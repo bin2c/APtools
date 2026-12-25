@@ -104,7 +104,7 @@ KERNEL32.CloseHandle.restype = wt.BOOL
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 GAME_EXES = ("azurpromilia.exe", "azurpromilia_win64.exe", "azurpromilia-win64-shipping.exe")
-EXCLUDED_EXE_KEYWORDS = ("aptools", "azprtools", "apbettermap", "launcher", "updater", "crash", "helper")
+EXCLUDED_EXE_KEYWORDS = ("aptools", "azprtools", "launcher", "updater", "crash", "helper")
 REGIONS = ("xysg", "fls", "xll")
 TRACK_PERIOD = 0.05
 # 大地图（M）打开时用更快的采样：缩放/拖动发生在两帧之间，20Hz 会让线条明显落后。
@@ -116,15 +116,6 @@ def is_game_exe_name(exe_name: str) -> bool:
     if not low or any(k in low for k in EXCLUDED_EXE_KEYWORDS):
         return False
     return low in GAME_EXES or "azurpromilia" in low or "promilia" in low
-APMAP_CANDIDATES = tuple(
-    p
-    for p in (
-        Path(os.environ["APTOOLS_APMAP_EXE"]) if os.environ.get("APTOOLS_APMAP_EXE") else None,
-        Path(__file__).resolve().parent / "APbetterMap.exe",
-        Path(__file__).resolve().parent.parent / "APbetterMap.exe",
-    )
-    if p is not None
-)
 
 
 def emit(payload: dict) -> None:
@@ -180,94 +171,6 @@ def find_game_window() -> int | None:
         return None
     candidates.sort(reverse=True)
     return candidates[0][1]
-
-
-# ── Read-only APbetterMap bsm.locator bridge (from ShinyHelper/run.py) ──────
-class APMapModules(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    """Read-only loader for APbetterMap's bsm.* locator modules."""
-
-    def __init__(self, executable: Path):
-        from PyInstaller.archive.readers import CArchiveReader
-
-        self.directory = executable.parent
-        self.archive = CArchiveReader(str(executable)).open_embedded_archive("PYZ.pyz")
-
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".")[0] not in {"bsm", "mss"} or fullname not in self.archive.toc:
-            return None
-        package = self.archive.toc[fullname][0] == 1
-        origin = self.directory.joinpath(*fullname.split("."))
-        origin = origin / "__init__.py" if package else origin.with_suffix(".py")
-        return importlib.util.spec_from_file_location(
-            fullname, origin, loader=self, submodule_search_locations=[] if package else None
-        )
-
-    def create_module(self, spec):
-        return None
-
-    def exec_module(self, module):
-        exec(self.archive.extract(module.__name__), module.__dict__)
-        if module.__name__ == "bsm.mapdata":
-            module.ROOT = self.directory
-
-
-def try_init_bsm_engine(explicit_exe: str | None = None):
-    """Attempt to initialize APbetterMap's high-speed dual-scale bsm.locator."""
-    exe: Path | None = None
-    if explicit_exe:
-        p = Path(explicit_exe)
-        if p.is_file():
-            exe = p
-    if exe is None:
-        for cand in APMAP_CANDIDATES:
-            if cand.is_file():
-                exe = cand
-                break
-    if exe is None:
-        return None
-
-    try:
-        if not any(
-            isinstance(loader, APMapModules) and loader.directory == exe.parent
-            for loader in sys.meta_path
-        ):
-            sys.meta_path.insert(0, APMapModules(exe))
-
-        from bsm import calibrate, heading, locator, mapdata  # type: ignore
-
-        maps = {}
-        cache = exe.parent / "maps" / "cache"
-        for key in REGIONS:
-            if not (cache / f"{key}_z7_d8.png").is_file():
-                continue
-            data = mapdata.MapData.__new__(mapdata.MapData)
-            data.region, data.cache = key, cache
-            data._load_cache()
-            maps[key] = data
-        if not maps:
-            return None
-
-        matcher = locator.Matcher(maps)
-        settings_path = exe.parent / "config.json"
-        calibration = {}
-        if settings_path.is_file():
-            try:
-                calibration = json.loads(settings_path.read_text(encoding="utf-8-sig")).get(
-                    "calibration", {}
-                )
-            except Exception:
-                calibration = {}
-
-        return {
-            "exe": exe,
-            "calibrate": calibrate,
-            "heading": heading,
-            "locator": locator,
-            "matcher": matcher,
-            "calibration": calibration,
-        }
-    except Exception:
-        return None
 
 
 class BigMapAligner:
@@ -980,19 +883,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--maps-dir", required=True)
     parser.add_argument("--hwnd", type=int, default=0)
-    parser.add_argument("--apmap-exe", default="")
     args = parser.parse_args()
 
     try:
         maps = load_tracking_maps(Path(args.maps_dir))
-        bsm = try_init_bsm_engine(args.apmap_exe or None)
 
-        if not maps and bsm is None:
+        if not maps:
             emit({"type": "error", "message": f"未找到离线定位缓存: {args.maps_dir}"})
             sys.exit(1)
 
-        native = TerrainLocation(maps, Path(args.maps_dir)) if maps else None
-        big_map_aligner = BigMapAligner(maps) if maps else None
+        native = TerrainLocation(maps, Path(args.maps_dir))
+        big_map_aligner = BigMapAligner(maps)
         grabber = WindowFrameGrabber(args.hwnd if args.hwnd > 0 else None)
         stop_flag = threading.Event()
 
@@ -1009,24 +910,16 @@ def main() -> None:
                         break
                     if cmd == "bind":
                         grabber.set_explicit_hwnd(msg.get("hwnd"))
-                        if native is not None:
-                            native.tracker.reset()
+                        native.tracker.reset()
                 except Exception:
                     pass
 
         threading.Thread(target=stdin_listener, daemon=True).start()
-        engine_tag = "双引擎(APbetterMap+Terrain)" if bsm else "原生Terrain引擎"
-        emit({"type": "ready", "regions": list(maps.keys()), "engine": engine_tag})
+        emit({"type": "ready", "regions": list(maps.keys()), "engine": "原生Terrain引擎"})
 
         pool = ThreadPoolExecutor(max_workers=2)
         # 大地图 ORB 对齐单独一条线程：和每帧的小地图搜索抢线程池会让按 M 的路线叠层明显迟到
         big_pool = ThreadPoolExecutor(max_workers=1)
-        bsm_tracker = bsm["locator"].Tracker(bsm["matcher"], None) if bsm else None
-        bsm_circle = None
-        bsm_size = None
-        bsm_window = None
-        bsm_future = None
-        bsm_next_cal = 0.0
 
         last_sample = None
         last_heading: float | None = None
@@ -1067,7 +960,6 @@ def main() -> None:
                 tick = time.perf_counter()
 
                 if frame is None:
-                    bsm_window = None
                     if mode != last_state or tick - last_emit_at >= 1.0:
                         emit({
                             "type": "status",
@@ -1101,73 +993,8 @@ def main() -> None:
                 status_text = "正在搜图定位..."
                 status_state = "searching"
 
-                # ── Engine 1: APbetterMap bsm.locator (exact ShinyHelper pipeline) ──
-                if bsm is not None and bsm_tracker is not None:
-                    h, w = frame.shape[:2]
-                    calibrate = bsm["calibrate"]
-                    locator = bsm["locator"]
-                    heading_mod = bsm["heading"]
-                    matcher = bsm["matcher"]
-
-                    if bsm_size != (w, h) or bsm_window != grabber.hwnd:
-                        bsm_size = (w, h)
-                        bsm_window = grabber.hwnd
-                        cached = bsm["calibration"].get(f"{w}x{h}") or calibrate.prior_circle(w, h)
-                        bsm_circle = tuple(cached[:3])
-                        bsm_tracker = locator.Tracker(matcher, None)
-                        if bsm_future is not None:
-                            task, _, _ = bsm_future
-                            task.cancel()
-                            bsm_future = (task, None, None)
-                        bsm_next_cal = 0.0
-
-                    mini = calibrate.crop_roi(frame, calibrate.roi_bounds(*bsm_circle))
-                    fix, bsm_state, _ = bsm_tracker.step(mini, tick)
-                    if big_map_state is None and not bsm_tracker.visible and tick >= bsm_next_cal:
-                        bsm_next_cal = tick + 5.0
-                        new_circle, _ = calibrate.calibrate_minimap(frame, bsm_size, bsm_circle)
-                        if new_circle is not None:
-                            bsm_circle = tuple(new_circle[:3])
-
-                    if bsm_future is not None and bsm_future[0].done():
-                        task, captured, region = bsm_future
-                        bsm_future = None
-                        if captured is not None and bsm_tracker.visible and tick - captured < 5.0:
-                            try:
-                                locked = bsm_tracker.verify_search(
-                                    task.result(), mini, tick, captured, region
-                                )
-                            except Exception:
-                                locked = None
-                            if locked is not None:
-                                fix, bsm_state = locked, "已定位"
-
-                    if fix is not None and bsm_state == "已定位":
-                        position = (fix.region, float(fix.x), float(fix.y))
-                        confidence = float(getattr(fix, "score", 0.95))
-                    elif native is not None and bsm_tracker.visible:
-                        native_fix, _ = native.position(frame, grabber.hwnd, tick, pool)
-                        if native_fix is not None:
-                            position, confidence = native_fix
-
-                    if (
-                        bsm_tracker.visible
-                        and position is None
-                        and bsm_future is None
-                        and bsm_tracker.search_due(tick)
-                    ):
-                        region = bsm_tracker.search_region
-                        task = pool.submit(matcher.global_search, mini.copy(), locator.SCALES, region)
-                        bsm_future = (task, tick, region)
-
-                    if position is not None:
-                        heading_val = heading_mod.estimate_heading(mini)
-                        if heading_val is None:
-                            heading_val = minimap_heading(mini)
-                    else:
-                        status_text = bsm_state or f"搜索定位中 ({w}×{h})"
-                elif native is not None:
-                    # ── Engine 2: Native TerrainTracker standalone ──
+                # ── Native TerrainTracker standalone ──
+                if native is not None:
                     if (grabber.hwnd, frame.shape[:2]) != native.context:
                         heading_at = float("-inf")
                     if big_map_state is not None:
@@ -1296,7 +1123,6 @@ def main() -> None:
                         pending_jump = last_valid_fix = locked_circle = None
                         if native is not None:
                             native.context = None
-                        bsm_window = None
                         big_map_stabilizer.reset()
                     emit({
                         "type": "fix",
@@ -1371,9 +1197,7 @@ def main() -> None:
                         last_heading = float(heading_val)
                         heading_at = tick
                     fh, fw = frame.shape[:2]
-                    if bsm_circle is not None:
-                        cand_circle = (int(bsm_circle[0]), int(bsm_circle[1]), int(bsm_circle[2]))
-                    elif native is not None and native.circle is not None:
+                    if native is not None and native.circle is not None:
                         cand_circle = native.circle
                     else:
                         cand_circle = TerrainTracker.minimap_circle_prior(fw, fh)

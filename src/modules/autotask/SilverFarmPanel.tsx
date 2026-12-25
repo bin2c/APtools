@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Coins, HelpCircle, Play } from "lucide-react";
+import { Coins, Play } from "lucide-react";
 import {
   autoTaskBridge,
   type AutoTaskCheckpoint,
@@ -73,40 +73,15 @@ export function SilverFarmPanel({
 
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-4 overflow-hidden">
-      {/* 本任务自己的头部 */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-3.5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
-            <Coins size={20} />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-                刷奇波技能次数
-              </h1>
-              <span className="relative inline-flex items-center group/help shrink-0">
-                <HelpCircle className="w-4 h-4 text-[var(--text-muted)] group-hover/help:text-[var(--accent)] transition-colors" />
-                <span
-                  role="tooltip"
-                  className="pointer-events-none opacity-0 group-hover/help:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-56 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] px-3 py-2 shadow-lg text-left"
-                >
-                  <span className="block text-[12.5px] font-bold text-[var(--text-primary)]">
-                    奇波图鉴进度
-                  </span>
-                  <span className="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                    自动施放奇波技能，累计图鉴所需的技能使用次数。
-                  </span>
-                </span>
-              </span>
-            </div>
-            <p className="text-[12.5px] text-[var(--text-secondary)] tabular mt-0.5">
-              请先打开深渊「日渡尘影」，选好三人队伍，点开奇波栏，看到可筛选的奇波列表后再开启任务。<br />
-              每只默认施放 {kiboTargetCasts} 次 · 自动换批衔接 · 不可与「自动刷地图Boss」同时运行
-            </p>
-          </div>
+      <header className="shrink-0 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Coins className="w-5 h-5 text-[var(--accent)]" />
+          <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-[-0.015em]">
+            刷奇波技能次数
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={status.running}
@@ -122,7 +97,7 @@ export function SilverFarmPanel({
           </button>
           <TaskStatusBar status={status} onStop={onStop} emergencyHotkey={emergencyHotkey} />
         </div>
-      </div>
+      </header>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
         {/* 左：循环参数 */}
@@ -184,10 +159,7 @@ export function SilverFarmPanel({
                 )}
               </div>
             ) : (
-              <div className="text-[12px] text-[var(--text-muted)]">
-                尚未扫描奇波图鉴；开启后将自动按图鉴未满 50
-                次技能的奇波优先挑选，未扫时按原版评分顺序执行。
-              </div>
+              <div className="text-[12.5px] text-[var(--text-muted)]">尚未扫描图鉴</div>
             )}
           </div>
 
@@ -256,14 +228,9 @@ export function SilverFarmPanel({
             }
           >
             {silverCheckpoint && (
-              <div className="shrink-0 az-subpanel p-3.5 space-y-1 text-[12.5px]">
-                <div className="font-semibold text-[var(--text-primary)]">
-                  有未跑完的进度（第 {silverCheckpoint.stepIndex + 1} / {silverCheckpoint.totalSteps} 步）
-                </div>
-                <p className="text-[var(--text-secondary)] leading-relaxed">
-                  点上方「开始 / 继续」接着上次的批次跑；想重新来一遍就用「从头开始」。
-                  {silverCheckpoint.detail ? ` 上次：${silverCheckpoint.detail}` : ""}
-                </p>
+              <div className="shrink-0 az-subpanel p-3 text-[13px] font-medium text-[var(--text-primary)]">
+                断点进度：{silverCheckpoint.stepIndex + 1} / {silverCheckpoint.totalSteps}
+                {silverCheckpoint.detail ? ` · ${silverCheckpoint.detail}` : ""}
               </div>
             )}
           </TaskLogPanel>

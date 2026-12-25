@@ -10,7 +10,12 @@ export function WikiDataUpdateButton({ scope }: { scope: WikiScope }) {
   const update = async () => {
     try {
       const result = await refreshWikiData(scope);
-      const message = "已更新 " + result.entries + " 条资料 · " + result.images + " 张图片"
+      const extras: string[] = [];
+      if (result.homesteadEntries) extras.push(`家园 ${result.homesteadEntries} 条`);
+      if (result.mountEntries && scope !== "mount") extras.push(`坐骑 ${result.mountEntries} 条`);
+      const message = "已更新 " + result.entries + " 条资料"
+        + (extras.length ? "（含 " + extras.join(" · ") + "）" : "")
+        + (result.images ? " · " + result.images + " 张图片" : "")
         + (result.fallbackImages ? " · BWIKI 补图 " + result.fallbackImages + " 张" : "")
         + (result.missingImages ? " · " + result.missingImages + " 张继续用内置图或占位图" : "");
       notify(message);

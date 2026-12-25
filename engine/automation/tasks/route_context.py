@@ -51,6 +51,8 @@ class RouteContext:
     active_segment_pos: int = 0
     segment_escape_counts: dict = field(default_factory=dict)
     segment_recovery_target: tuple | None = None
+    resume_beacon_id: str | None = None
+    resume_segment_index: int | None = None
     action_controller: str = "none"
     action_started_at: float = 0.0
     action_result: str = ""

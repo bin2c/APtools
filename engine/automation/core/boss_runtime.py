@@ -194,8 +194,35 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
         daily_remaining: dict[str, int] = {}
         daily_limits: dict[str, int] = {}
         wiped_targets: set[str] = set()
+        visit_combat_fails: dict[str, int] = {}
+        pending_unconfirmed_rem: dict[str, int] = {}
         steps = [steps[i] for i in order]
         failed = []
+
+        def _boss_block_end(start_idx: int, boss_name: str) -> int:
+            end_idx = start_idx + 1
+            while end_idx < len(steps) and catalog.resolve(steps[end_idx][0]).name == boss_name:
+                end_idx += 1
+            return end_idx
+
+        def _defer_boss_block(start_idx: int, boss_name: str) -> tuple[bool, int]:
+            """Move all remaining contiguous rounds of boss_name to queue tail once."""
+            block_end = _boss_block_end(start_idx, boss_name)
+            block_len = block_end - start_idx
+            if block_end >= len(steps):
+                return False, block_len
+            if any(order[idx] in deferred for idx in range(start_idx, block_end)):
+                return False, block_len
+            moved_order = order[start_idx:block_end]
+            moved_steps = steps[start_idx:block_end]
+            del order[start_idx:block_end]
+            del steps[start_idx:block_end]
+            order.extend(moved_order)
+            steps.extend(moved_steps)
+            deferred.update(moved_order)
+            visit_combat_fails.pop(boss_name, None)
+            return True, block_len
+
         while completed < total:
             step_index = completed
             raw_name, round_no = steps[step_index]
@@ -288,29 +315,35 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                         anchor = default_anchor_catalog().lookup(target.region, target.anchor_id)
                         if anchor is not None:
                             session.reset_retry(f"teleport:{target.region}:{anchor.local_id}")
-                    original = order[step_index]
-                    if original not in deferred:
-                        deferred.add(original)
-                        order.append(order.pop(step_index))
-                        steps.append(steps.pop(step_index))
+                    moved, block_len = _defer_boss_block(step_index, target.name)
+                    if moved:
                         emit("RUNNING", completed, total,
-                             f"{prefix} {_reason_cn(reason)}，已排到队尾补试一次",
+                             f"{prefix} {_reason_cn(reason)}，已将 {target.name} 剩余 {block_len} 次整体排到队尾，先打下一个 Boss",
                              True, detail_for(completed))
                         continue
-                    failed.append({"target": target.name, "round": round_no, "reason": reason})
-                    completed += 1
+                    block_end = _boss_block_end(step_index, target.name)
+                    for skip_idx in range(step_index, block_end):
+                        failed.append({"target": target.name, "round": steps[skip_idx][1], "reason": reason})
+                    completed = block_end
+                    visit_combat_fails.pop(target.name, None)
+                    pending_unconfirmed_rem.pop(target.name, None)
                     emit("RUNNING", completed, total,
-                         f"{prefix} 补试仍失败：{_reason_cn(reason)}，记录失败并继续",
+                         f"{prefix} 补试仍失败：{_reason_cn(reason)}，跳过 {target.name} 剩余 {block_len} 次并继续下一个 Boss",
                          True, detail_for(completed))
                     continue
                 if reason in ("stopped", "emergency_stop") or str(reason).startswith("interrupted:"):
                     emit("SUSPENDED_CHECKPOINT", completed, total,
                          f"{prefix} 已停止：{_reason_cn(reason)}", True, detail_for(completed))
                     result_summary.update(reason=reason, completed=completed); return result_summary
-                failed.append({"target": target.name, "round": round_no, "reason": reason})
-                completed += 1
+                block_end = _boss_block_end(step_index, target.name)
+                block_len = block_end - step_index
+                for skip_idx in range(step_index, block_end):
+                    failed.append({"target": target.name, "round": steps[skip_idx][1], "reason": reason})
+                completed = block_end
+                visit_combat_fails.pop(target.name, None)
+                pending_unconfirmed_rem.pop(target.name, None)
                 emit("RUNNING", completed, total,
-                     f"{prefix} 跳过：{target.name}（{_reason_cn(reason)}），继续执行队列剩余目标",
+                     f"{prefix} 跳过：{target.name} 剩余 {block_len} 次（{_reason_cn(reason)}），继续执行队列剩余目标",
                      True, detail_for(completed))
                 continue
             prev_rem = daily_remaining.get(target.name)
@@ -346,15 +379,41 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 emit("SUSPENDED_CHECKPOINT", completed, total, "已停止并保存进度", True, detail_for(completed))
                 result_summary.update(reason="stopped", completed=completed)
                 return result_summary
+            if prev_rem is not None:
+                prev_pending = pending_unconfirmed_rem.pop(target.name, None)
+                if prev_pending is not None and prev_rem < prev_pending:
+                    block_end = _boss_block_end(step_index, target.name)
+                    credited = min(prev_pending - prev_rem, block_end - step_index)
+                    if credited > 0:
+                        confirmed += credited
+                        completed += credited
+                        visit_combat_fails[target.name] = 0
+                        report(
+                            f"战前次数核对发现上一轮已击杀（{prev_pending} → {prev_rem}/{daily_limits.get(target.name, 5)}），已补记 {credited} 次",
+                            {"creditedKills": credited, "remainingBefore": prev_rem},
+                        )
+                        if completed >= block_end:
+                            in_place_target = None
+                            continue
+                        step_index = completed
+                        raw_name, round_no = steps[step_index]
+                        prefix = f"[{step_index + 1}/{total} {raw_name} 第{round_no}轮]"
             if prev_rem == 0:
                 daily_remaining[target.name] = 0
                 in_place_target = None
-                completed = step_index + 1
+                block_end = _boss_block_end(step_index, target.name)
+                completed = block_end
+                visit_combat_fails.pop(target.name, None)
+                pending_unconfirmed_rem.pop(target.name, None)
                 emit("RUNNING", completed, total,
                      f"{prefix} {target.name} 今日剩余挑战次数已为 0，跳过战斗与等待",
                      True, detail_for(completed))
                 continue
-            tracker = EngagementTracker(target)
+            was_in_place = in_place_target == target.name
+            tracker = EngagementTracker(
+                target,
+                kill_hp_ratio=float(tasks_cfg.get("boss", {}).get("kill_hp_ratio", 0.004)),
+            )
             try:
                 combat = run_combat_round(bus=bus, backend=backend, hud=bus.hud, encounter=EncounterVision(nav_cfg),
                                           tracker=tracker, target=target, ocr=ocr, class_slots_raw=slot_classes_raw,
@@ -447,14 +506,32 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 report("复活传送已完成，继续执行队列" if revived_after_combat else "复活传送未完全确认，仍继续尝试后续队列",
                        {"revived": revived_after_combat})
             if should_probe_map and not victory:
+                in_place_target = None
+                visit_combat_fails[target.name] = visit_combat_fails.get(target.name, 0) + 1
+                if prev_rem is not None:
+                    pending_unconfirmed_rem[target.name] = prev_rem
+                if visit_combat_fails[target.name] == 1 and was_in_place:
+                    emit("RUNNING", completed, total,
+                         f"{prefix} 原地连刷未确认击杀（{_reason_cn(combat_reason)}），不消耗目标次数，重新定位补打 {target.name}",
+                         False, detail_for(completed))
+                    continue
+                moved, block_len = _defer_boss_block(step_index, target.name)
+                if moved:
+                    emit("RUNNING", completed, total,
+                         f"{prefix} 未确认击杀（{_reason_cn(combat_reason)}），已将 {target.name} 剩余 {block_len} 次整体排到队尾，先打下一个 Boss",
+                         True, detail_for(completed))
+                    continue
                 unconfirmed += 1
                 completed = step_index + 1
-                in_place_target = None
+                visit_combat_fails[target.name] = 0
+                pending_unconfirmed_rem.pop(target.name, None)
                 emit("RUNNING", completed, total,
                      f"{prefix} 未确认击杀（{_reason_cn(combat_reason)}），不计击杀，继续队列",
                      True, detail_for(completed))
                 continue
             if victory:
+                visit_combat_fails[target.name] = 0
+                pending_unconfirmed_rem.pop(target.name, None)
                 confirmed += 1
                 completed = step_index + 1
                 # Persist the confirmed kill immediately (checkpoint event, state still RUNNING).
@@ -517,9 +594,25 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 emit("SUSPENDED_CHECKPOINT", completed, total,
                      f"{prefix} 已停止：{_reason_cn(combat_reason)}", True, detail_for(completed))
                 result_summary.update(reason=combat_reason, completed=completed); return result_summary
+            in_place_target = None
+            visit_combat_fails[target.name] = visit_combat_fails.get(target.name, 0) + 1
+            if prev_rem is not None:
+                pending_unconfirmed_rem[target.name] = prev_rem
+            if visit_combat_fails[target.name] == 1 and (was_in_place or combat_reason == "not_spawned"):
+                emit("RUNNING", completed, total,
+                     f"{prefix} 本轮未确认击杀（{_reason_cn(combat_reason)}），不消耗目标次数，重新定位补打 {target.name}",
+                     False, detail_for(completed))
+                continue
+            moved, block_len = _defer_boss_block(step_index, target.name)
+            if moved:
+                emit("RUNNING", completed, total,
+                     f"{prefix} 连续未确认击杀（{_reason_cn(combat_reason)}），已将 {target.name} 剩余 {block_len} 次整体排到队尾，先打下一个 Boss",
+                     True, detail_for(completed))
+                continue
             unconfirmed += 1
             completed = step_index + 1
-            in_place_target = None
+            visit_combat_fails[target.name] = 0
+            pending_unconfirmed_rem.pop(target.name, None)
             emit("RUNNING", completed, total,
                  f"{prefix} 未确认击杀（{_reason_cn(combat_reason)}），记录后继续队列剩余目标",
                  True, detail_for(completed))

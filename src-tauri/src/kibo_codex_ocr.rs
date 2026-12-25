@@ -130,15 +130,13 @@ impl KiboCodexOcrManager {
         if let Some(st) = app.try_state::<AppState>() {
             let did_minimize = st.task_hud.minimize_main_if_needed(&app, Some(hwnd));
             self.restore_window_flag.store(did_minimize, Ordering::SeqCst);
-            if did_minimize || st.task_hud.is_main_backgrounded(&app, Some(hwnd)) {
-                st.task_hud.show(
-                    &app,
-                    Some(hwnd),
-                    "kibo_codex",
-                    "奇波图鉴自动扫描任务正在执行中",
-                    "正在进入星临图志并读取进度...",
-                );
-            }
+            st.task_hud.show(
+                &app,
+                Some(hwnd),
+                "kibo_codex",
+                "奇波图鉴自动扫描任务正在执行中",
+                "正在进入星临图志并读取进度...",
+            );
         } else {
             self.restore_window_flag.store(false, Ordering::SeqCst);
         }
@@ -462,7 +460,14 @@ impl KiboCodexOcrManager {
                 let _ = app.emit("kibo-codex-scan-progress", &next);
                 if let Some(st) = app.try_state::<AppState>() {
                     if next.running {
-                        st.task_hud.update_detail_if_active(&app, "kibo_codex", &next.message);
+                        let hud_detail = format!("已扫 {} 条 · {}", next.scanned, next.message);
+                        st.task_hud.show(
+                            &app,
+                            Some(hwnd),
+                            "kibo_codex",
+                            "奇波图鉴自动扫描任务正在执行中",
+                            &hud_detail,
+                        );
                     }
                 }
                 if msg_type == "error" || msg_type == "complete" {

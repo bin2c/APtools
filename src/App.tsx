@@ -1,9 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Loader2, Square } from "lucide-react";
+import { CommandPalette } from "@/components/CommandPalette";
 import { GlobalTopBar } from "@/components/GlobalTopBar";
 import { Sidebar } from "@/components/Sidebar";
 import { StarAlertBanner } from "@/components/StarAlertBanner";
 import { HomeDashboardView } from "@/modules/HomeDashboardView";
+import {
+  finalizeTaskRunAndMaybeExitChildSession,
+  getAutoExitChildSession,
+} from "@/modules/autotask/childSessionAutoExit";
+import { taskQueueRunner } from "@/modules/autotask/taskQueueRunner";
 import { playBuiltinSound, stopAlarmSound } from "@/services/audioAlert";
 import { autoTaskBridge } from "@/services/autoTaskBridge";
 import { gachaBridge } from "@/services/gachaBridge";
@@ -15,6 +21,9 @@ import { useAppStore } from "@/stores/useAppStore";
 
 const AutoTaskView = lazy(() =>
   import("@/modules/autotask/AutoTaskView").then((m) => ({ default: m.AutoTaskView })),
+);
+const ChildSessionView = lazy(() =>
+  import("@/modules/childsession/ChildSessionView").then((m) => ({ default: m.ChildSessionView })),
 );
 const PerfOptimizerView = lazy(() =>
   import("@/modules/optimizer/PerfOptimizerView").then((m) => ({ default: m.PerfOptimizerView })),
@@ -62,6 +71,7 @@ export function App() {
 
   useEffect(() => {
     void initialize();
+    taskQueueRunner.startScheduler();
   }, [initialize]);
 
   // Poll bound game window liveness every 3s
@@ -163,6 +173,23 @@ export function App() {
       })
       .then(registerUnlisten);
 
+    const activeStandaloneTask = {
+      running: false,
+      taskId: "",
+      startedAt: 0,
+      stepIndex: 0,
+      totalSteps: 0,
+    };
+
+    const standaloneTaskLabel = (taskId: string): string => {
+      if (taskId.startsWith("map_boss")) return "刷地图 Boss";
+      if (taskId.startsWith("kibo_duel")) return "自动奇波对决";
+      if (taskId.startsWith("homestead_capture")) return "抓取毕业奇波";
+      if (taskId.startsWith("homestead_dispatch")) return "家园奇波派驻";
+      if (taskId.startsWith("silver_farm")) return "刷奇波技能";
+      return taskId || "自动任务";
+    };
+
     void autoTaskBridge
       .subscribeUpdates((status) => {
         if (status.message) {
@@ -173,6 +200,40 @@ export function App() {
                 ? "warn"
                 : "info";
           useAppStore.getState().appendLog("autotask", status.message, level);
+        }
+
+        if (status.running) {
+          if (!activeStandaloneTask.running) {
+            activeStandaloneTask.running = true;
+            activeStandaloneTask.taskId = status.activeTaskId || "";
+            activeStandaloneTask.startedAt = Date.now();
+          }
+          if (status.activeTaskId) activeStandaloneTask.taskId = status.activeTaskId;
+          activeStandaloneTask.stepIndex = status.stepIndex;
+          activeStandaloneTask.totalSteps = status.totalSteps;
+        } else if (activeStandaloneTask.running) {
+          activeStandaloneTask.running = false;
+          if (!taskQueueRunner.getState().running) {
+            const elapsedMs = Math.max(1000, Date.now() - activeStandaloneTask.startedAt);
+            const label = standaloneTaskLabel(activeStandaloneTask.taskId);
+            const done = status.fsmState === "DONE";
+            const totalSteps = Math.max(activeStandaloneTask.totalSteps, status.totalSteps);
+            const curStep = Math.max(activeStandaloneTask.stepIndex, status.stepIndex);
+            const actualRun =
+              totalSteps > 0
+                ? `步骤 ${Math.min(curStep, totalSteps)}/${totalSteps}（${status.message || status.fsmState}）`
+                : status.message || status.fsmState;
+            void finalizeTaskRunAndMaybeExitChildSession({
+              taskName: label,
+              actualRun,
+              completedItems: done ? [label] : [],
+              incompleteItems: done ? [] : [`${label}（${status.message || status.fsmState}）`],
+              elapsedMs,
+              level: done ? "info" : "warn",
+              autoExitChildSession: getAutoExitChildSession(),
+              allowExit: done,
+            });
+          }
         }
       })
       .then(registerUnlisten);
@@ -281,11 +342,13 @@ export function App() {
             ) : activeModule === "character" ? (
               <CharacterGuideView />
             ) : activeModule === "equipment" ? (
-              <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5">
+              <div className="h-full w-full flex flex-col overflow-hidden px-6 py-5">
                 <EquipmentCodexView />
               </div>
             ) : activeModule === "autotask" ? (
               <AutoTaskView />
+            ) : activeModule === "child_session" ? (
+              <ChildSessionView />
             ) : activeModule === "optimizer" ? (
               <PerfOptimizerView />
             ) : activeModule === "gamedata" ? (
@@ -301,6 +364,7 @@ export function App() {
         </main>
       </div>
 
+      <CommandPalette />
       {toastMessage && (
         <div
           role="status"

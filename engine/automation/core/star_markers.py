@@ -12,7 +12,9 @@ from typing import Any
 GAME_TZ = timezone(timedelta(hours=8))
 DEDUP_DISTANCE = 120.0
 SHINY_RADAR_DEDUP_DISTANCE = 650.0  # ~165m on 8192 map: covers flying past one shiny (e.g. 61m -> 88m)
-DEDUP_WINDOW_SEC = 60.0
+EGG_RADAR_DEDUP_DISTANCE = 650.0    # ~165m on 8192 map: covers flying past one Kibo egg nest over 4-15s
+SAME_DAY_SPATIAL_DEDUP_DISTANCE = 450.0  # ~135m on 8192 map: same unpicked egg/shiny revisited later in the same game_day
+DEDUP_WINDOW_SEC = 120.0
 
 STAR_MARKERS_SQL = """
 CREATE TABLE IF NOT EXISTS star_map_markers (
@@ -33,6 +35,15 @@ STAR_MARKERS_INDEX_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_star_map_markers_uid_day "
     "ON star_map_markers(uid, game_day)"
 )
+MAP_COVERAGE_SQL = """
+CREATE TABLE IF NOT EXISTS map_coverage (
+    region TEXT PRIMARY KEY,
+    game_day TEXT NOT NULL,
+    mount_radius REAL NOT NULL DEFAULT 55.0,
+    strokes_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)
+"""
 
 
 def parse_wall_time(value: Any) -> datetime:
@@ -156,30 +167,37 @@ def _is_duplicate(
     *,
     max_dist: float = DEDUP_DISTANCE,
     max_sec: float = DEDUP_WINDOW_SEC,
+    same_day_dist: float = SAME_DAY_SPATIAL_DEDUP_DISTANCE,
 ) -> bool:
     for ex, ey, raw_at in existing:
+        dist = math.hypot(float(ex) - x, float(ey) - y)
         delta = abs((when - parse_wall_time(raw_at)).total_seconds())
-        if delta <= max_sec and math.hypot(float(ex) - x, float(ey) - y) <= max_dist:
+        if delta <= max_sec and dist <= max_dist:
+            return True
+        if same_day_dist > 0 and dist <= same_day_dist:
             return True
     return False
 
 
-def _marker_group(route_id: str, screen_count: int | None = None) -> tuple[str, float]:
-    """Return (dedup_group_key, dedup_distance_canvas).
+def _marker_group(route_id: str, screen_count: int | None = None) -> tuple[str, float, float]:
+    """Return ``(dedup_group_key, flyby_dedup_dist, same_day_dedup_dist)``.
 
-    Multi-marker simultaneous detections use distinct slot prefixes (`egg:2:`, `shiny:2:`)
-    so two genuinely close shinies seen on the same frame are BOTH recorded immediately,
-    while a single confirmed on-screen shiny (`screenCount == 1`) fading from 61m -> 88m
-    as the player flies past is deduplicated across the full radar visibility range.
+    Multi-marker simultaneous detections already carry distinct slot keys (`egg:` vs `egg:2:`,
+    `''` vs `shiny:2:`), so two genuinely simultaneous eggs/shinies on one frame never block each
+    other. Every egg slot keeps the full 650u radar dedup radius + 450u same-day spatial dedup so
+    flying past or looping back to a 2–3 egg nest never multiplies into 10–16 duplicate rows.
     """
     if route_id.startswith("egg:"):
-        if route_id[4:5] in tuple("23456789") and route_id[5:6] == ":":
-            return route_id[:6], DEDUP_DISTANCE
-        return "egg:", DEDUP_DISTANCE
-    dist = SHINY_RADAR_DEDUP_DISTANCE if screen_count == 1 else DEDUP_DISTANCE
-    if route_id.startswith("shiny:") and route_id[6:7] in tuple("23456789") and route_id[7:8] == ":":
-        return route_id[:8], dist
-    return "", dist
+        grp = route_id[:6] if (route_id[4:5] in tuple("23456789") and route_id[5:6] == ":") else "egg:"
+        return grp, EGG_RADAR_DEDUP_DISTANCE, SAME_DAY_SPATIAL_DEDUP_DISTANCE
+    grp = (
+        route_id[:8]
+        if (route_id.startswith("shiny:") and route_id[6:7] in tuple("23456789") and route_id[7:8] == ":")
+        else ""
+    )
+    if screen_count is not None:
+        return grp, SHINY_RADAR_DEDUP_DISTANCE, SAME_DAY_SPATIAL_DEDUP_DISTANCE
+    return grp, DEDUP_DISTANCE, 0.0
 
 
 def _is_db_duplicate(db_path: Path | str | None, payload: dict, *, uid: str | None = None) -> bool:
@@ -196,7 +214,7 @@ def _is_db_duplicate(db_path: Path | str | None, payload: dict, *, uid: str | No
         conn.execute(STAR_MARKERS_SQL)
         target_uid = uid or marker["uid"] or _active_uid(conn)
         sc = payload.get("screenCount")
-        group, max_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
+        group, max_dist, same_day_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
         rows = conn.execute(
             """SELECT x, y, detected_at FROM star_map_markers
                WHERE uid = ? AND region = ? AND game_day = ?
@@ -208,7 +226,76 @@ def _is_db_duplicate(db_path: Path | str | None, payload: dict, *, uid: str | No
                END = ?""",
             (target_uid, marker["region"], marker["gameDay"], group),
         ).fetchall()
-        return _is_duplicate(rows, marker["x"], marker["y"], marker["_when"], max_dist=max_dist)
+        return _is_duplicate(rows, marker["x"], marker["y"], marker["_when"], max_dist=max_dist, same_day_dist=same_day_dist)
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def append_map_coverage_stroke(
+    db_path: Path | str | None,
+    region: str,
+    x: float,
+    y: float,
+    *,
+    min_dist_canvas: float = 45.0,
+    default_radius_m: float = 55.0,
+    when: Any = None,
+) -> bool:
+    """Append a live exploration coverage circle into ``map_coverage`` for the current game day."""
+    reg = str(region or "").strip().lower()
+    if not db_path or reg not in ("xysg", "fls", "xll"):
+        return False
+    if not (math.isfinite(x) and math.isfinite(y)):
+        return False
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    today = game_day_for(when)
+    rx, ry = round(float(x), 1), round(float(y), 1)
+    conn = sqlite3.connect(str(path), timeout=3.0)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute(MAP_COVERAGE_SQL)
+        row = conn.execute(
+            "SELECT game_day, mount_radius, strokes_json FROM map_coverage WHERE region = ?",
+            (reg,),
+        ).fetchone()
+        mount_radius = float(default_radius_m)
+        strokes: list[dict[str, float]] = []
+        if row is not None:
+            stored_day, stored_radius, raw_json = row
+            if isinstance(stored_radius, (int, float)) and math.isfinite(float(stored_radius)) and float(stored_radius) > 0:
+                mount_radius = float(stored_radius)
+            if str(stored_day) == today:
+                try:
+                    parsed = json.loads(raw_json or "[]")
+                    if isinstance(parsed, list):
+                        strokes = [s for s in parsed if isinstance(s, dict)]
+                except Exception:
+                    strokes = []
+        if strokes:
+            last = strokes[-1]
+            try:
+                lx, ly = float(last.get("x", 0.0)), float(last.get("y", 0.0))
+                if math.hypot(rx - lx, ry - ly) < float(min_dist_canvas):
+                    return False
+            except (TypeError, ValueError):
+                pass
+        strokes.append({"x": rx, "y": ry, "radiusM": mount_radius})
+        conn.execute(
+            """INSERT INTO map_coverage (region, game_day, mount_radius, strokes_json, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(region) DO UPDATE SET
+                 game_day = excluded.game_day,
+                 mount_radius = excluded.mount_radius,
+                 strokes_json = excluded.strokes_json,
+                 updated_at = excluded.updated_at
+               WHERE excluded.game_day >= map_coverage.game_day""",
+            (reg, today, mount_radius, json.dumps(strokes, ensure_ascii=False), wall_iso(parse_wall_time(when) if when is not None else None)),
+        )
+        conn.commit()
+        return True
     except Exception:
         return False
     finally:
@@ -235,7 +322,7 @@ def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str |
         conn.execute(STAR_MARKERS_INDEX_SQL)
         target_uid = uid or marker["uid"] or _active_uid(conn)
         sc = payload.get("screenCount")
-        group, max_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
+        group, max_dist, same_day_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
         rows = conn.execute(
             """SELECT x, y, detected_at FROM star_map_markers
                WHERE uid = ? AND region = ? AND game_day = ?
@@ -247,7 +334,7 @@ def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str |
                END = ?""",
             (target_uid, marker["region"], marker["gameDay"], group),
         ).fetchall()
-        if _is_duplicate(rows, marker["x"], marker["y"], marker["_when"], max_dist=max_dist):
+        if _is_duplicate(rows, marker["x"], marker["y"], marker["_when"], max_dist=max_dist, same_day_dist=same_day_dist):
             return False
         conn.execute(
             """INSERT INTO star_map_markers
@@ -272,11 +359,18 @@ def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str |
                     )"""
                 )
                 label = f"{marker['routeName']} · 星彩证据截图" if marker["routeName"] else "星彩证据截图"
+                ev_path = str(marker["evidencePath"])
+                if ev_path.startswith("\\\\?\\"):
+                    ev_path = ev_path[4:]
                 conn.execute(
-                    """INSERT INTO star_calendar_snapshots
+                    """CREATE UNIQUE INDEX IF NOT EXISTS idx_star_calendar_snapshots_uid_path
+                       ON star_calendar_snapshots(uid, file_path)"""
+                )
+                conn.execute(
+                    """INSERT OR IGNORE INTO star_calendar_snapshots
                        (uid, game_day, region, marker_count, file_path, route_name, created_at)
                        VALUES (?, ?, ?, 1, ?, ?, ?)""",
-                    (target_uid, marker["gameDay"], marker["region"], marker["evidencePath"], label, marker["detectedAt"]),
+                    (target_uid, marker["gameDay"], marker["region"], ev_path, label, marker["detectedAt"]),
                 )
             except Exception:
                 pass
@@ -363,7 +457,14 @@ class StarRunSession:
             return False
         when = marker.pop("_when")
         marker.pop("uid", None)
-        if _is_duplicate([(m["x"], m["y"], m["detectedAt"]) for m in self.markers], marker["x"], marker["y"], when):
+        sc = payload.get("screenCount")
+        group, max_dist, same_day_dist = _marker_group(marker["routeId"], int(sc) if isinstance(sc, int) else None)
+        same_group = [
+            (m["x"], m["y"], m["detectedAt"])
+            for m in self.markers
+            if _marker_group(m["routeId"])[0] == group
+        ]
+        if _is_duplicate(same_group, marker["x"], marker["y"], when, max_dist=max_dist, same_day_dist=same_day_dist):
             return False
         self.markers.append(marker)
         self.region = marker["region"] or self.region

@@ -341,7 +341,7 @@ class AutoSegmentExplorer:
                         for slot_i, e_score in enumerate(egg_scores, 1):
                             prefix = "egg:" if slot_i == 1 else f"egg:{slot_i}:"
                             ep = prepare_star_payload(
-                                {"kind": "egg", "score": float(e_score)},
+                                {"kind": "egg", "score": float(e_score), "screenCount": len(egg_scores)},
                                 pose=(self.region, round(float(fix.x), 1), round(float(fix.y), 1)),
                                 route_id=prefix + self.route_id, route_name=self.route_name,
                                 db_path=self.db_path,

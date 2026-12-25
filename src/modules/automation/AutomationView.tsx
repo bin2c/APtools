@@ -1,27 +1,46 @@
 import { MapBossPanel } from "../autotask/MapBossPanel";
 import { loadAutoCombatConfig } from "../autotask/autoCombatConfig";
+import {
+  compareAndRecordRouteDuration,
+  finalizeTaskRunAndMaybeExitChildSession,
+  formatRouteOptimizationSummary,
+  getAutoExitChildSession,
+  type RouteOptimizationPatchInfo,
+} from "../autotask/childSessionAutoExit";
+import { taskQueueRunner } from "../autotask/taskQueueRunner";
 import { useTaskPanel } from "../autotask/useTaskPanel";
-import { autoTaskBridge } from "@/services/autoTaskBridge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "@/services/nativeBridge";
-import { RefreshCw, Route as RouteIcon, Square } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { automationBridge } from "@/services/automationBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import type {
   AutomationCapabilities,
   AutomationEventPayload,
+  AutomationRegion,
   AutomationRoute,
   AutomationSessionInfo,
   AutomationStartRequest,
+  RouteWaypoint,
   RoutesFile,
 } from "@/types/automation";
+import { AiRouteModal } from "./AiRouteModal";
 import { RouteEditor } from "./RouteEditor";
 import { SessionPreviewPanel } from "./SessionPreviewPanel";
 import { TaskConfigPanel, type LiveLogEntry, type LiveTelemetry } from "./TaskConfigPanel";
 import { useRouteRecorder } from "./useRouteRecorder";
 import { errorText } from "./automationUi";
 import { isActiveSession, levelLabel, taskLabel, validateRoutesFile } from "./routeEditorMath";
+import {
+  ALL_SPLIT_SUB_ROUTE_IDS,
+  type SplitMapRegion,
+  countRouteWaypoints,
+  defaultSubRouteIds,
+  formatCompositeRouteId,
+  normalizeSubRouteSelection,
+  splitRouteRegionFromId,
+} from "./subRouteCatalog";
 
 type PanelTab = "route" | "boss" | "shiny" | "editor";
 
@@ -29,6 +48,10 @@ const AUTOMATION_SELECTION_KEY = "aptools_automation_selection_v1";
 
 interface SavedAutomationSelection {
   routeId?: string;
+  selectedMapRegion?: SplitMapRegion;
+  selectedSubRoutes?: Partial<Record<SplitMapRegion, string[]>>;
+  useCustomRoute?: boolean;
+  customRouteId?: string;
   shinyRouteId?: string;
   shinyMode?: "fast" | "clear";
   maxRounds?: number;
@@ -58,11 +81,11 @@ function saveSelection(patch: SavedAutomationSelection): void {
 export function AutomationView({ tab }: { tab: PanelTab }) {
   const notify = useAppStore((state) => state.notify);
   const bossPanel = useTaskPanel("map_boss");
-  const bossRunning = bossPanel.status.running && !!bossPanel.status.activeTaskId?.startsWith("map_boss");
   const [caps, setCaps] = useState<AutomationCapabilities | null>(null);
   const [routesFile, setRoutesFile] = useState<RoutesFile | null>(null);
   const [routesDirty, setRoutesDirty] = useState(false);
   const [savingRoutes, setSavingRoutes] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [sessions, setSessions] = useState<AutomationSessionInfo[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const [shinyAlert, setShinyAlert] = useState<{ sessionId: string; message: string } | null>(null);
@@ -73,7 +96,26 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
     moveMode: "待检测",
     progress: "-",
   });
+  const [livePose, setLivePose] = useState<RouteWaypoint | null>(null);
   const logSeqRef = useRef(1);
+  const runMetaRef = useRef<
+    Record<
+      string,
+      {
+        task: "route" | "shiny";
+        routeId: string;
+        displayName: string;
+        plannedRounds: number;
+        totalWaypoints: number;
+        startedAt: number;
+        lastProgress: string;
+        roundsCompleted: number;
+        shinyFound: boolean;
+        optPatches: RouteOptimizationPatchInfo[];
+        finalized: boolean;
+      }
+    >
+  >({});
 
   const pushLiveLog = useCallback((text: string, level: "info" | "warn" | "error" = "info") => {
     const now = new Date();
@@ -85,16 +127,50 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
   }, []);
   const [levelChoice, setLevelChoice] = useState("auto");
   const initialSel = useMemo(() => loadSavedSelection(), []);
-  const [routeId, setRouteId] = useState(() => initialSel.routeId ?? "");
+  const [selectedMapRegion, setSelectedMapRegion] = useState<SplitMapRegion>(
+    () => initialSel.selectedMapRegion ?? splitRouteRegionFromId(initialSel.routeId) ?? "xysg",
+  );
+  const [selectedSubRoutes, setSelectedSubRoutes] = useState<Record<SplitMapRegion, string[]>>(() => ({
+    xysg:
+      initialSel.selectedSubRoutes?.xysg !== undefined
+        ? normalizeSubRouteSelection("xysg", initialSel.selectedSubRoutes.xysg)
+        : defaultSubRouteIds("xysg"),
+    fls:
+      initialSel.selectedSubRoutes?.fls !== undefined
+        ? normalizeSubRouteSelection("fls", initialSel.selectedSubRoutes.fls)
+        : defaultSubRouteIds("fls"),
+  }));
+  const [useCustomRoute, setUseCustomRoute] = useState(() => Boolean(initialSel.useCustomRoute));
+  const [customRouteId, setCustomRouteId] = useState(() => initialSel.customRouteId ?? "");
   const [shinyRouteId, setShinyRouteId] = useState(() => initialSel.shinyRouteId ?? "");
   const [maxRounds, setMaxRounds] = useState(() => initialSel.maxRounds ?? 1);
   const [shinyRounds, setShinyRounds] = useState(() => initialSel.shinyRounds ?? 20);
   const [shinyInfinite, setShinyInfinite] = useState(() => initialSel.shinyInfinite ?? true);
   const [shinyMode, setShinyMode] = useState<"fast" | "clear">(() => initialSel.shinyMode ?? "clear");
 
+  const activeSubRouteIds = selectedSubRoutes[selectedMapRegion] ?? [];
+  const effectiveRouteId = useMemo(
+    () => (useCustomRoute ? customRouteId : formatCompositeRouteId(activeSubRouteIds)),
+    [activeSubRouteIds, customRouteId, useCustomRoute],
+  );
+
   useEffect(() => {
-    saveSelection({ routeId, shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite });
-  }, [routeId, shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite]);
+    saveSelection({
+      routeId: effectiveRouteId,
+      selectedMapRegion,
+      selectedSubRoutes,
+      useCustomRoute,
+      customRouteId,
+      shinyRouteId,
+      shinyMode,
+      maxRounds,
+      shinyRounds,
+      shinyInfinite,
+    });
+  }, [
+    effectiveRouteId, selectedMapRegion, selectedSubRoutes, useCustomRoute, customRouteId,
+    shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite,
+  ]);
   const [startTeleportChoice, setStartTeleportChoice] = useState("route");
   const [autoSwitchTeam, setAutoSwitchTeam] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -156,12 +232,14 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
         if (!alive) return;
         setCaps(capabilities);
         setRoutesFile(file);
-        const normalRoutes = file.routes.filter((item) => item.type !== "shiny" && item.id !== "xysg_butterfly_shiny");
+        const normalRoutes = file.routes.filter(
+          (item) => item.type !== "shiny" && item.id !== "xysg_butterfly_shiny" && !ALL_SPLIT_SUB_ROUTE_IDS.has(item.id),
+        );
         const shinyRoutes = file.routes.filter((item) => item.type === "shiny" || item.id === "xysg_butterfly_shiny");
         const savedSel = loadSavedSelection();
-        const savedRoute = savedSel.routeId ? normalRoutes.find((item) => item.id === savedSel.routeId) : undefined;
-        const first = savedRoute ?? normalRoutes.find((item) => item.region === "xysg") ?? normalRoutes[0];
-        setRouteId(first?.id ?? "");
+        const savedCustom = savedSel.customRouteId ? normalRoutes.find((item) => item.id === savedSel.customRouteId) : undefined;
+        const fallbackCustom = savedCustom ?? normalRoutes.find((item) => item.region === "xysg") ?? normalRoutes[0];
+        setCustomRouteId(fallbackCustom?.id ?? "");
         const savedShiny = savedSel.shinyRouteId ? shinyRoutes.find((item) => item.id === savedSel.shinyRouteId) : undefined;
         const shinyDefault =
           savedShiny
@@ -188,15 +266,99 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
         if (!alive) return;
         if (payload.type === "session" && payload.session) {
           upsertSession(payload.session);
+          const sess = payload.session;
+          const meta = runMetaRef.current[sess.id];
+          if (
+            meta &&
+            !meta.finalized &&
+            (sess.state === "finished" || sess.state === "error" || sess.state === "stopped")
+          ) {
+            meta.finalized = true;
+            if (!taskQueueRunner.getState().running) {
+              const elapsedMs = Math.max(1000, Date.now() - meta.startedAt);
+              const isFinished = sess.state === "finished" || meta.shinyFound;
+              const cmp =
+                meta.task === "route"
+                  ? compareAndRecordRouteDuration(`route:${meta.routeId}`, elapsedMs, sess.state === "finished")
+                  : { previousElapsedMs: null, deltaMs: null, summaryText: "" };
+              const routeOptText =
+                meta.task === "route" || meta.optPatches.length > 0
+                  ? formatRouteOptimizationSummary(meta.optPatches)
+                  : undefined;
+              const actualRun = meta.shinyFound
+                ? `第 ${Math.max(1, meta.roundsCompleted)} 轮 · 发现星彩（刷闪完成）`
+                : meta.lastProgress
+                  ? `${meta.lastProgress}（完成 ${meta.roundsCompleted}/${meta.plannedRounds} 轮）`
+                  : `完成 ${meta.roundsCompleted}/${meta.plannedRounds} 轮`;
+              const completedItems = isFinished
+                ? [meta.shinyFound ? `${meta.displayName}（刷闪完成）` : meta.displayName]
+                : [];
+              const incompleteItems = isFinished
+                ? []
+                : [
+                    `${meta.displayName}（${
+                      sess.state === "stopped"
+                        ? "手动停止"
+                        : sess.error || `状态：${sess.state}`
+                    }）`,
+                  ];
+              void finalizeTaskRunAndMaybeExitChildSession({
+                taskName: `${taskLabel(meta.task)} · ${meta.displayName}`,
+                actualRun,
+                completedItems,
+                incompleteItems,
+                elapsedMs,
+                durationCompareText: cmp.summaryText || undefined,
+                routeOptimizationText: routeOptText,
+                level: isFinished ? "info" : "warn",
+                autoExitChildSession: getAutoExitChildSession(),
+                allowExit: isFinished,
+              }).then((res) => {
+                pushLiveLog(res.summaryText, isFinished ? "info" : "warn");
+                if (res.exitMessage) {
+                  pushLiveLog(res.exitMessage, res.loggedOff ? "info" : "warn");
+                }
+              });
+            }
+          }
         } else if (payload.type === "message" && payload.message) {
           const messageType = payload.messageType ?? "";
           const kind = typeof payload.message.kind === "string" ? payload.message.kind : "";
           const msgObj = payload.message as Record<string, unknown>;
+          const metaForMsg = payload.sessionId ? runMetaRef.current[payload.sessionId] : undefined;
           if (messageType === "status" && typeof msgObj.waypoint === "number"
               && typeof msgObj.totalWaypoints === "number") {
             const wp = Math.min(msgObj.waypoint + 1, msgObj.totalWaypoints);
             const progress = "第 " + String(msgObj.round ?? 1) + " 轮 · " + wp + "/" + msgObj.totalWaypoints;
+            if (metaForMsg) metaForMsg.lastProgress = progress;
             setLiveTelemetry((previous) => ({ ...previous, progress }));
+          }
+          if (messageType === "log" && String(msgObj.ev ?? "") === "route_optimized") {
+            if (metaForMsg && Array.isArray(msgObj.patches)) {
+              const rname = String(msgObj.routeName ?? "");
+              for (const raw of msgObj.patches) {
+                if (raw && typeof raw === "object") {
+                  const p = raw as Record<string, unknown>;
+                  metaForMsg.optPatches.push({
+                    routeName: rname || undefined,
+                    segmentPos: typeof p.segmentPos === "number" ? p.segmentPos : undefined,
+                    entryLocal: typeof p.entryLocal === "number" ? p.entryLocal : undefined,
+                    exitLocal: typeof p.exitLocal === "number" ? p.exitLocal : undefined,
+                    loopsRemoved: typeof p.loopsRemoved === "number" ? p.loopsRemoved : undefined,
+                    climbSec: typeof p.climbSec === "number" ? p.climbSec : undefined,
+                    escapeCount: typeof p.escapeCount === "number" ? p.escapeCount : undefined,
+                  });
+                }
+              }
+            }
+            if (typeof msgObj.message === "string" && msgObj.message) {
+              pushLiveLog(`✨ ${msgObj.message}`);
+            }
+          }
+          if (messageType === "result" && metaForMsg) {
+            if (typeof msgObj.roundsCompleted === "number") {
+              metaForMsg.roundsCompleted = msgObj.roundsCompleted;
+            }
           }
           if (messageType === "log") {
             const text = String(msgObj.message ?? "");
@@ -210,6 +372,9 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               const hErr = typeof msgObj.headingError === "number" ? `${msgObj.headingError >= 0 ? "+" : ""}${Math.round(msgObj.headingError)}°` : "-";
               const fwd = msgObj.forward ? "前进" : "转向";
               const coordStr = pose && pose.length >= 2 ? `(${pose[0]}, ${pose[1]})` : "定位中";
+              if (pose && pose.length >= 2 && Number.isFinite(Number(pose[0])) && Number.isFinite(Number(pose[1]))) {
+                setLivePose({ x: Number(pose[0]), y: Number(pose[1]) });
+              }
               setLiveTelemetry((prev) => ({ ...prev, coord: coordStr, progress: `${wp}/${totalWp} · ${fwd} ${hErr}` }));
               pushLiveLog(`坐标 ${coordStr} · 路点 ${wp}/${totalWp} · 偏差 ${hErr} · ${fwd}`);
             } else if (ev === "mount_ready" || ev === "segment_ready") {
@@ -306,6 +471,9 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
           }
           if (messageType === "alert" && (kind === "shiny_found" || kind === "shiny")) {
             const sessionId = payload.sessionId ?? "";
+            if (sessionId && runMetaRef.current[sessionId]) {
+              runMetaRef.current[sessionId].shinyFound = true;
+            }
             setShinyAlert({ sessionId, message: String(payload.message.message ?? "发现星彩，已停止并松开按键") });
             pushLiveLog(String(payload.message.message ?? "发现星彩，已停止并松开按键"), "warn");
             if (sessionId) setSelectedSessionId(sessionId);
@@ -354,7 +522,12 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
     setMessage(null);
     try {
       const combatCfg = loadAutoCombatConfig();
-      const activeRoute = routesFile?.routes.find((r) => r.id === (task === "route" ? routeId : shinyRouteId));
+      const targetId = task === "route" ? effectiveRouteId : shinyRouteId;
+      const targetIds = targetId.split(",").map((s) => s.trim()).filter(Boolean);
+      const matchedRoutes = targetIds
+        .map((id) => routesFile?.routes.find((r) => r.id === id))
+        .filter((r): r is AutomationRoute => Boolean(r));
+      const activeRoute = matchedRoutes[0];
       const effectiveShinyMode: "fast" | "clear" =
         task === "shiny" && activeRoute?.segments?.some((seg) => seg.action === "scan_and_fight") && shinyMode === "clear"
           ? "clear"
@@ -376,8 +549,8 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
       const hasExplicitSegments = Boolean(activeRoute?.segments?.length);
       const firstSegMode = activeRoute?.segments?.[0]?.mode;
       if (task === "route") {
-        if (!routeId) throw new Error("请先选择或新建一条路线");
-        request.routeId = routeId;
+        if (!effectiveRouteId) throw new Error("请先勾选至少一条子路线，或选择一条自定义路线");
+        request.routeId = effectiveRouteId;
         request.maxRounds = Math.max(1, Math.floor(maxRounds));
         if (!hasExplicitSegments) request.mountMode = "fly";
         if (startTeleportChoice !== "route") request.startTeleportId = startTeleportChoice;
@@ -393,15 +566,39 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
         const moveLabel = hasExplicitSegments
           ? (firstSegMode === "walk" ? "步行" : firstSegMode === "mount" ? "坐骑" : "飞行坐骑")
           : "飞行坐骑";
+        const totalPts = matchedRoutes.reduce((sum, r) => sum + countRouteWaypoints(r), 0);
+        const displayName =
+          matchedRoutes.length > 1
+            ? `${selectedMapRegion === "fls" ? "弗利斯" : "新芽山谷"} · 已选 ${matchedRoutes.length} 条子路线`
+            : (activeRoute?.name ?? request.routeId ?? "");
+        setLivePose(null);
         setLiveTelemetry({
-          coord: "定位中…",
+          coord: startTeleportChoice === "none" ? "定位中…" : "准备打开地图传送…",
           teleport: effectiveTp,
           moveMode: moveLabel,
-          progress: `0/${activeRoute?.segments?.length ? activeRoute.segments.reduce((s, seg) => s + seg.waypoints.length, 0) : (activeRoute?.waypoints.length ?? 0)}`,
+          progress: `0/${totalPts}`,
         });
-        pushLiveLog(`启动${taskLabel(task)}：${activeRoute?.name ?? request.routeId ?? ""}`);
+        pushLiveLog(`启动${taskLabel(task)}：${displayName}`);
       }
       const info = await automationBridge.start(request);
+      const totalPts = matchedRoutes.reduce((sum, r) => sum + countRouteWaypoints(r), 0);
+      const displayName =
+        matchedRoutes.length > 1
+          ? `${selectedMapRegion === "fls" ? "弗利斯" : "新芽山谷"} · 已选 ${matchedRoutes.length} 条子路线`
+          : (activeRoute?.name ?? request.routeId ?? taskLabel(task));
+      runMetaRef.current[info.id] = {
+        task,
+        routeId: request.routeId ?? "",
+        displayName,
+        plannedRounds: request.maxRounds ?? 1,
+        totalWaypoints: totalPts,
+        startedAt: Date.now(),
+        lastProgress: `0/${totalPts}`,
+        roundsCompleted: 0,
+        shinyFound: false,
+        optPatches: [],
+        finalized: false,
+      };
       upsertSession(info);
       setSelectedSessionId(info.id);
       const mode = levelLabel(info.level, caps);
@@ -422,19 +619,6 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
       notify("任务已停止，按键已释放");
       if (shinyAlert?.sessionId === id) setShinyAlert(null);
     } catch (err) { notify(`停止失败：${errorText(err)}`); }
-  };
-
-  const handleEmergencyStop = async () => {
-    try {
-      const [stopped] = await Promise.all([
-        automationBridge.emergencyStop(),
-        bossRunning ? autoTaskBridge.emergencyStop().then(bossPanel.onStatus) : Promise.resolve(),
-      ]);
-      const count = stopped + (bossRunning ? 1 : 0);
-      notify(count > 0 ? `已发送急停，共 ${count} 个任务` : "当前没有运行中的任务");
-      setShinyAlert(null);
-      await refreshSessions();
-    } catch (err) { notify(`急停失败：${errorText(err)}`); }
   };
 
   const handleTakeover = async (id: string) => {
@@ -496,45 +680,131 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
       if (unlisten) unlisten();
     };
   }, []);
+  const handleToggleSubRoute = useCallback((id: string) => {
+    setSelectedSubRoutes((prev) => {
+      const current = prev[selectedMapRegion] ?? [];
+      const exists = current.includes(id);
+      const next = exists ? current.filter((item) => item !== id) : [...current, id];
+      return {
+        ...prev,
+        [selectedMapRegion]: normalizeSubRouteSelection(selectedMapRegion, next),
+      };
+    });
+    setStartTeleportChoice("route");
+  }, [selectedMapRegion]);
+
+  const handleSelectOnlySubRoute = useCallback((id: string) => {
+    setSelectedSubRoutes((prev) => ({
+      ...prev,
+      [selectedMapRegion]: normalizeSubRouteSelection(selectedMapRegion, [id]),
+    }));
+    setStartTeleportChoice("route");
+  }, [selectedMapRegion]);
+
+  const handleSelectAllSubRoutes = useCallback(() => {
+    setSelectedSubRoutes((prev) => ({
+      ...prev,
+      [selectedMapRegion]: defaultSubRouteIds(selectedMapRegion),
+    }));
+    setStartTeleportChoice("route");
+  }, [selectedMapRegion]);
+
+  const previewSingleRoute = useMemo(() => {
+    if (tab === "shiny") {
+      return routesFile?.routes.find((r) => r.id === shinyRouteId) ?? null;
+    }
+    if (useCustomRoute) {
+      return routesFile?.routes.find((r) => r.id === customRouteId) ?? null;
+    }
+    return null;
+  }, [customRouteId, routesFile, shinyRouteId, tab, useCustomRoute]);
+
+  const previewRegion: AutomationRegion = useMemo(() => {
+    if (tab === "shiny") return previewSingleRoute?.region ?? "xysg";
+    if (useCustomRoute) return previewSingleRoute?.region ?? selectedMapRegion;
+    return selectedMapRegion;
+  }, [previewSingleRoute, selectedMapRegion, tab, useCustomRoute]);
+
+  const handleImportAiRoutes = useCallback(async (incoming: AutomationRoute[]) => {
+    if (incoming.length === 0) return;
+    const baseFile: RoutesFile = routesFile ?? { version: 1, canvas: 8192, routes: [] };
+    const nextFile: RoutesFile = {
+      ...baseFile,
+      routes: [...baseFile.routes, ...incoming],
+    };
+    const err = validateRoutesFile(nextFile);
+    if (err) {
+      setMessage(err);
+      return;
+    }
+    try {
+      await automationBridge.saveRoutes(nextFile);
+      setRoutesFile(nextFile);
+      setRoutesDirty(false);
+      const first = incoming[0];
+      if (first.type === "shiny") {
+        setShinyRouteId(first.id);
+        if (first.segments?.some((seg) => seg.action === "scan_and_fight")) {
+          setShinyMode("clear");
+        }
+      } else {
+        setUseCustomRoute(true);
+        setCustomRouteId(first.id);
+      }
+      setStartTeleportChoice("route");
+      notify(
+        incoming.length === 1
+          ? `已保存 AI 自定义路线「${first.name}」并自动选中，点击开始即可运行`
+          : `已保存 ${incoming.length} 条 AI 自定义路线并选中「${first.name}」`,
+      );
+    } catch (error) {
+      setMessage(errorText(error));
+    }
+  }, [notify, routesFile]);
+
   const alertSessionActive = shinyAlert ? shinyAlert.sessionId : "";
   const alertSessionState = sessions.find((item) => item.id === alertSessionActive)?.state ?? "paused";
 
+  if (tab === "boss") {
+    return (
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        <MapBossPanel {...bossPanel} />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden gap-4">
-      <header className="shrink-0 flex flex-wrap items-center gap-3">
+    <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden gap-3">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-[12.5px] text-[var(--text-muted)] tabular">
+          <span className="font-semibold text-[var(--text-primary)]">{recommendedLabel}</span>
+          <span>·</span>
+          <span>{caps?.env.screenWidth ?? "-"}×{caps?.env.screenHeight ?? "-"}</span>
+        </div>
         <div className="flex items-center gap-2">
-          <RouteIcon className="w-5 h-5 text-[var(--accent)]" />
-          <h1 className="text-[21px] font-bold">自动探索</h1>
+          <button
+            type="button"
+            onClick={() => setAiModalOpen(true)}
+            className="h-8 px-3 rounded-lg border border-[var(--accent)]/60 bg-[var(--bg-active)] text-[var(--accent)] text-[12.5px] font-semibold flex items-center gap-1.5 cursor-pointer hover:border-[var(--accent)]"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> AI 自定义路线
+          </button>
+          <button type="button" onClick={() => void refreshCapabilities()} disabled={refreshing}
+            className="h-8 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 hover:border-[var(--accent)]">
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> 重测环境
+          </button>
         </div>
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)]">
-          {caps?.env.osLabel ?? "正在读取设备信息"} · {caps?.env.screenWidth ?? "-"} × {caps?.env.screenHeight ?? "-"}
-        </div>
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[12px] text-[var(--text-secondary)]">
-          推荐方式：<span className="font-semibold text-[var(--text-primary)]">{recommendedLabel}</span>
-        </div>
-        <div className="flex-1" />
-        <button type="button" onClick={() => void refreshCapabilities()} disabled={refreshing}
-          className="h-9 px-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 hover:border-[var(--accent)]">
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} /> 重新检测
-        </button>
-        <button type="button" onClick={() => void handleEmergencyStop()}
-          className="h-9 px-4 rounded-xl text-[13px] font-bold flex items-center gap-1.5 cursor-pointer"
-          style={{ backgroundColor: "var(--danger)", color: "#FFFFFF" }}>
-          <Square className="w-3.5 h-3.5" /> 立即急停
-        </button>
-      </header>
+      </div>
 
       {message ? (
-        <div role="alert" className="shrink-0 rounded-xl border border-[var(--danger)] px-4 py-2.5 text-[12.5px] text-[var(--danger)] flex items-center justify-between gap-3">
+        <div role="alert" className="shrink-0 rounded-xl border border-[var(--danger)] px-4 py-2 text-[12.5px] text-[var(--danger)] flex items-center justify-between gap-3">
           <span>{message}</span>
-          <button type="button" className="cursor-pointer underline" onClick={() => setMessage(null)}>知道了</button>
+          <button type="button" className="cursor-pointer underline" onClick={() => setMessage(null)}>关闭</button>
         </div>
       ) : null}
 
       <div className="flex-1 min-h-0 flex gap-4 overflow-hidden">
-        {tab === "boss" ? (
-          <MapBossPanel {...bossPanel} />
-        ) : tab === "editor" ? (
+        {tab === "editor" ? (
           <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
             {routesDirty ? <div className="shrink-0 text-[12px] text-[var(--warning)]">路线有未保存的修改，请点击“保存路线”。</div> : null}
             <div className="flex-1 min-h-0">
@@ -543,7 +813,7 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
                   setRoutesFile(next);
                   setRoutesDirty(true);
                   const first = next.routes.find((item) => item.region === "xysg") ?? next.routes[0];
-                  if (!next.routes.some((item) => item.id === routeId)) setRouteId(first?.id ?? "");
+                  if (!next.routes.some((item) => item.id === customRouteId)) setCustomRouteId(first?.id ?? "");
                   if (!next.routes.some((item) => item.id === shinyRouteId)) setShinyRouteId(first?.id ?? "");
                 }}
                 onSave={() => void handleSaveRoutes()}
@@ -560,26 +830,78 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
           </div>
         ) : (
           <div className="flex-1 min-w-0 min-h-0 flex gap-4 overflow-hidden">
-            <TaskConfigPanel tab={tab} caps={caps} routesFile={routesFile} levelChoice={levelChoice} setLevelChoice={setLevelChoice}
-              routeId={routeId} setRouteId={(id) => { setRouteId(id); setStartTeleportChoice("route"); }}
-              shinyRouteId={shinyRouteId} setShinyRouteId={(id) => { setShinyRouteId(id); setStartTeleportChoice("route"); }}
-              maxRounds={maxRounds} setMaxRounds={setMaxRounds} shinyRounds={shinyRounds} setShinyRounds={setShinyRounds}
-              shinyInfinite={shinyInfinite} setShinyInfinite={setShinyInfinite}
-              shinyMode={shinyMode} setShinyMode={setShinyMode}
-              startTeleportChoice={startTeleportChoice} setStartTeleportChoice={setStartTeleportChoice}
-              autoSwitchTeam={autoSwitchTeam} setAutoSwitchTeam={setAutoSwitchTeam}
-              starting={starting} recommendedLabel={recommendedLabel} activeSession={activeTabSession}
-              onStart={(task) => void handleStart(task)} onStop={(id) => void handleStop(id)}
-              onRestart={(task) => void handleRestartFromStart(task)} />
-            <SessionPreviewPanel selectedSession={selectedSession} caps={caps}
-              telemetry={liveTelemetry} liveLogs={liveLogs} onClearLogs={() => setLiveLogs([])}
+            <TaskConfigPanel
+              tab={tab}
+              caps={caps}
+              routesFile={routesFile}
+              levelChoice={levelChoice}
+              setLevelChoice={setLevelChoice}
+              selectedMapRegion={selectedMapRegion}
+              setSelectedMapRegion={(region) => { setSelectedMapRegion(region); setStartTeleportChoice("route"); }}
+              selectedSubRouteIds={activeSubRouteIds}
+              onToggleSubRoute={handleToggleSubRoute}
+              onSelectOnlySubRoute={handleSelectOnlySubRoute}
+              onSelectAllSubRoutes={handleSelectAllSubRoutes}
+              useCustomRoute={useCustomRoute}
+              setUseCustomRoute={(val) => { setUseCustomRoute(val); setStartTeleportChoice("route"); }}
+              customRouteId={customRouteId}
+              setCustomRouteId={(id) => { setCustomRouteId(id); setStartTeleportChoice("route"); }}
+              effectiveRouteId={effectiveRouteId}
+              shinyRouteId={shinyRouteId}
+              setShinyRouteId={(id) => { setShinyRouteId(id); setStartTeleportChoice("route"); }}
+              maxRounds={maxRounds}
+              setMaxRounds={setMaxRounds}
+              shinyRounds={shinyRounds}
+              setShinyRounds={setShinyRounds}
+              shinyInfinite={shinyInfinite}
+              setShinyInfinite={setShinyInfinite}
+              shinyMode={shinyMode}
+              setShinyMode={setShinyMode}
+              startTeleportChoice={startTeleportChoice}
+              setStartTeleportChoice={setStartTeleportChoice}
+              autoSwitchTeam={autoSwitchTeam}
+              setAutoSwitchTeam={setAutoSwitchTeam}
+              starting={starting}
+              recommendedLabel={recommendedLabel}
+              activeSession={activeTabSession}
+              onStart={(task) => void handleStart(task)}
+              onStop={(id) => void handleStop(id)}
+              onRestart={(task) => void handleRestartFromStart(task)}
+            />
+            <SessionPreviewPanel
+              selectedSession={selectedSession}
+              caps={caps}
+              telemetry={liveTelemetry}
+              liveLogs={liveLogs}
+              onClearLogs={() => setLiveLogs([])}
               shinyAlert={shinyAlert}
-              alertSessionState={String(alertSessionState)} sessions={sessions}
-              onTakeover={(id) => void handleTakeover(id)} onResume={(id) => void handleResume(id)}
-              onStop={(id) => void handleStop(id)} onSelectSession={setSelectedSessionId} />
+              alertSessionState={String(alertSessionState)}
+              sessions={sessions}
+              onTakeover={(id) => void handleTakeover(id)}
+              onResume={(id) => void handleResume(id)}
+              onStop={(id) => void handleStop(id)}
+              onSelectSession={setSelectedSessionId}
+              mapRegion={previewRegion}
+              mapSplitMode={tab === "route" && !useCustomRoute}
+              selectedSubRouteIds={activeSubRouteIds}
+              onToggleSubRoute={tab === "route" && !useCustomRoute ? handleToggleSubRoute : undefined}
+              routes={routesFile?.routes ?? []}
+              singlePreviewRoute={previewSingleRoute}
+              livePose={livePose}
+            />
           </div>
         )}
       </div>
+
+      <AiRouteModal
+        open={aiModalOpen}
+        defaultRegion={previewRegion}
+        defaultKind={tab === "shiny" ? "shiny" : "route"}
+        existingRoutes={routesFile?.routes ?? []}
+        onClose={() => setAiModalOpen(false)}
+        onImportRoutes={handleImportAiRoutes}
+        notify={notify}
+      />
     </div>
   );
 }

@@ -103,17 +103,55 @@ pub fn validate_routes(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
+fn merge_missing_packaged_routes(user: &mut Value, packaged: &Value) -> bool {
+    let Some(user_routes) = user.get_mut("routes").and_then(|v| v.as_array_mut()) else {
+        return false;
+    };
+    let Some(pkg_routes) = packaged.get("routes").and_then(|v| v.as_array()) else {
+        return false;
+    };
+    let existing: HashSet<String> = user_routes
+        .iter()
+        .filter_map(|item| item.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .collect();
+    let mut added = false;
+    for item in pkg_routes {
+        if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
+            if !existing.contains(id) {
+                user_routes.push(item.clone());
+                added = true;
+            }
+        }
+    }
+    added
+}
+
 #[tauri::command]
 pub fn automation_get_routes(app: tauri::AppHandle) -> Result<Value, String> {
     let user_path = crate::session_commands::app_data_dir(&app).join("automation").join("routes.json");
+    let packaged_path = crate::runtime_paths::resolve_engine_file(Some(&app), "automation/config/routes.json").ok();
     if user_path.is_file() {
         let text = fs::read_to_string(&user_path).map_err(|e| format!("读取路线失败: {}", e))?;
-        let value: Value = serde_json::from_str(&text).map_err(|e| format!("路线文件格式错误: {}", e))?;
+        let mut value: Value = serde_json::from_str(&text).map_err(|e| format!("路线文件格式错误: {}", e))?;
         validate_routes(&value)?;
+        if let Some(packaged) = packaged_path.as_ref() {
+            if let Ok(pkg_text) = fs::read_to_string(packaged) {
+                if let Ok(pkg_val) = serde_json::from_str::<Value>(&pkg_text) {
+                    if merge_missing_packaged_routes(&mut value, &pkg_val) && validate_routes(&value).is_ok() {
+                        let tmp = user_path.with_extension("json.merge.tmp");
+                        if let Ok(out) = serde_json::to_string_pretty(&value) {
+                            if fs::write(&tmp, out).is_ok() {
+                                let _ = fs::rename(&tmp, &user_path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         return Ok(value);
     }
-    let packaged = crate::runtime_paths::resolve_engine_file(Some(&app), "automation/config/routes.json")
-        .map_err(|e| format!("找不到默认路线配置: {}", e))?;
+    let packaged = packaged_path
+        .ok_or_else(|| "找不到默认路线配置".to_string())?;
     let text = fs::read_to_string(&packaged).map_err(|e| format!("读取默认路线失败: {}", e))?;
     serde_json::from_str(&text).map_err(|e| format!("默认路线格式错误: {}", e))
 }

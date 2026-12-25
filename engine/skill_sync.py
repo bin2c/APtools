@@ -86,6 +86,68 @@ def add_casts(names: list[str], amount: int, *, uid: str | None = None,
     return results
 
 
+def load_codex_targets(*, uid: str | None = None, db_path: str | None = None) -> dict | None:
+    """从 APtools 图鉴进度表（kibo_progress_v4）构建刷技能过滤与动态轮数配置。
+
+    返回:
+        {
+            "enabled": True,
+            "uid": "...",
+            "pendingNames": [...],
+            "completedNames": [...],
+            "remainingCasts": {name: rem, ...},
+        }
+    若数据库不存在或暂无已解锁记录则返回 None。
+    """
+    try:
+        db = resolve_db(db_path)
+    except SystemExit:
+        return None
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=3.0)
+    try:
+        try:
+            target_uid = uid or active_uid(con)
+        except SystemExit:
+            return None
+        rows = con.execute(
+            "SELECT name, unlocked, skill_casts, target_casts "
+            "FROM kibo_progress_v4 WHERE uid = ?",
+            (target_uid,),
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+    if not rows:
+        return None
+
+    # 同名多变体取最大剩余次数（保守不漏刷）；全部达标才归入 completedNames。
+    max_remaining: dict[str, int] = {}
+    for raw_name, unlocked, casts, target in rows:
+        name = str(raw_name or "").replace(" ", "").strip()
+        if not name or not int(unlocked or 0):
+            continue
+        goal = max(1, int(target or 50))
+        rem = max(0, goal - int(casts or 0))
+        prev = max_remaining.get(name)
+        max_remaining[name] = rem if prev is None else max(prev, rem)
+
+    if not max_remaining:
+        return None
+
+    pending = sorted(name for name, rem in max_remaining.items() if rem > 0)
+    completed = sorted(name for name, rem in max_remaining.items() if rem == 0)
+    remaining_casts = {name: rem for name, rem in max_remaining.items() if rem > 0}
+    return {
+        "enabled": True,
+        "uid": target_uid,
+        "pendingNames": pending,
+        "completedNames": completed,
+        "remainingCasts": remaining_casts,
+    }
+
+
 def list_progress(db_path: str | None = None, limit: int = 20) -> None:
     db = resolve_db(db_path)
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=3.0)

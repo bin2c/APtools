@@ -111,10 +111,6 @@ export function CharacterWikiView() {
           </div>
           <div>
             <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">角色养成助手</h1>
-            <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5">
-              技能 / 推荐奇波 / 配队 / 灵子 / 三阶段装备全部来自 promilia.wiki
-              {data ? ` · ${data.generatedAt} 抓取` : ""}
-            </p>
           </div>
         </div>
 
@@ -183,9 +179,6 @@ export function CharacterWikiView() {
           <div className="flex-1 min-w-0">
             <div className="font-semibold text-[var(--text-primary)]">角色攻略读取失败</div>
             <div className="text-[var(--text-secondary)] mt-0.5 break-all">{error}</div>
-            <div className="text-[12px] text-[var(--text-muted)] mt-1">
-              数据来自 public/character-guides.json，可用 tools/fetch_characters.py 重新抓取
-            </div>
           </div>
         </div>
       )}
@@ -526,10 +519,6 @@ export function CharacterWikiView() {
                 </div>
               </section>
             )}
-
-            <p className="text-[11px] text-[var(--text-muted)]">
-              数据：{data?.source}（{data?.generatedAt}）· 角色攻略全权以该站为准
-            </p>
           </div>
         </div>
       )}

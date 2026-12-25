@@ -2,6 +2,131 @@
 
 ## 更新历史
 
+### 2026-12-25 v0.2.15 正式发布（原生后台子会话独立模块、直启游戏本体、任务总结报告、星彩日历扫图/刷闪区分、UI 全面精简、路线自优化与 3 段拆分）
+
+- **独立一级模块「后台子会话」+ 一键启用方案 + 完成后自动退出子会话 + 完整任务总结报告**：
+  - 侧边栏新增独立模块 **「后台子会话」**，拆分为 **启用 / 环境检测与修复 / 子会话日志 / 使用说明** 4 页，内置「一键启用并启动子会话」（自动串联 7 项环境检测 → 自动一键修复 → 启用子会话权限 → 启动独立桌面并自动打开 APtools）；
+  - 修复跨会话启动 APtools `0xc0000142` 应用错误（切换为 Session-0 `SYSTEM` 一次性计划任务 + `WTSQueryUserToken` + `TokenLinkedToken` + `CreateProcessAsUserW`），补齐「弹出 APtools / 显示鼠标 / 只读 / 小窗 / 独立置顶 / 全屏悬停条 / 静音 / 注销子会话」与不看小窗的实时后台日志监控；
+  - 任务队列与全部单项自动任务均新增 **「子会话完成后自动退出」**（安全校验仅在子会话中触发，绝不误退主桌面），并在任务结束后自动写入 **完整总结报告**（实际运行、已完成、未完成、总用时、较上次缩短耗时、路线自我优化具体段落与路点明细）到运行日志与持久化子会话日志。
+- **游戏一键直启本体（告别「请用启动器启动游戏」弹窗）**：
+  - `window_mgr.rs`、`child_session.rs` 与 `manager.py` 统一自动解析 `AzurPromilia.exe` / `AzurPromiliaJP.exe` 并在主窗口与后台子会话中自动附加 `-start=azurpromilia_launcher` 参数，点击「启动游戏」直接进入游戏客户端；下拉菜单仍保留官方启动器方便版本更新。
+- **星彩日历区分「扫图」与「刷闪完成」+ 抽卡全池重扫防卡死**：
+  - 星彩日历每日表格与底部快照图库新增 `全部 / 扫图 / 刷闪完成` 区分与筛选，刷闪结果在卡片说明与大图预览明确标注 **`刷闪完成`**；
+  - 修复抽卡分析「全池完整重扫」卡住不动问题（最小化前先聚焦游戏窗、修正静态页 2s 过期与 32ms 点击驻留、`page_turn` 自动 2.6s 重试并展示明确错误提示）。
+- **全局 UI 精简重排（告别透明桌面重影，全站清理冗余小字）**：
+  - 回归清爽高对比实色科技表面，重构顶栏双行结构、侧栏三层分区、首页 8:4 主工作区与 14 个页面布局，全面清除冗余说明小字。
+- **原生后台子会话底层与早期功能（并入 v0.2.15 发布）**：
+  - 开启 `src-tauri/tauri.conf.json` 主窗口 `transparent: true`，并在 `src-tauri/src/window_mgr.rs` 接入 Windows 11 原生 `DwmExtendFrameIntoClientArea` + `DWMWA_SYSTEMBACKDROP_TYPE (DWMSBT_TRANSIENTWINDOW)` + `DWMWA_WINDOW_CORNER_PREFERENCE` + `DWMWA_USE_IMMERSIVE_DARK_MODE`，配合半透明 CSS 玻璃令牌，让桌面壁纸与底层窗口真正透过 APtools 形成磨砂玻璃透视感，切换浅/深主题实时同步；
+  - 新增原生 Windows 子会话宿主与管理器 `engine/child_session/ChildSessionHost.cs` + `engine/child_session/manager.py`（零第三方软件，基于系统自带 `mstscax.dll` 的 `MsRdpClient9NotSafeForScripting` + 实测校准的 `IMsRdpExtendedSettings` `ConnectToChildSession=true` + 系统自带 `.NET 4.x csc.exe` 自动编译），配套 `src-tauri/src/child_session.rs`、`src/services/childSessionBridge.ts` 与 `src/modules/autotask/ChildSessionPanel.tsx`（入口位于「自动任务 → 编排与配置 → 后台子会话」及 `Ctrl+K`），支持环境体检、一键启用/启动/断开子会话、分辨率切换、置顶画中画小窗及在子会话内直接拉起游戏与 APtools。
+- **自动跑图自动记录地图覆盖度 + 清理游戏数据冗余小字**：
+  - `engine/automation/core/star_markers.py` 新增 `append_map_coverage_stroke()`，并在 `engine/automation/runner.py` 跑图/刷闪主循环中按移动距离（≥45 画布单位 / ≥2s）自动将飞行轨迹写入 `aptools.db` 的 `map_coverage`；`MapAssistantView.tsx` 检测到今日覆盖数据时自动开启覆盖层并每 4 秒同步刷新，切去地图助手即可直观检查跑图覆盖完整度；
+  - 清理 `HomesteadPanel.tsx`（去掉 9 工种按钮上的 `T0 N 只` 与奇波名小字及右侧大段说明）、`MountPanel.tsx`（去掉顶部三段口径说明与页脚说明）与 `MechanicsPanel.tsx` 冗余说明文字。
+- **修复弗利斯多蛋巢穴重复刷屏（63 条 → 20 条）与低分单帧误报**：
+  - 修复 `engine/automation/core/star_markers.py` 中 `_marker_group()` 在同屏 2～3 颗蛋（`screenCount >= 2`）时错误把去重半径从 `650` 缩回 `120`，导致飞过一个 2～3 蛋巢穴每 4 秒就重复记一遍（单巢爆出 10～16 条）的问题；同时新增同游戏日空间去重（`450` 画布单位），同一天绕回同一蛋巢不再重复入库；
+  - 收紧 `engine/automation/perception/egg_marker.py` 匹配阈值（`0.80→0.84`、单帧免复核阈值 `0.92→0.96`），降低城内亮金图标单帧误报。
+- **磨砂玻璃科技视觉升级 + 全屏铺满加大字号 + 任务队列独立参数与 04:00 定时自动触发**：
+  - 升级 `src/styles/index.css`、`Sidebar.tsx`、`GlobalTopBar.tsx`、`HomeDashboardView.tsx`、`AutoTaskView.tsx`：打造冷青/蓝紫环境微光下的通透磨砂玻璃表面（`backdrop-filter: blur(18–26px)` + 顶部折射高光），全局基准字号提升至 `14.5px`，移除窄居中容器让首页与自动任务启动台 100% 全宽撑满窗口；
+  - 升级 `taskQueueConfig.ts`、`taskQueueRunner.ts`、`TaskQueuePanel.tsx` 与 `App.tsx`：队列每个条目拥有独立参数（可同时添加「新芽山谷·全图」与「弗利斯城邦·全图」两条不同跑图任务，或不同地图的「奇波对决」、不同刷闪路线/轮数，行内直接切换）；新增全局后台定时调度器，支持设置 `04:05`（4 点日常刷新后）每天/单次自动触发队列并显示实时倒计时。
+- **全站 UI 精简重塑为「精密科技风（Light/Dark 双套重做）」+ 自动任务「分类启动台 + 全宽聚焦」+ `Ctrl+K` 全站直达**：
+  - 重构 `src/styles/index.css` 浅/深两套视觉令牌：去掉冗余背景色团、装饰性玻璃重影与套娃卡片，统一为冷白石墨/深石板精密表面、`1px` 利落结构线与电光蓝青高亮，支持标题栏一键切换浅/深主题；
+  - 新增全局 `Ctrl+K` 快速直达面板 `src/components/CommandPalette.tsx`（顶栏内置搜索入口），支持中文与拼音首字母 1 秒直达任意页面、任意具体自动任务与快捷系统操作；
+  - 彻底重构 `src/modules/autotask/AutoTaskView.tsx`：移除令人眼花的左侧 10 项竖排二级侧栏，改为按「探索与讨伐 / 家园与育成 / 编排与配置」3 组清晰排列的启动台卡片（支持实时关键词过滤与运行中绿点直达），点进具体任务即进入 100% 全宽聚焦模式，顶部仅保留面包屑与同组轻量快切条；
+  - 精简重构 `Sidebar.tsx`（重构为「核心工具 / 养成资料 / 底部系统」清晰分组，把「自动任务」提至首位）、`GlobalTopBar.tsx`（压紧顶栏高度、收拢「试报提示音」至星彩弹层）及 `HomeDashboardView.tsx`、`KiboDuelPanel.tsx`、`DispatchPanel.tsx`、`SilverFarmPanel.tsx`、`HomesteadCapturePanel.tsx`、`AutoCombatPanel.tsx`、`TaskQueuePanel.tsx`，砍除大段冗长说明与嵌套卡片，界面清爽直达。
+
+- **新增「自动奇波对决（实录 1080p 全流程精校 + 万能 XXXm 追踪跑路）」模块（已接入自动任务）**：
+  - 新增 `engine/kibo_duel_runner.py`、`src/modules/autotask/KiboDuelPanel.tsx`，并接入 `AutoTaskView.tsx`、`engine/auto_task_runner.py` 与 `src-tauri/src/auto_task.rs`；
+  - 按实录 1080p 全流程完成全部 9 类画面归一化精校（离线实录帧 100% 识别命中）：开战前支持选择目标地图（弗利斯城邦 / 新芽山谷 / 夏露露村 / 当前地图），启动即按 `M` 自动切入所选地图（必要时自动调用跨地图传送进入目标区域）→ 点左下角「奇波对决」→ 自动识别左侧 9 个档位（选中态与未解锁锁头 🔒），严格从第 1 档起按顺序逐档检查，以绿色对勾 `✓` 为准挑选第一个未打勾 NPC 并点击「传送」（本档全绿勾自动切下一档，至未解锁档位止）→ 落地远距离自动追 `XXXm` 悬浮追踪标，若传到 NPC 身边无米数则自动 360° 环视锁定头顶「对决」圆形图标（`engine/markers/kibo-duel-head-badge.png`）步行靠近 → 按 `F` 自动选中未通关难度（`I/II`）确认 → 点「开始对决」→ 选首发奇波 → 对决场内每隔 10 秒自动识别并点击「👍 推荐」卡片（`engine/markers/kibo-duel-recommend-pill.png` 多角度匹配 + OCR 兜底）再按数字键 `1` → 结算页点「退出挑战」续下一位。
+- **新增「AI 自定义跑图 / 刷闪路线」系统（规范文档 + 一键复制给任意 AI + 容错粘贴预览 + 直接保存开跑）**：
+  - 新增规范文档 `docs/AI_ROUTE_SPEC.md`（内置新芽山谷 / 弗利斯 / 夏露露村全部 26 个真实传送点 ID 与落点坐标、跑图/刷闪分段字段规范与输出规则），可直接发给 DeepSeek / ChatGPT / Claude / Kimi / 豆包 等任意 AI；
+  - 新增 `src/modules/automation/aiRouteCodec.ts` 与 `AiRouteModal.tsx` 并接入 `AutomationView.tsx` 顶栏「**AI 自定义路线**」入口：支持在地图上点选参考坐标自动带入提示词、一键复制规范发给 AI、直接粘贴 AI 完整回复（自动提取 Markdown 代码块、容错去注释/尾随逗号、中文传送点名自动匹配真实 `teleportId`、中文模式/动作自动标准化、冲突 ID 自动重命名），右侧同步渲染真实大地图路线预览，出错可一键复制纠错提示发回 AI，保存后立即可在跑图 / 刷闪页直接开跑。
+- **全面吸收蔚蓝助手核心工程方案（统一失焦遮挡协调层、失败现场自动截屏留证、传送重叠精确选行、图鉴联动刷技能动态减轮、全局转向标定与状态色悬浮条）**：
+  - 新增 `engine/automation/core/runtime_guard.py`：提供统一的 `ForegroundInterruptionGuard`（失焦/弹窗遮挡自动释放全部按键、等待恢复后强制重采样新帧）与 `FailureScreenshotStore` + `enforce_retention()`（传送/任务异常自动留存带水印的现场 JPEG 截图，并自动按 7 天 / 128 MiB 上限轮转清理日志与失败截图，永不触碰数据库）；
+  - 升级 `engine/automation/core/teleport_v2.py`：新增 `select_overlap_row()`，当目标信标与委托/任务/奇波图标重叠弹出列表时，同时扫描固定右侧与点击点周边动态 ROI，优先精确匹配目标名并在存在唯一可传送锚点时智能代选，失败时自动留存现场截图；
+  - 打通 `engine/skill_sync.py` 与 `engine/kibo_loop/`（`azpr_kibo_runner.py` / `roster.py` / `loop.py`）：刷奇波技能自动直读本地 `aptools.db` 的 `kibo_progress_v4`，自动跳过已毕业（50/50）奇波，并按本组剩余最大次数（含同组同名奇波并行换算）**动态缩减本批刷取轮数**，完成即刻更新内存跳过新毕业奇波；
+  - 新增 `engine/automation/core/turn_calibration.py` 并在 `shiny_modes.py` 接入全局鼠标转向灵敏度（`deg_per_count`）EMA 持久化标定；升级 `src/modules/hud/TaskHudOverlay.tsx` 悬浮条实时状态色（蓝=运行中、红=已暂停/失焦、黄=恢复/脱困/重试、琥珀金=发现星彩）。
+- **奇波图鉴扫描全面吸收「底栏动态定位 + 未解锁/已毕业零点击跳过 + 详情页底栏连续直滑」三项提速方案**：
+  - `engine/kibo_codex_scanner.py` 新增分辨率自适应（1080p/2K/4K 通用）的 `detect_bottom_strip_cards()` 与 `read_visible_strip_cards()`：通过底栏米白卡片边缘实测每张可见卡的真实中心点 `centerX`（告别固定步长偏移与 `retry=1`），并依据右上角青色徽章像素占比（`<= 0.06`）对明确未解锁的奇波直接 **0 点击入库跳过**；增量更新模式下对已毕业奇波（`skip_set`）同样 0 点击直接越过，同时保留 `NO.12/12A` 变体防误跳护栏；
+  - 新扫与增量扫描在详情页从 `NO.1` 起直接沿底栏平滑拖拽连续扫（拖动无位移自动滚轮兜底），彻底省去 27 次反复展开/收起「图鉴选择」面板动画，仅当出现异常或目录缺漏时自动回退面板复核，兼顾极速、全分辨率、实时断点与全字段采集。
+- **删除新芽山谷旧「幻蝶×影蝠定向路线 #1」并补全角色图鉴「源千代」周本素材**：
+  - 从 `engine/automation/config/routes.json` 与本地运行配置移除冗余的 `xysg_target_01`（幻蝶×影蝠定向路线 #1，保留蝴蝶灭族刷闪路线）；
+  - 按星原档案室（`promilia.wiki`）客户端实装数据在 `src/data/characterMaterials.ts`、`public/character-materials.json` 与 `src/data/characterGuides.ts` 中补全 **源千代（`104001`）** 的往厄残影周本素材：**林间的迷梦 ×24（双翼之舞）** 与总计尤尼 ×584,000。
+- **星彩图标识别新增「28×32 灰度结构 + 边缘锐度 + 亮度跨度」二次复核（彻底拦截路边紫花/黄土误报）**：
+  - 修复 `engine/automation/perception/star_service.py` 与 `engine/star_watcher.py` 仅靠归一化颜色相关导致路边淡紫野花叠黄土小路也能打分超过 `0.84` 误报的问题：在 `StarcolorMarker` 内置 `verify_patch()`，对所有高分候选框直接核对与星彩模板的灰度结构相关（`gray_ncc ≥ 0.30`，野花为 `-0.08`，10 张真星彩含 98m 远景与小地图图标均为 `+0.56~+0.76`）、边缘锐度（`grad_p90 ≥ 95`，野花 `61`、真图标 `122~289`）与亮度动态跨度（`v_span ≥ 36`，野花 `29`、真图标 `48~62`），同时自动跳过滤掉的伪峰值，确保紫花既不会误报也不会遮挡同屏真星彩；11 张历史实测截图回归 **10/10 真星彩全保留、1/1 紫花误报全拦截**。
+- **奇波图鉴换行首卡即时入库修复 + Boss/变体星结解析 + 抽卡顶栏明确拆分「增量补扫最新 / 全池完整重扫」**：
+  - `engine/kibo_codex_scanner.py` 新增 `confirm_row_first()`：进入详情页首卡（`NO.1`）以及每次展开面板切换新行后，不再等点完第 2 张卡才后台落盘，而是趁当前画面仍在首卡时立即同步 `flush()` 写入并刷新悬浮框进度；若因切页/关面板右侧任务栏尚未淡入完成导致首次未读清，则在原地自动补抓一帧重读（彻底修复 `NO.1` 与换行首卡漏记及 1 卡延迟感）；
+  - `parse_star_bond_bar()` 支持 `x/1`～`x/5` 通用星结目标（修复帕莫拉等 `1/1` 特殊奇波被误判为未读清的问题），微调条形卡点击稳定时长与首次等待阈值（`1.10s`）以降低无谓重试；新增回归测试验证首卡原地重试与先入库再切第 2 卡；
+  - `src/modules/gacha/GachaAnalyzerView.tsx` 顶栏在已有本地记录时拆分为「**增量补扫最新**」与「**全池完整重扫**」两个独立按钮（无歧义，想从头扫完所有卡池直接点「全池完整重扫」），并清理历史误识别脏数据；
+  - `src/types/gacha.ts`、`gachaAnalyzer.ts`、`GachaCharts.tsx` 将限定池与常驻池大保底统一修正为 **90 抽**（新手池保持 50 抽），与游戏内剩余保底完全对齐；`engine/gacha_ocr_scanner.py` 在增量补扫模式下自动跳过一次性新手池（`新手观测`），全池完整重扫时仍保留扫描。
+- **设置页新增「游戏数据热更新」统一入口 + 游戏数据页补充 NGA 讨论外链**：
+  - `engine/wiki_data_refresh.py` 与 `src-tauri/src/wiki_data.rs` 扩展星原档案室（`promilia.wiki`）并发热更新能力，除角色/灵子、装备、奇波图鉴与头像（缺图自动回退 BWIKI）外，直接从 `details/pet/{id}.json.gz` 同步**奇波家园能力值/天赋/牧场产物（`homestead-kibos.json`）**与**坐骑速度区间/骑乘技能（`mounts.json`）**；
+  - `src/modules/SettingsView.tsx`（「更新与维护」页）新增「游戏数据热更新」卡片，支持**一键更新全部游戏数据**以及分项更新（1. 角色图鉴、2. 装备图鉴、3. 奇波全套含家园与捕捉点、4. 坐骑数据），更新后家园/坐骑/图鉴面板立即热重载生效；
+  - `src/modules/gamedata/GameDataView.tsx` 顶栏新增「**NGA 机制导论帖**（`tid=47985685`）」「**NGA 家园数据帖**（`tid=48013187`）」外链及页内一键更新按钮。
+- **奇波图鉴与抽卡采集引擎全面提速降错（内存级 RapidOCR Batch + 翻页并行流水线 + 星彩日历去重）**：
+  - **奇波图鉴（`resource_updater.py` / `kibo_codex_scanner.py` / `KiboCodexView.tsx`）**：
+    - `BoxOcrWorker` 改为优先使用内存级 ONNX `RapidOCR`（彻底告别 PowerShell WinRT 每框写盘，并新增 `recognize_batch` / `recognize_fast_line` `rec-only` 批量推理接口）；
+    - `inspect_detail_frame` 将原每卡 10~13 次串行 OCR 重构为「单次 5 框 Batch 推理 + 按需精修」，高置信度星结奖励 1 次直出（不再无条件 3 倍率重复投票），未解锁卡片直接短路跳过；
+    - 切卡等待 `_read_changed_card` 改为亚毫秒级像素差分先判翻页与停稳，再做快速标题校验，并接入 `kibo-catalog.json` 自动纠正偶发奇波名错字；已有进度时前端默认优先切「增量更新（自动跳过已毕业奇波）」。
+  - **抽卡采集（`gacha_ocr_scanner.py` / `GachaAnalyzerView.tsx`）**：
+    - 升级 `read_history_rows_fast`：合并 `quick_tier` / `gray_three` / `clearly_blue` 让全部三星记录免读名称，放宽不合理的 `0.95` 死阈值并在 1~2 行偶发漏读时仅对该行做局部双格精修，不再因单行波动丢弃整页回退 2560px 慢扫；
+    - 全量与增量采集接入 `ThreadPoolExecutor` 翻页动画与后台 ONNX 识别双线程并行流水线，缩短点击/抓帧节流空等，且中途偶发异常时先保存本池已核验的全部页面绝不白跑；快速统计模式改为 16 格批量推理；前端抽卡页支持直接拖放 `.json` 备份导入。
+  - **彻底摆脱外部第三方地图工具依赖 + 地图「清除标记 / 清除本区」支持 `Ctrl+Z` 撤销回退**：
+    - 移除定位引擎 `engine/live_tracker.py`、`src-tauri/src/window_mgr.rs`、`src/utils/routeCodec.ts` 与 `tools/` 全部旧第三方地图依赖与命名，定位完全走自研原生 Terrain 引擎，底图切片与 POI 传送点改为直连星原档案室（`promilia.wiki/interactive-map/`）自动同步，并在设置页「游戏数据热更新」新增「5. 地图底图与传送点」更新项；
+    - 外置地图助手 `MapAssistantView.tsx` 与 Rust 侧 `restore_star_map_markers` 新增统一 `Ctrl+Z` 撤销栈，点击「清除本区」「清除标记」「清空手绘」后按 `Ctrl+Z`（或点撤销按钮）均可一键完整恢复。
+  - **自动扫奇波 / 自动扫抽卡 / 自动更新资源统一接入全局悬浮框提示**：移除 `kibo_codex_ocr.rs`、`gacha_ocr.rs` 与 `lib.rs` 中仅限主窗口被最小化才弹窗的限制，双屏或并排窗口下也会在游戏屏顶部稳定显示悬浮状态框并实时刷新已扫条数/页码，任务结束自动隐藏。
+  - **星彩日历 CSV 原生导出 + 快照去重 + 路线自优化预爬升生效**：新增 Tauri 原生 `export_star_calendar_csv`（UTF-8 BOM 落盘至 `exports` 目录并自动打开文件夹，含每日抓取/发现总数、自动/手动数、星彩快照数、中文区域名与底部合计行）；修复 Windows `\\?\` 路径前缀导致 `star_calendar_snapshots` 双份重复的问题，并在 `ExplorerRouteTask` 接入优化器合成的 `opt_climb` 预爬升事件与进度感知防误超时。
+- **两张自动录制全图拆分为各 3 条独立子路线 + 自动跑图界面重排（地图置顶预览 + 托管方式左移 + 运行日志下移）**：
+  - `engine/automation/config/routes.json` 将两张大世界自动录制全图按地理区域均衡拆分为 6 条独立子路线（每条均绑定对应起始信标，开跑直接开图传送）：
+    - **新芽山谷**：`hzr_xysg_part1`（路线 1·西区，灰石遗迹起，2 段 580 点）、`hzr_xysg_part2`（路线 2·北东区，幽湾白陵起，4 段 573 点）、`hzr_xysg_part3`（路线 3·南东区，残迹深涧起，3 段 889 点）；
+    - **弗利斯**：`hzr_fls_part1`（路线 1·南区，终战之痕起，4 段 924 点）、`hzr_fls_part2`（路线 2·西区，缤纷巡游团起，2 段 622 点）、`hzr_fls_part3`（路线 3·北区，执言者祭坛起，2 段 783 点）。
+  - `engine/automation/runner.py` 新增 `resolve_route_by_id()`，原生支持单条子路线或逗号串联多条子路线（如全选 3 条跑全图或任意勾选 1~2 条），按序无缝串联所有分段信标与轮数；`src-tauri/src/session_routes.rs` 自动合并缺失的内置新路线到老用户的 `routes.json`。
+  - 前端自动跑图与刷闪界面升级（`TaskConfigPanel.tsx` / `SessionPreviewPanel.tsx` / `RouteMapPreview.tsx` / `AutomationView.tsx` / `subRouteCatalog.ts`）：
+    - 左侧选择地图（新芽山谷 / 弗利斯）下方直接列出 3 条配色对应子路线，支持勾选任意子路线、一键「只跑」单条或「全选（跑全图）」，同时保留「自定义 / 其他路线」入口；
+    - 原右下角「托管方式（运行方式检测）」整体移至左侧面板下方；
+    - 原右侧上方「运行日志」下移至右侧下半区（与任务列表切换共存）；
+    - 原「运行日志」位置新增交互式「路线地图预览」，高亮标注当前选中的子路线走向、起始传送点与实时坐标点，点击图例可直接勾选/取消子路线；任务队列同步适配多子路线串联执行与摘要展示。
+- **自动跑图新增「山洞/封闭死角」低空深倒车脱困与即时传送切段（彻底告别进洞顶天花板死卡）**：
+  - `engine/automation/tasks/explorer_route.py` 针对新芽山谷洞穴/岩顶等上方封闭场景升级脱困状态机：
+    - 同一锚点（`18m` 内）连续 2 次爬升脱困均未脱身时，不再继续按 `SPACE` 顶山洞天花板，而是自动进入 `cave_retreat`（轻降 `CTRL` 0.40s + 持续 `2.20s` 纯 `S` 深倒车退洞口，全程零 `SPACE`）；
+    - 若深度倒车后仍被困在封闭空间（同点累计 3 次脱困失败或同点连续 2 次节点超时），立刻停止撞墙并自动开图传送至下一段起点继续跑完剩余路线，不再耗死数分钟；
+    - 脱困完成后强制保护 `3.5s` 且需平稳巡航满 `2.0s` 才允许执行 `altitude_debt_repay` / `low_altitude_trim` 压低高度，彻底避免刚爬出障碍 `0.8s` 就被 `CTRL` 压回洞口/树冠；
+    - 节点超时跳过或山洞逃生时立即重置 `RouteSelfOptimizer` 采样上下文（绝不把超时跳点误学成有效绕障补丁），并给每段起点传送增加 1 次瞬时失败自动重试。
+- **奇波蛋标记对齐星彩同款「单目标雷达半径去重 + 同屏多蛋分槽记录」**：
+  - `engine/automation/core/star_markers.py`、`runner.py` 与 `auto_explorer.py` 为奇波蛋接入 `screenCount` 与 `EGG_RADAR_DEDUP_DISTANCE = 650.0`：飞过同一颗单蛋（`screenCount == 1`）时在 650 画布单位 / 60 秒内严格去重（重复帧不再入库也不再刷日志通知）；同一画面同时看到 2 颗及以上奇波蛋（`screenCount >= 2`）时按 `egg:` / `egg:2:` / `egg:3:` 独立分槽全部准确记录。
+- **大世界飞行自动跑图统一升级为录制器同款「单循环节点巡航飞行内核」（`ExplorerRouteTask`）**：
+  - 新增 `engine/automation/tasks/explorer_route.py` 并接入 `engine/automation/runner.py`，所有纯飞行扫图路线（`hzr_fls_full3`、`hzr_xysg_full3`、`fls_scan_*`、`xysg_scan_*` 等）自动切换至与 `AutoSegmentExplorer` 同源的单循环节点巡航内核：
+    - 每段启动直接开图传至本段信标（0 次开机前定位，支持按段断点续跑）；
+    - 自动将 2000+ 密录路点抽稀为 36 米平滑巡航节点（保留转角与端点），彻底告别密点回头打转与 `route_too_far`；
+    - 彻底移除易冲突的历史 `FlightController` 451 条定时高度重放，只保留一套实时低空闭环（24m `CTRL` 轻降 `0.45s` + 爬升债偿还 + 连续 3 帧确认为地面 `mount` 才轻跳 `0.22s` 防亮背景误触发越飞越高）+ 三段式飞行脱困（`S` 后退 0.55s → `SPACE` 抬升 1.25s → `A/D+SPACE+转向` 0.80s）；
+    - 节点到达半径扩至 `15.5m` 并支持擦过节点直接顺切下个节点（消除绕节点打转），1 秒滑动窗口净位移防小地图抖动假速度，悬停转向超过 `0.45s` 自动补 `W` 消除 `keys=[]` 悬停卡死；
+    - 修复 `tp_fls_07`（缤纷巡游团·简易节点）等高亮背景传送点导致右下角坐骑图标被冲成 `unknown` 超时而跳过整段的问题：`MountController` 与 `ExplorerRouteTask` 在 `unknown` 时自动水平转视角复检，仍被亮景冲白时自动补按 `SPACE` 起飞并正常跑完该段；
+    - 完整保留星彩/奇波蛋后台扫描、遇 Boss 强制下坐骑自动战斗续跑、失焦暂停顺延与 `RouteSelfOptimizer` 路线自优化。
+- **修复自动跑图 3 级回传起点后 `height_action_failed`（`missed_event_not_replayed`）中断**：
+  - `engine/automation/core/route_progress.py` `set_global_edge()` 同步清空目标点及之后的 `resolved` 集合，使重建后的 `FlightController` 能正常重放本段升降事件；
+  - `engine/automation/core/flight_control.py` 普通跑图非关键（`critical=False`）升降事件掠过后改为标记 `skipped` 继续执行，不再因单次非关键 `descend` 终止整条路线；
+  - `engine/automation/tasks/route_safety.py` 传送后清零上一段残留的 `_altitude_debt_sec` 与脱困计时器，防止起飞瞬间压回地面；
+  - `engine/automation/core/route_optimizer.py` 排除 `low_floor_hop` 误触发自优化，且 `erase_loops()` 要求跳过弧长 ≥ `35` 才计为真实绕圈。
+- **飞行脱困升级为三段式「先纯后退 → 再长按 `SPACE` 明显拉升 → 最后转圈绕出」**：
+  - `engine/automation/core/navigator_v2.py` 与 `engine/automation/tasks/route_safety.py` 将原仅 `0.35s–0.65s` 的混合脱困升级为分阶段动作：先纯按 `S` 后退 `0.50–0.65s` 脱离树冠/岩壁碰撞体，再专心按住 `SPACE` `1.20–1.40s` 明显拉高，最后 `A/D + SPACE + 连续水平转向` `0.75–0.90s` 转圈绕出，并计入低空偿还债（过障平稳后自动 `W+CTRL` 回落）及路线自优化器。
+- **自动跑图启动直接开图传送（跳过开机前小地图定位）**：
+  - `engine/automation/tasks/auto_route.py`、`route_safety.py`、`route_context.py` 与 `runner.py` 改为启动自动跑图后不再先做小地图定位，直接打开大地图切区并传送至路线初始信标（若断点落在多段路线第 2 段及之后，则直接开图传送到该段起点信标并保留前序分段进度）；无固定 `startTeleportId` 的路线也自动回填首段/入口信标直接开图传送；同时保留定位超时自动切 `start_align` 兜底，彻底杜绝开机卡在「正在重新定位」。
+- **自动跑图自我迭代与路线自优化（`RouteSelfOptimizer`）**：
+  - 新增 `engine/automation/core/route_optimizer.py` 并接入 `auto_route.py`、`route_safety.py` 与 `runner.py`：
+    - 跑图过程中自动监测卡顿、原地绕圈、1/2 级脱困与螺旋爬升动作，记录从卡顿前到成功突破障碍后的真实通过轨迹与爬升时长（遇传送跳过、失焦暂停、进战或定位跳变自动丢弃，绝不污染路线）。
+    - 通过**环路消除（`erase_loops`）+ RDP 折线平滑 + 间距重采样**剔除无效绕圈，只保留真正成功通过障碍的干净绕行路径；飞行段若靠爬升过障，自动在入口前合成预防性 `climb`（及温和回落 `descend`）高度事件并重映射后续所有 `altitudeEvents` 索引。
+    - 写入前强制通过 `routes.schema.json` 全量校验，首次优化自动在 `route_opt_backups/<route_id>.orig.json` 保留原版备份并记录 `route_opt_history.jsonl`，原子落盘至用户 `routes.json`；多圈跑图下一圈即刻热加载生效，中途手动停止也会保留已学到的绕障优化供下次使用。
+- **自动刷 Boss 改为严格「次数优先 + 整块排尾」**：
+  - `engine/automation/core/boss_runtime.py` 新增 `_boss_block_end()` 与 `_defer_boss_block()`：
+    - 原地连刷遇到单次未刷/未确认击杀（`not_spawned` / `daily_count_not_decreased` 等）时，**不再白白消耗目标次数**，先重新传送定位补打一次；若重查战前剩余次数发现上一轮其实已击杀（如 `5 → 4/5`），自动补记击杀不超刷。
+    - 若某 Boss 确实因接近失败或连续未确认击杀暂时打不了，把该 Boss **剩余的全部次数作为一整块整体排到队尾**（只排一次，防死循环），立刻切下一个 Boss 按规定次数打满，最后再回头补打队尾 Boss；不可重试错误或队尾补试仍失败时整块跳过，不再连续浪费 5 次失败传送。
+- **低血量丝血条识别与防过早判死**：
+  - `engine/automation/perception/combat_hud.py` 为顶部 Boss 血条新增左端锚定低血量丝血检测（支持 `0.6%–2.5%` 残血，同时拒绝右侧红色误检），避免柯瑞夏等 Boss 在 2.6% 以下时 `boss_present` 突然掉成 `False`。
+  - `engine/automation/core/boss_runtime.py` 构造 `EngagementTracker` 时将 `kill_hp_ratio` 默认收紧为 `0.004`（0.4%），杜绝 1%–2% 丝血两帧即被判定击杀。
+- **战斗假死门控与丝血补刀修复**：
+  - `engine/automation/core/boss_combat_runtime.py` 只要仍可见 Boss 名字（如 `柯瑞夏`）或锁定标仍存在，立刻清零 `missing_since` 假死计时器，且在已进战状态下即使血条与锁定短暂闪烁也持续复核头顶名字；`lock_lost` / 未锁定时只要 Boss 名字仍在屏就不急停，继续补锁输出直至彻底打死。
+- **幻域兽（柯瑞夏 / 阿玛尔蒂亚）战前战后地图次数读取修复**：
+  - `engine/automation/core/teleport_v2.py` 识别 `幻域兽·柯瑞夏` 等直传点与 `柯瑞夏` 属于同一张传送卡，直接从已打开卡片读取当日剩余挑战次数。
+  - `engine/automation/core/teleport_track.py` 在大地图 OCR 漏字或被玩家箭头遮挡导致 `name_not_found` 时，自动按 `anchor_catalog` 几何定位点击 Boss 图标读卡。
+
 ### 2026-12-24 v0.2.14 正式发布（任务队列、全 23 角色自动战斗、蝴蝶灭族刷闪、实时低空跑图、Boss 升级与子会话修复）
 
 - **自动任务「任务队列」与完成后自动操作**：

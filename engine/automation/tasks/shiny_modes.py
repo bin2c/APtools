@@ -6,6 +6,7 @@ from typing import Any
 
 from ..core.contracts import wrap_deg
 from ..core.sweep import SweepController
+from ..core.turn_calibration import TurnCalibrationStore
 from ..perception.heading import detect_camera_fan
 from .route_context import RouteContext
 
@@ -34,7 +35,8 @@ class ShinyModeController:
         self._clear_total_sides = 4
         self._clear_first_heading: float | None = None
         self._clear_heading: float | None = None
-        self._clear_gain = 90.0 / 1170.0
+        self._turn_cal = TurnCalibrationStore()
+        self._clear_gain = self._turn_cal.load(90.0 / 1170.0)
         self._clear_fought_side = False
         self._clear_followup_done = False
         self._clear_last_dx = 0
@@ -155,7 +157,8 @@ class ShinyModeController:
         self._clear_total_sides = max(1, min(8, int(getattr(segment, "scan_dirs", None) or self.cfg.get("directions", 4))))
         self._clear_first_heading = None
         self._clear_heading = None
-        self._clear_gain = float(self.cfg.get("gain_deg_per_count", 90.0 / 1170.0))
+        default_gain = float(self.cfg.get("gain_deg_per_count", 90.0 / 1170.0))
+        self._clear_gain = self._turn_cal.load(default_gain)
         self._clear_fought_side = False
         self._clear_followup_done = False
         self._clear_last_dx = 0
@@ -232,7 +235,7 @@ class ShinyModeController:
                 if self._clear_prev_heading is not None and observed is not None and abs(self._clear_last_dx) >= 200:
                     measured = wrap_deg(observed - self._clear_prev_heading) / float(self._clear_last_dx)
                     if 0.03 <= measured <= 0.20:
-                        self._clear_gain = 0.5 * self._clear_gain + 0.5 * measured
+                        self._clear_gain = self._turn_cal.update(measured)
                 self._clear_heading = observed
             self.phase = "clear_observe"
             self.next_at = now

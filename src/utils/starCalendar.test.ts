@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { StarCalendarDayEntry } from "@/types/app";
 import {
   buildStarCalendarCsv,
+  classifyStarSnapshotSource,
   extractAvailableMonths,
+  formatStarSnapshotNote,
   formatWeekdayZh,
   sortStarCalendarDays,
+  summarizeSnapshotsByDay,
   summarizeStarCalendar,
 } from "./starCalendar";
 
@@ -82,11 +85,61 @@ describe("starCalendar helpers", () => {
     expect(summary.bestDay).toEqual({ gameDay: "2026-12-10", count: 5 });
   });
 
-  it("extracts months, formats weekdays, and builds CSV", () => {
+  it("extracts months, formats weekdays, and builds CSV with snapshots and summary row", () => {
     expect(extractAvailableMonths(SAMPLE_DAYS)).toEqual(["2026-12", "2026-11"]);
     expect(formatWeekdayZh("2026-12-10")).toBe("周四");
-    const csv = buildStarCalendarCsv(sortStarCalendarDays(SAMPLE_DAYS, "date_desc"));
-    expect(csv).toContain("游戏日,星期,发现总数");
-    expect(csv).toContain("2026-12-10,周四,5,5,0,fls");
+    const csv = buildStarCalendarCsv(
+      sortStarCalendarDays(SAMPLE_DAYS, "date_desc"),
+      { "2026-12-10": 3, "2026-12-08": 1 },
+    );
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain("游戏日,星期,抓取/发现总数,监控自动计数,手动记录数,星彩快照数,最近发现区域,最近更新时间");
+    expect(csv).toContain("2026-12-10,周四,5,5,0,3,弗利斯,2026-12-10 21:10:00");
+    expect(csv).toContain("2026-12-08,周二,2,1,1,1,新芽山谷,2026-12-08 15:20:00");
+    expect(csv).toContain("合计,共 4 天,13,7,6,4,,");
+  });
+
+  it("distinguishes route scan vs shiny farm snapshots and labels shiny as 刷闪完成", () => {
+    expect(classifyStarSnapshotSource("[刷闪完成] 蝴蝶灭族路线 · 星彩证据截图")).toBe("shiny");
+    expect(classifyStarSnapshotSource("蝴蝶灭族路线")).toBe("shiny");
+    expect(classifyStarSnapshotSource("[扫图] 新芽山谷路线1")).toBe("route");
+    expect(classifyStarSnapshotSource("弗利斯城邦全图")).toBe("route");
+
+    const shinyMeta = formatStarSnapshotNote("[刷闪完成] 蝴蝶灭族路线 · 星彩证据截图");
+    expect(shinyMeta.badge).toBe("刷闪完成");
+    expect(shinyMeta.note).toBe("刷闪完成 · 蝴蝶灭族路线 · 星彩证据截图");
+
+    const routeMeta = formatStarSnapshotNote("[扫图] 新芽山谷路线1");
+    expect(routeMeta.badge).toBe("扫图");
+    expect(routeMeta.note).toBe("扫图 · 新芽山谷路线1");
+
+    const breakdown = summarizeSnapshotsByDay([
+      {
+        id: 1,
+        uid: "default",
+        gameDay: "2026-12-25",
+        region: "xysg",
+        markerCount: 3,
+        filePath: "a.png",
+        routeName: "[扫图] 新芽山谷路线1",
+        createdAt: "2026-12-25T08:00:00",
+      },
+      {
+        id: 2,
+        uid: "default",
+        gameDay: "2026-12-25",
+        region: "xysg",
+        markerCount: 1,
+        filePath: "b.png",
+        routeName: "[刷闪完成] 蝴蝶灭族路线",
+        createdAt: "2026-12-25T09:00:00",
+      },
+    ]);
+    expect(breakdown["2026-12-25"]).toEqual({
+      total: 2,
+      routeCount: 1,
+      shinyCount: 1,
+      otherCount: 0,
+    });
   });
 });

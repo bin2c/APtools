@@ -20,6 +20,7 @@ from ..core.frame_guard import DEFAULT_MAX_AGE_SEC, FrameGate
 from ..core.hfsm import Hfsm, StateSpec
 from ..core.interrupts import InterruptManager, InterruptPriority, InterruptRequest
 from ..core.navigator import Pose, Route
+from ..core.route_optimizer import RouteSelfOptimizer
 from ..perception.combat_hud import CombatHud
 from ..perception.encounter_vision import EncounterVision
 from ..perception.heading import camera_from_frame
@@ -72,6 +73,8 @@ class AutoRouteTask:
         control_v2: bool = False,
         scene_verifier: Any | None = None,
         route_combat_handler: Any | None = None,
+        routes_path: str | None = None,
+        auto_optimize: bool = True,
     ):
         self.hub = hub
         self._trace = deque(maxlen=900)
@@ -113,6 +116,12 @@ class AutoRouteTask:
         self.navigator.set_route(route)
         self.safety = RouteSafetyController(self)
         self.v2 = RouteV2Support(self)
+        self.optimizer = RouteSelfOptimizer(
+            route,
+            routes_path=routes_path,
+            enabled=bool(auto_optimize and routes_path),
+            on_event=lambda ev, fields: self._emit(ev, **fields),
+        )
         self._collect_action: CollectAction | None = None
         self.hfsm = self._build_hfsm()
         self._held_forward = False
@@ -517,6 +526,11 @@ class AutoRouteTask:
             ctx.alignment_failed = True
             self._emit("start_align", stage="unverified")
             return "locate"
+        if (ctx.pose is None and ctx.expected_anchor is None
+                and self.start_teleport_handler is not None
+                and getattr(self.route, "start_choice", None) != "none"):
+            self._emit("locating", message="未定位到当前位置，直接打开地图传送至起点", attempts=ctx.locate_timeouts)
+            return "start_align"
         if ctx.locate_timeouts >= 2:
             self._blackbox("locator_timeout", {"attempts": ctx.locate_timeouts})
         self._emit("locating", message="正在重新定位", attempts=ctx.locate_timeouts)
@@ -611,6 +625,7 @@ class AutoRouteTask:
             mv = getattr(self.mount_controller, "vision", None)
             if combat_handler.detect_forced_combat(frame, expected_mode=seg_mode, mount_vision=mv):
                 self.v2.pause_altitude()
+                self.optimizer.reset_episode("route_combat")
                 self._release_motion(force_all=True)
                 self._emit("route_combat_start", waypoint=self.navigator.index,
                            message="检测到被强制进入 Boss 战斗，正在四周旋转锁定并自动战斗")
@@ -653,6 +668,17 @@ class AutoRouteTask:
                                    camera_quality=camera_quality, camera_edges_supported=camera_edges)
         ctx.last_cmd = cmd
         progress = getattr(self.navigator, "progress", None)
+        try:
+            self.optimizer.observe(
+                pose=ctx.pose,
+                global_wp=self.navigator.index,
+                now=now,
+                fly_action=str(cmd.extra.get("fly_action") or ""),
+                stalled_sec=float(getattr(progress, "stalled_sec", 0.0) or 0.0),
+                escaping=bool(cmd.escape),
+            )
+        except Exception:
+            pass
         row.update(state="planned", camera=camera_deg, waypoint=cmd.target_index,
                    yaw=cmd.yaw_delta, forward=cmd.forward, escape=cmd.escape,
                    flyAction=cmd.extra.get("fly_action"), flyKeys=cmd.extra.get("fly_keys"),
@@ -661,6 +687,7 @@ class AutoRouteTask:
         if self.route.is_v2 and self.control_v2:
             if progress is not None and progress.cross_track > 40:
                 self.v2.pause_altitude()
+                self.optimizer.reset_episode("route_combat")
                 self._release_motion(force_all=True)
                 self.control_failure = "route_too_far"
                 self._blackbox("route_too_far", {"distance": float(progress.cross_track)})
@@ -802,7 +829,41 @@ class AutoRouteTask:
             return "follow"
         self._emit("recovering", message="路线状态超时，重新定位")
         return "locate"
+    def _commit_route_optimizations(self, ctx: RouteContext, *, reload_nav: bool = False) -> bool:
+        if not self.optimizer.pending_patches:
+            return False
+        # Compute how many waypoints strictly before navigator.index will shift so checkpoints stay aligned.
+        index_shift = 0
+        if self.route.is_v2 and self.route.segments:
+            ordered = self.route.ordered_segments()
+            offsets = self.route.segment_offsets()
+            start_by_seg = {seg.index: start_i for seg, (start_i, _end_i) in zip(ordered, offsets)}
+            for p in self.optimizer.pending_patches:
+                seg_start = start_by_seg.get(p.segment_index)
+                if seg_start is not None and seg_start + p.exit_local < self.navigator.index:
+                    index_shift += len(p.new_mid_waypoints) - max(0, p.exit_local - p.entry_local - 1)
+        else:
+            for p in self.optimizer.pending_patches:
+                if p.exit_local < self.navigator.index:
+                    index_shift += len(p.new_mid_waypoints) - max(0, p.exit_local - p.entry_local - 1)
+        new_route, summary = self.optimizer.commit()
+        if new_route is None:
+            return False
+        self.route = new_route
+        if reload_nav:
+            rounds = self.navigator.rounds_completed
+            self.navigator.set_route(new_route)
+            self.navigator.rounds_completed = rounds
+            self.v2.cancel_altitude("route_optimized")
+            self.v2.flight = None
+            self.v2._flight_plan_key = None
+        else:
+            self.navigator.index = max(0, min(len(new_route.waypoints) - 1, self.navigator.index + index_shift))
+        return True
+
     def _on_round_complete(self, ctx: RouteContext) -> None:
+        reload_next = self.navigator.rounds_completed < getattr(self, "_max_rounds", 1)
+        self._commit_route_optimizations(ctx, reload_nav=reload_next)
         detail = self._detail(ctx, {"roundComplete": True})
         self._save(ctx, "ROUND_COMPLETE", force=True, extra={"roundComplete": True})
         self._emit("round_complete", round=self.navigator.rounds_completed, totalRounds=getattr(self, "_max_rounds", 1))
@@ -837,6 +898,7 @@ class AutoRouteTask:
         return self.v2.action_timeout(ctx)
     def _state_paused_enter(self, ctx: RouteContext) -> None:
         self._release_motion(force_all=True)
+        self.optimizer.reset_episode("paused")
         self.frame_gate.bump("paused", at_seq=ctx.last_seq)
         if self.control_v2:
             self.v2.pause_altitude()
@@ -862,7 +924,12 @@ class AutoRouteTask:
     def _build_hfsm(self) -> Hfsm:
         timeouts = self.route_cfg["state_timeouts"]
         safety = self.safety
-        initial = "start_align" if ((self.route.start_teleport_steps or self.route.start_teleport_id) and self.start_teleport_handler) else "locate"
+        has_start_tp = bool(
+            self.start_teleport_handler
+            and getattr(self.route, "start_choice", None) != "none"
+            and (self.route.start_teleport_steps or self.route.start_teleport_id)
+        )
+        initial = "start_align" if has_start_tp else "locate"
         states = [
             StateSpec("start_align", safety.start_align_tick, float(self.route_cfg.get("start_align_timeout_sec", 30.0)),
                       safety.start_align_timeout, on_enter=safety.start_align_enter),
@@ -959,8 +1026,45 @@ class AutoRouteTask:
         self.navigator.set_route(self.route)
         if resume:
             self._restore_checkpoint(ctx)
-        if ctx.start_aligned and self.navigator.index > 0 and self.hfsm.initial == "start_align":
-            self.hfsm.initial = "locate"
+        # Always start by opening the map and teleporting directly (never waste time locating
+        # where the player currently stands before opening the map). On multi-segment V2 routes
+        # resuming at segment P > 0 with its own beacon, teleport directly to segment P's beacon
+        # so earlier completed segments are still preserved!
+        if self.hfsm.initial == "start_align" and self.navigator.index > 0:
+            resumed_via_seg_beacon = False
+            if self.route.is_v2 and self.beacon_teleport_handler is not None and hasattr(self, "v2"):
+                ordered = self.route.ordered_segments()
+                offsets = self.route.segment_offsets()
+                pos = self.v2.current_segment_pos(ctx)
+                if pos > 0 and getattr(ordered[pos], "teleport_id", None):
+                    seg_start = offsets[pos][0]
+                    self.navigator.index = seg_start
+                    progress = getattr(self.navigator, "progress", None)
+                    if self.control_v2 and progress is not None:
+                        try:
+                            progress.set_global_edge(seg_start)
+                            progress.pending_event = None
+                        except Exception:
+                            pass
+                    if hasattr(self.v2, "_teleported_segments"):
+                        self.v2._teleported_segments.discard((self.navigator.rounds_completed, ordered[pos].index))
+                    ctx.active_segment_pos = pos
+                    ctx.resume_beacon_id = str(ordered[pos].teleport_id)
+                    ctx.resume_segment_index = int(ordered[pos].index)
+                    ctx.start_aligned = False
+                    resumed_via_seg_beacon = True
+            if not resumed_via_seg_beacon:
+                self.navigator.index = 0
+                progress = getattr(self.navigator, "progress", None)
+                if self.control_v2 and progress is not None:
+                    try:
+                        progress.set_global_edge(0)
+                        progress.pending_event = None
+                    except Exception:
+                        pass
+                if hasattr(self, "v2") and hasattr(self.v2, "_teleported_segments"):
+                    self.v2._teleported_segments.clear()
+                ctx.start_aligned = False
         self.hfsm.reset()
         self._emit("starting", route=self.route.id, routeName=self.route.name, region=self.route.region, totalRounds=self._max_rounds, routeType=self.route.type, segments=len(self.route.segments), isV2=self.route.is_v2)
         result_status = "deadline"
@@ -1003,6 +1107,7 @@ class AutoRouteTask:
                 if request is None and callable(foreground) and not foreground():
                     if not waiting_focus:
                         self.v2.pause_altitude()
+                        self.optimizer.reset_episode("focus_lost")
                         self._release_motion(force_all=True)
                         self._emit("paused", reason="请切回游戏窗口，跑图将自动继续")
                         focus_lost_at = self.clock()
@@ -1047,6 +1152,10 @@ class AutoRouteTask:
             self.frame_gate.bump("run_exit", at_seq=ctx.last_seq)
             if self.control_v2:
                 self.v2.cancel_altitude(result_status)
+            try:
+                self._commit_route_optimizations(ctx, reload_nav=False)
+            except Exception:
+                pass
             self._release_motion(force_all=exc_to_raise is not None or result_status in ("interrupted", "emergency_stop"))
             if result_status == "finished":
                 self._save(ctx, "DONE", force=True, extra={"status": result_status})

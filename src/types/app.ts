@@ -7,6 +7,7 @@ export type NavModuleId =
   | "character"
   | "equipment"
   | "autotask"
+  | "child_session"
   | "optimizer"
   | "gamedata"
   | "logs"

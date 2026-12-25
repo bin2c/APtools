@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use tauri::{http, AppHandle, Manager, State};
 
 static REFRESH: Mutex<()> = Mutex::new(());
-const SCOPES: [&str; 3] = ["character", "equipment", "kibo"];
+const SCOPES: [&str; 5] = ["character", "equipment", "kibo", "mount", "map"];
 
 fn directory(state: &AppState) -> PathBuf {
     state.data_dir.join("wiki-data")
@@ -35,6 +35,12 @@ pub fn get_wiki_data(state: State<'_, AppState>) -> Value {
     if let Some(catalog) = load_json(&dir.join("kibo-catalog.json")) {
         data.insert("kiboCatalog".into(), catalog);
     }
+    if let Some(homestead) = load_json(&dir.join("homestead-kibos.json")) {
+        data.insert("homestead".into(), homestead);
+    }
+    if let Some(mounts) = load_json(&dir.join("mounts.json")) {
+        data.insert("mounts".into(), mounts);
+    }
     Value::Object(data)
 }
 
@@ -58,6 +64,20 @@ pub async fn refresh_wiki_data(app: AppHandle, scope: String) -> Result<Value, S
                 include_str!("../../public/kibo-assets/kibo-catalog.json"),
             )?;
             command.arg("--bundled-kibo").arg(bundled);
+            if let Ok(bundled_home) = crate::runtime_paths::resolve_public_asset_or_write(
+                Some(&app), "homestead-kibos.json",
+                include_str!("../../public/homestead-kibos.json"),
+            ) {
+                command.arg("--bundled-homestead").arg(bundled_home);
+            }
+        }
+        if scope == "kibo" || scope == "mount" {
+            if let Ok(bundled_mounts) = crate::runtime_paths::resolve_public_asset_or_write(
+                Some(&app), "mounts.json",
+                include_str!("../../public/mounts.json"),
+            ) {
+                command.arg("--bundled-mounts").arg(bundled_mounts);
+            }
         }
         #[cfg(windows)]
         {

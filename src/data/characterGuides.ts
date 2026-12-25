@@ -1017,7 +1017,7 @@ export const CHARACTER_GUIDES: CharacterGuide[] = [
     kiboFactorPriority: "奇波因子：超凡 + 大力士 / 暗增益协同",
     materials: {
       elementCrystal: "暗属性微粒 / 结晶",
-      bossMaterialSource: "危机讨伐首领突破材料",
+      bossMaterialSource: "林间的迷梦（往厄残影·双翼之舞） / 危机讨伐首领突破材料",
       sigilDomain: "千锤百炼灵粹副本 + 尤尼（银币）",
       currencyNote: "数据同步自星原档案室（promilia.wiki）",
     },

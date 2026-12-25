@@ -77,11 +77,11 @@ class EggMarker:
                 score = float(np.max(scores, where=np.isfinite(scores), initial=0))
                 if best < score <= 1.001:
                     best = score
-            if best >= .80 or (height <= 17 and best >= .74):
+            if best >= .84 or (height <= 17 and best >= .80):
                 hits.append((best, x+width/2, y+height/2, height))
         unique = []
         for hit in sorted(hits, reverse=True):
-            if hit[0] < .80 and not any(p[0] >= .85 and np.hypot(hit[1]-p[1], hit[2]-p[2]) < 3*hit[3] for p in unique):
+            if hit[0] < .84 and not any(p[0] >= .88 and np.hypot(hit[1]-p[1], hit[2]-p[2]) < 3*hit[3] for p in unique):
                 continue
             if all(np.hypot(hit[1]-p[1], hit[2]-p[2]) > .45*max(hit[3],p[3]) for p in unique):
                 unique.append(hit)
@@ -102,7 +102,7 @@ class EggMarker:
                 if distance < 160:
                     unused.pop(index)
                     matched = True
-            if hit[0] >= .92 or matched:
+            if hit[0] >= .96 or matched:
                 confirmed.append(hit[0])
         if not confirmed:
             return []

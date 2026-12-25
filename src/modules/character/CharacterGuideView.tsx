@@ -212,21 +212,15 @@ export function CharacterGuideView() {
   );
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5 gap-4">
-      {/* Header Row */}
+    <div className="h-full w-full flex flex-col overflow-hidden px-6 py-5 gap-4">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
             <Users size={20} />
           </div>
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-              角色养成助手
-            </h1>
-            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              配装、灵子和奇波编队来自星原档案室，部分资料沿用三测。词条、因子和队伍搭配保留社区参考。
-            </p>
-          </div>
+          <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
+            角色养成
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -470,9 +464,6 @@ export function CharacterGuideView() {
                   </span>
                 ))}
               </div>
-              <p className="text-[11.5px] text-[var(--text-muted)]">
-                不含元素微粒；天赋书与角色经验另计。
-              </p>
             </div>
           );
         })()}
@@ -566,14 +557,9 @@ export function CharacterGuideView() {
               <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5 space-y-3">
                 <div className="flex items-center gap-2">
                   <Gem className="w-4.5 h-4.5 text-[var(--star)]" />
-                  <div>
-                    <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
-                      灵子（毕业与下位）
-                    </h3>
-                    <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                      灵子与武器是两类装备：武器占 1 格，灵子另占 1 格，防具 4 格
-                    </p>
-                  </div>
+                  <h3 className="text-[16px] font-bold text-[var(--text-primary)]">
+                    灵子（毕业与下位）
+                  </h3>
                 </div>
                 <div className="space-y-2.5">
                   {current.sigils.map((sg) => (

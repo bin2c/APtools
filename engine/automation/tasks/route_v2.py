@@ -164,9 +164,14 @@ class RouteV2Support:
         route = task.route
         if not route.is_v2 and getattr(task, "mount_controller", None) is None:
             return True
-        ordered = route.ordered_segments()
-        pos = self.current_segment_pos(ctx)
-        segment = ordered[pos]
+        if hasattr(route, "ordered_segments"):
+            ordered = route.ordered_segments()
+            pos = self.current_segment_pos(ctx)
+            segment = ordered[pos]
+        else:
+            segment = self.current_segment(ctx)
+            ordered = [segment]
+            pos = 0
         key = (task.navigator.rounds_completed, segment.index)
         if ctx.prepared_segment_key == key:
             return True
@@ -212,15 +217,16 @@ class RouteV2Support:
                                         getattr(ctx.pose, "heading_deg", 0.0), task.clock(), 1.0)
                     # After teleporting to a segment's starting beacon, align progress to seg_start
                     # so a stale mid-segment index never triggers route_too_far.
-                    offsets = route.segment_offsets()
-                    seg_start = offsets[pos][0]
-                    task.navigator.index = seg_start
-                    progress = getattr(task.navigator, "progress", None)
-                    if getattr(task, "control_v2", False) and progress is not None:
-                        try:
-                            progress.rollback_to(seg_start)
-                        except Exception:
-                            progress.set_global_edge(seg_start)
+                    if hasattr(route, "segment_offsets"):
+                        offsets = route.segment_offsets()
+                        seg_start = offsets[pos][0]
+                        task.navigator.index = seg_start
+                        progress = getattr(task.navigator, "progress", None)
+                        if getattr(task, "control_v2", False) and progress is not None:
+                            try:
+                                progress.rollback_to(seg_start)
+                            except Exception:
+                                progress.set_global_edge(seg_start)
                     task._emit("segment_teleport", segment=segment.index, beacon=seg_tp, ok=True, stage="done")
         controller = getattr(task, "mount_controller", None)
         is_pure_walk = segment.mode == "walk" and all(s.mode == "walk" for s in ordered)
@@ -279,7 +285,7 @@ class RouteV2Support:
         # Melee combat at segment 10 often carries the player down the cliff onto the valley floor.
         # Skip the upper-ledge waypoints (wp 109..111) directly to join_index=3 (wp 112) so the
         # character walks smoothly along the valley ramp instead of stalling against the cliff face.
-        if (route.id == "xysg_butterfly_shiny" and segment.index == 11 and ctx.pose is not None):
+        if (getattr(route, "id", None) == "xysg_butterfly_shiny" and segment.index == 11 and ctx.pose is not None):
             try:
                 import cv2
                 import numpy as np
@@ -324,9 +330,14 @@ class RouteV2Support:
             self._ensure_flight()
             return
         route = task.route
-        ordered = route.ordered_segments()
-        pos = self.current_segment_pos(ctx)
-        segment = ordered[pos]
+        if hasattr(route, "ordered_segments"):
+            ordered = route.ordered_segments()
+            pos = self.current_segment_pos(ctx)
+            segment = ordered[pos]
+        else:
+            segment = self.current_segment(ctx)
+            ordered = [segment]
+            pos = 0
         if not segment.altitude_events:
             return
         offsets = route.segment_offsets()
@@ -362,9 +373,14 @@ class RouteV2Support:
         if not task.route.is_v2 or ctx.pose is None:
             return None
         route = task.route
-        ordered = route.ordered_segments()
-        pos = self.current_segment_pos(ctx)
-        segment = ordered[pos]
+        if hasattr(route, "ordered_segments"):
+            ordered = route.ordered_segments()
+            pos = self.current_segment_pos(ctx)
+            segment = ordered[pos]
+        else:
+            segment = self.current_segment(ctx)
+            ordered = [segment]
+            pos = 0
         offsets = route.segment_offsets()
         seg_end = offsets[pos][1]
         key = (task.navigator.rounds_completed, segment.index)

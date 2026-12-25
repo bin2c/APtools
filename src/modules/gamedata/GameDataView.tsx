@@ -28,6 +28,7 @@ import { ProbabilityTableView } from "@/modules/gamedata/ProbabilityTableView";
 import { HomesteadPanel } from "@/modules/gamedata/HomesteadPanel";
 import { MountPanel } from "@/modules/gamedata/MountPanel";
 import { MechanicsPanel } from "@/modules/gamedata/MechanicsPanel";
+import { WikiDataUpdateButton } from "@/components/WikiDataUpdateButton";
 
 function openExternal(url: string) {
   const trimmed = (url ?? "").trim();
@@ -114,21 +115,15 @@ export function GameDataView() {
   const showFilter = pageRows > 40;
 
   return (
-    <div className="h-full w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] px-6 py-5 gap-4">
-      {/* 顶部标题 */}
+    <div className="h-full w-full flex flex-col overflow-hidden px-6 py-5 gap-4">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-[var(--bg-active)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent)]">
             <Database size={20} />
           </div>
-          <div>
-            <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-              游戏数据
-            </h1>
-            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-              家园奇波 + 坐骑 + 数值底座（移速公式 / 理论极速排行）+ 韩网官方概率公示
-            </p>
-          </div>
+          <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
+            游戏数据
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -137,12 +132,31 @@ export function GameDataView() {
               抓取于 {data.generatedAt}
             </span>
           )}
+          <WikiDataUpdateButton scope={moduleTab === "mount" ? "mount" : "kibo"} />
+          <button
+            type="button"
+            onClick={() => openExternal("https://bbs.nga.cn/read.php?tid=47985685")}
+            title="NGA《蓝原数据机制导论》(666bj) 原帖讨论"
+            className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[12.5px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ExternalLink size={13} />
+            NGA 机制导论帖
+          </button>
+          <button
+            type="button"
+            onClick={() => openExternal("https://bbs.nga.cn/read.php?tid=48013187")}
+            title="NGA《公测版本全奇波家园能力值评分与天赋细则》原帖讨论"
+            className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[12.5px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ExternalLink size={13} />
+            NGA 家园数据帖
+          </button>
           <button
             type="button"
             onClick={() => openExternal("https://azurpromilia.nexon.com/support/probability")}
-            className="h-9 px-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] text-[13px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[12.5px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <ExternalLink size={14} />
+            <ExternalLink size={13} />
             概率公示官网
           </button>
         </div>
@@ -199,9 +213,6 @@ export function GameDataView() {
             <div className="flex-1 min-w-0">
               <div className="font-semibold text-[var(--text-primary)]">概率数据读取失败</div>
               <div className="text-[var(--text-secondary)] mt-0.5 break-all">{error}</div>
-              <div className="text-[12px] text-[var(--text-muted)] mt-1">
-                数据来自 public/probability.json，可用 tools/fetch_probability.py 重新抓取
-              </div>
             </div>
             <button
               type="button"

@@ -1,0 +1,1642 @@
+"""Native Windows Child Session manager for APtools (zero external apps, no OK-Manager).
+
+Provides:
+- Real OS capability inspection (Windows Pro/Ent/Edu, WTSIsChildSessionsEnabled, mstscax.dll, csc.exe)
+- One-click elevated WTSEnableChildSessions(TRUE)
+- On-demand compilation of ChildSessionHost.cs via built-in .NET 4.x csc.exe
+- Lifecycle control (start / stop / focus / pip / topmost / auto-launch APtools inside active child session)
+- Reliable cross-session process launch by cloning an existing shell token inside the child session
+  (avoids SetTokenInformation(TokenSessionId) which requires LocalSystem SE_TCB_NAME)
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes as ct
+from ctypes import wintypes as wt
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import time
+from typing import Any
+from xml.sax.saxutils import escape as xml_escape
+
+HERE = Path(__file__).resolve().parent
+HOST_CS = HERE / "ChildSessionHost.cs"
+CSC_CANDIDATES = (
+    Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
+    Path(r"C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe"),
+)
+
+# Win32 constants
+PROCESS_QUERY_INFORMATION = 0x0400
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_ASSIGN_PRIMARY = 0x0001
+TOKEN_DUPLICATE = 0x0002
+TOKEN_QUERY = 0x0008
+TOKEN_ADJUST_PRIVILEGES = 0x0020
+MAXIMUM_ALLOWED = 0x02000000
+SECURITY_IMPERSONATION = 2
+TOKEN_PRIMARY = 1
+TOKEN_SESSION_ID = 12
+TOKEN_LINKED_TOKEN = 19
+SE_PRIVILEGE_ENABLED = 0x00000002
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+CREATE_NO_WINDOW = 0x08000000
+NORMAL_PRIORITY_CLASS = 0x00000020
+STARTF_USESHOWWINDOW = 0x00000001
+SW_SHOWNORMAL = 1
+SYS_LAUNCH_TASK_NAME = "APtools_ChildSession_Launch"
+
+
+class WTS_PROCESS_INFOW(ct.Structure):
+    _fields_ = [
+        ("SessionId", wt.DWORD),
+        ("ProcessId", wt.DWORD),
+        ("pProcessName", wt.LPWSTR),
+        ("pUserSid", ct.c_void_p),
+    ]
+
+
+class LUID(ct.Structure):
+    _fields_ = [
+        ("LowPart", wt.DWORD),
+        ("HighPart", wt.LONG),
+    ]
+
+
+class LUID_AND_ATTRIBUTES(ct.Structure):
+    _fields_ = [
+        ("Luid", LUID),
+        ("Attributes", wt.DWORD),
+    ]
+
+
+class TOKEN_PRIVILEGES(ct.Structure):
+    _fields_ = [
+        ("PrivilegeCount", wt.DWORD),
+        ("Privileges", LUID_AND_ATTRIBUTES * 1),
+    ]
+
+
+class STARTUPINFOW(ct.Structure):
+    _fields_ = [
+        ("cb", wt.DWORD),
+        ("lpReserved", wt.LPWSTR),
+        ("lpDesktop", wt.LPWSTR),
+        ("lpTitle", wt.LPWSTR),
+        ("dwX", wt.DWORD),
+        ("dwY", wt.DWORD),
+        ("dwXSize", wt.DWORD),
+        ("dwYSize", wt.DWORD),
+        ("dwXCountChars", wt.DWORD),
+        ("dwYCountChars", wt.DWORD),
+        ("dwFillAttribute", wt.DWORD),
+        ("dwFlags", wt.DWORD),
+        ("wShowWindow", wt.WORD),
+        ("cbReserved2", wt.WORD),
+        ("lpReserved2", ct.c_void_p),
+        ("hStdInput", wt.HANDLE),
+        ("hStdOutput", wt.HANDLE),
+        ("hStdError", wt.HANDLE),
+    ]
+
+
+class PROCESS_INFORMATION(ct.Structure):
+    _fields_ = [
+        ("hProcess", wt.HANDLE),
+        ("hThread", wt.HANDLE),
+        ("dwProcessId", wt.DWORD),
+        ("dwThreadId", wt.DWORD),
+    ]
+
+
+def default_runtime_dir() -> Path:
+    appdata = os.environ.get("APPDATA") or str(Path.home())
+    d = Path(appdata) / "com.aptools.desktop" / "child_session"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _is_admin() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(ct.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _windows_edition() -> str:
+    if sys.platform != "win32":
+        return "Non-Windows"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
+            val, _ = winreg.QueryValueEx(k, "EditionID")
+            return str(val or "")
+    except Exception:
+        return ""
+
+
+def _wts_child_sessions_enabled() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        wts = ct.WinDLL("wtsapi32")
+        flag = ct.c_int(0)
+        if wts.WTSIsChildSessionsEnabled(ct.byref(flag)):
+            return bool(flag.value)
+    except Exception:
+        pass
+    return False
+
+
+def _wts_active_child_session_id() -> int:
+    if sys.platform != "win32":
+        return 0
+    try:
+        wts = ct.WinDLL("wtsapi32")
+        sid = wt.DWORD(0)
+        if wts.WTSGetChildSessionId(ct.byref(sid)):
+            return int(sid.value)
+    except Exception:
+        pass
+    return 0
+
+
+def _pid_alive(pid: int) -> bool:
+    if sys.platform != "win32" or pid <= 0:
+        return False
+    try:
+        k32 = ct.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        k32.OpenProcess.restype = wt.HANDLE
+        k32.GetExitCodeProcess.argtypes = [wt.HANDLE, ct.POINTER(wt.DWORD)]
+        k32.GetExitCodeProcess.restype = wt.BOOL
+        k32.CloseHandle.argtypes = [wt.HANDLE]
+        k32.CloseHandle.restype = wt.BOOL
+        h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not h:
+            return False
+        try:
+            code = wt.DWORD(0)
+            ok = k32.GetExitCodeProcess(h, ct.byref(code))
+            return bool(ok and code.value == 259)  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def _list_session_processes(session_id: int) -> list[tuple[int, str]]:
+    if sys.platform != "win32" or session_id <= 0:
+        return []
+    try:
+        wts = ct.WinDLL("wtsapi32", use_last_error=True)
+        wts.WTSEnumerateProcessesW.argtypes = [
+            wt.HANDLE,
+            wt.DWORD,
+            wt.DWORD,
+            ct.POINTER(ct.POINTER(WTS_PROCESS_INFOW)),
+            ct.POINTER(wt.DWORD),
+        ]
+        wts.WTSEnumerateProcessesW.restype = wt.BOOL
+        wts.WTSFreeMemory.argtypes = [ct.c_void_p]
+        wts.WTSFreeMemory.restype = None
+
+        p_info = ct.POINTER(WTS_PROCESS_INFOW)()
+        count = wt.DWORD(0)
+        if not wts.WTSEnumerateProcessesW(None, 0, 1, ct.byref(p_info), ct.byref(count)):
+            return []
+        try:
+            out: list[tuple[int, str]] = []
+            for i in range(int(count.value)):
+                item = p_info[i]
+                if int(item.SessionId) == int(session_id):
+                    out.append((int(item.ProcessId), str(item.pProcessName or "")))
+            return out
+        finally:
+            wts.WTSFreeMemory(p_info)
+    except Exception:
+        return []
+
+
+def _find_session_shell_pids(session_id: int) -> list[int]:
+    procs = _list_session_processes(session_id)
+    preferred = (
+        "explorer.exe",
+        "sihost.exe",
+        "ctfmon.exe",
+        "taskhostw.exe",
+        "shellexperiencehost.exe",
+        "runtimebroker.exe",
+    )
+    by_name: dict[str, list[int]] = {}
+    for pid, name in procs:
+        low = name.lower()
+        by_name.setdefault(low, []).append(pid)
+    ordered: list[int] = []
+    for name in preferred:
+        ordered.extend(by_name.get(name, []))
+    return ordered
+
+
+def _is_aptools_running_in_session(session_id: int) -> bool:
+    if session_id <= 0:
+        return False
+    for _pid, name in _list_session_processes(session_id):
+        low = name.lower()
+        if low in ("aptools.exe", "azpr-tools.exe"):
+            return True
+    return False
+
+
+def _is_game_running_in_session(session_id: int) -> bool:
+    if session_id <= 0:
+        return False
+    for _pid, name in _list_session_processes(session_id):
+        low = name.lower()
+        if "azurpromilia" in low or "promilia" in low:
+            return True
+    return False
+
+
+def _current_process_session_id() -> int:
+    if sys.platform != "win32":
+        return 0
+    try:
+        k32 = ct.WinDLL("kernel32", use_last_error=True)
+        sid = wt.DWORD(0)
+        if k32.ProcessIdToSessionId(wt.DWORD(os.getpid()), ct.byref(sid)):
+            return int(sid.value)
+    except Exception:
+        pass
+    return 0
+
+
+def _append_event_log(
+    runtime_dir: Path,
+    message: str,
+    level: str = "info",
+    source: str = "子会话",
+) -> None:
+    try:
+        runtime_dir.mkdir(parents=True, exist_ok=True)
+        log_path = runtime_dir / "events.log"
+        now = time.time()
+        entry = {
+            "ts": now,
+            "time": datetime.fromtimestamp(now).strftime("%H:%M:%S"),
+            "source": str(source or "子会话"),
+            "level": level,
+            "message": str(message),
+        }
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _query_service_state(service_name: str) -> tuple[bool, str, str]:
+    """Return (healthy, start_type, state_label) for a Windows service."""
+    if sys.platform != "win32":
+        return False, "unknown", "不支持"
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    start_type = "unknown"
+    state_label = "未知"
+    try:
+        qc = subprocess.run(
+            ["sc.exe", "qc", service_name],
+            capture_output=True,
+            text=True,
+            encoding="mbcs",
+            errors="ignore",
+            creationflags=creationflags,
+        )
+        out_qc = (qc.stdout or "") + "\n" + (qc.stderr or "")
+        m_start = re.search(r"START_TYPE\s*:\s*\d+\s+(\w+)", out_qc)
+        if m_start:
+            start_type = m_start.group(1).upper()
+        q = subprocess.run(
+            ["sc.exe", "query", service_name],
+            capture_output=True,
+            text=True,
+            encoding="mbcs",
+            errors="ignore",
+            creationflags=creationflags,
+        )
+        out_q = (q.stdout or "") + "\n" + (q.stderr or "")
+        if "RUNNING" in out_q:
+            state_label = "运行中"
+        elif "STOPPED" in out_q:
+            state_label = "已停止"
+        elif "START_PENDING" in out_q:
+            state_label = "启动中"
+        if start_type == "DISABLED":
+            return False, start_type, "已禁用"
+        healthy = (state_label == "运行中") or (service_name == "TermService" and start_type in ("DEMAND_START", "AUTO_START"))
+        return healthy, start_type, state_label
+    except Exception:
+        return False, start_type, "检测失败"
+
+
+def _detect_rdp_wrapper_conflict() -> bool:
+    if sys.platform != "win32":
+        return False
+    candidates = (
+        Path(r"C:\Program Files\RDP Wrapper\rdpwrap.dll"),
+        Path(r"C:\Windows\System32\rdpwrap.dll"),
+    )
+    if any(p.is_file() for p in candidates):
+        return True
+    try:
+        import winreg
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Services\TermService\Parameters",
+        ) as k:
+            dll_val, _ = winreg.QueryValueEx(k, "ServiceDll")
+            if "rdpwrap" in str(dll_val or "").lower():
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def diagnose_environment(runtime_dir: Path | None = None) -> dict[str, Any]:
+    """Deep environment check (matching OK-Manager diagnostics)."""
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    checks: list[dict[str, Any]] = []
+
+    checks.append({
+        "id": "edition",
+        "label": "系统版本",
+        "ok": bool(st["supportedEdition"]),
+        "detail": st["edition"] if st["supportedEdition"] else f"{st['edition']}（需专业版/企业版）",
+        "fixable": False,
+    })
+
+    checks.append({
+        "id": "admin",
+        "label": "管理员权限",
+        "ok": bool(st["isAdmin"]),
+        "detail": "已提权" if st["isAdmin"] else "未以管理员运行",
+        "fixable": False,
+    })
+
+    checks.append({
+        "id": "child_enabled",
+        "label": "子会话权限",
+        "ok": bool(st["childSessionsEnabled"]),
+        "detail": "已启用" if st["childSessionsEnabled"] else "未启用",
+        "fixable": not bool(st["childSessionsEnabled"]),
+    })
+
+    ts_ok, ts_start, ts_state = _query_service_state("TermService")
+    checks.append({
+        "id": "termservice",
+        "label": "远程桌面服务",
+        "ok": ts_ok,
+        "detail": ts_state if ts_start != "DISABLED" else "已禁用",
+        "fixable": not ts_ok,
+    })
+
+    sch_ok, sch_start, sch_state = _query_service_state("Schedule")
+    checks.append({
+        "id": "schedule",
+        "label": "计划任务服务",
+        "ok": sch_ok,
+        "detail": sch_state if sch_start != "DISABLED" else "已禁用",
+        "fixable": not sch_ok,
+    })
+
+    rdp_ok = bool(st["mstscaxAvailable"] and st["cscAvailable"])
+    checks.append({
+        "id": "rdp_components",
+        "label": "RDP 与宿主组件",
+        "ok": rdp_ok,
+        "detail": "就绪" if rdp_ok else "缺少 mstscax 或 .NET",
+        "fixable": False,
+    })
+
+    has_conflict = _detect_rdp_wrapper_conflict()
+    checks.append({
+        "id": "rdp_wrapper",
+        "label": "RDP 冲突检测",
+        "ok": not has_conflict,
+        "detail": "无冲突" if not has_conflict else "检测到 RDP Wrapper",
+        "fixable": False,
+    })
+
+    passed = sum(1 for c in checks if c["ok"])
+    fixable_count = sum(1 for c in checks if not c["ok"] and c["fixable"])
+    return {
+        "ok": passed == len(checks),
+        "passed": passed,
+        "total": len(checks),
+        "fixableCount": fixable_count,
+        "checks": checks,
+        "status": st,
+        "repairedActions": [],
+    }
+
+
+def repair_environment(runtime_dir: Path | None = None) -> dict[str, Any]:
+    """One-click repair of Windows Child Session prerequisites."""
+    rdir = runtime_dir or default_runtime_dir()
+    if sys.platform != "win32":
+        raise RuntimeError("仅支持 Windows")
+
+    if not _is_admin():
+        script = str(Path(__file__).resolve())
+        res = ct.windll.shell32.ShellExecuteW(None, "runas", sys.executable, f'-X utf8 "{script}" repair', None, 0)
+        if res <= 32:
+            raise RuntimeError("已取消或未能获取管理员权限")
+        time.sleep(1.5)
+        diag = diagnose_environment(rdir)
+        diag["repairedActions"] = ["已通过管理员权限执行一键修复"]
+        return diag
+
+    repaired: list[str] = []
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    # 1. Enable Windows Child Sessions
+    if not _wts_child_sessions_enabled():
+        wts = ct.WinDLL("wtsapi32", use_last_error=True)
+        if wts.WTSEnableChildSessions(True):
+            repaired.append("已启用 Windows 子会话权限")
+
+    # 2. Ensure TermService (Remote Desktop Services) is enabled & running
+    ts_ok, ts_start, ts_state = _query_service_state("TermService")
+    if not ts_ok or ts_start == "DISABLED" or ts_state != "运行中":
+        subprocess.run(["sc.exe", "config", "TermService", "start=", "demand"], capture_output=True, creationflags=creationflags)
+        subprocess.run(["sc.exe", "start", "TermService"], capture_output=True, creationflags=creationflags)
+        repaired.append("已恢复远程桌面服务 (TermService)")
+
+    # 3. Ensure Task Scheduler service is running
+    sch_ok, sch_start, sch_state = _query_service_state("Schedule")
+    if not sch_ok or sch_start == "DISABLED" or sch_state != "运行中":
+        subprocess.run(["sc.exe", "config", "Schedule", "start=", "auto"], capture_output=True, creationflags=creationflags)
+        subprocess.run(["sc.exe", "start", "Schedule"], capture_output=True, creationflags=creationflags)
+        repaired.append("已恢复计划任务服务 (Schedule)")
+
+    # 4. Clean up any stale temporary launch task or dead status file
+    subprocess.run(["schtasks.exe", "/Delete", "/F", "/TN", SYS_LAUNCH_TASK_NAME], capture_output=True, creationflags=creationflags)
+    st = inspect_status(rdir)
+    if not st["hostRunning"]:
+        for fname in ("status.json", "cmd.txt"):
+            p = rdir / fname
+            if p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+        repaired.append("已清理残留状态文件")
+
+    # 5. Verify/compile ChildSessionHost.exe
+    try:
+        ensure_host_exe(rdir)
+        repaired.append("已校验子会话宿主程序")
+    except Exception as exc:
+        repaired.append(f"宿主编译失败：{exc}")
+
+    _append_event_log(rdir, "一键修复完成：" + "；".join(repaired))
+    diag = diagnose_environment(rdir)
+    diag["repairedActions"] = repaired
+    return diag
+
+
+def _tail_lines(path: Path, max_lines: int = 80, max_bytes: int = 131072) -> list[str]:
+    if not path.is_file():
+        return []
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+            raw = fh.read()
+        text = raw.decode("utf-8", errors="ignore")
+        lines = text.splitlines()
+        if size > max_bytes and lines:
+            lines = lines[1:]
+        return lines[-max_lines:]
+    except Exception:
+        return []
+
+
+def _parse_ts_prefix(line: str) -> tuple[float, str, str]:
+    m = re.match(r"^\[(\d{4}-\d{2}-\d{2}\s+(\d{2}:\d{2}:\d{2}))\]\s*(.*)$", line.strip())
+    if not m:
+        return 0.0, "", line.strip()
+    try:
+        dt = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
+        return dt.timestamp(), m.group(2), m.group(3)
+    except Exception:
+        return 0.0, m.group(2), m.group(3)
+
+
+def read_background_logs(runtime_dir: Path | None = None, limit: int = 80) -> dict[str, Any]:
+    """Aggregate live background task & child-session logs so users can monitor without opening PiP."""
+    rdir = runtime_dir or default_runtime_dir()
+    base_dir = rdir.parent  # %APPDATA%\com.aptools.desktop
+    st = inspect_status(rdir)
+    sid = int(st.get("activeChildSessionId") or 0)
+
+    game_running = _is_game_running_in_session(sid) if sid > 0 else False
+    aptools_running = bool(st.get("aptoolsRunningInChild"))
+    py_workers = 0
+    if sid > 0:
+        for _pid, name in _list_session_processes(sid):
+            if name.lower() == "python.exe":
+                py_workers += 1
+
+    entries: list[dict[str, Any]] = []
+
+    # 1. Child Session lifecycle events
+    for raw in _tail_lines(rdir / "events.log", max_lines=60):
+        try:
+            obj = json.loads(raw)
+            if isinstance(obj, dict) and obj.get("message"):
+                entries.append({
+                    "ts": float(obj.get("ts") or 0),
+                    "time": str(obj.get("time") or ""),
+                    "source": str(obj.get("source") or "子会话"),
+                    "level": str(obj.get("level") or "info"),
+                    "message": str(obj.get("message")),
+                })
+        except Exception:
+            continue
+
+    # 2. Newest automation_logs/*.jsonl (auto-route / shiny)
+    auto_dir = base_dir / "automation_logs"
+    if auto_dir.is_dir():
+        jsonl_files = sorted(
+            (p for p in auto_dir.glob("*.jsonl") if not p.name.endswith(".events.jsonl")),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if jsonl_files:
+            newest = jsonl_files[0]
+            for raw in _tail_lines(newest, max_lines=120):
+                try:
+                    obj = json.loads(raw)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                ev = str(obj.get("ev") or obj.get("phase") or "")
+                if ev in ("flight_input", "move_input", "heartbeat"):
+                    continue
+                msg = str(obj.get("message") or "").strip()
+                if not msg:
+                    continue
+                wp = obj.get("waypoint")
+                total_wp = obj.get("totalWaypoints")
+                if wp is not None and total_wp:
+                    msg = f"{msg} · 路点 {wp}/{total_wp}"
+                ts = float(obj.get("ts") or newest.stat().st_mtime)
+                level = str(obj.get("level") or "info")
+                entries.append({
+                    "ts": ts,
+                    "time": datetime.fromtimestamp(ts).strftime("%H:%M:%S") if ts > 0 else "",
+                    "source": "自动跑图",
+                    "level": level if level in ("info", "warn", "error") else "info",
+                    "message": msg,
+                })
+
+    # 3. Plain-text task logs (auto_boss, codex_scan, star_watcher)
+    for fname, src_label in (
+        ("auto_boss.log", "Boss/任务"),
+        ("codex_scan.log", "图鉴扫描"),
+        ("star_watcher.log", "星彩监控"),
+    ):
+        fpath = base_dir / fname
+        if not fpath.is_file():
+            continue
+        fallback_ts = fpath.stat().st_mtime
+        for raw in _tail_lines(fpath, max_lines=30):
+            ts, tstr, body = _parse_ts_prefix(raw)
+            if not body:
+                continue
+            if ts <= 0:
+                ts = fallback_ts
+                tstr = datetime.fromtimestamp(ts).strftime("%H:%M:%S")
+            low = body.lower()
+            lvl = "error" if ("error" in low or "失败" in body or "异常" in body) else "warn" if ("warn" in low or "警告" in body or "跳过" in body) else "info"
+            entries.append({
+                "ts": ts,
+                "time": tstr,
+                "source": src_label,
+                "level": lvl,
+                "message": body[:240],
+            })
+
+    # Deduplicate consecutive identical messages and keep newest N ordered oldest->newest
+    entries.sort(key=lambda e: e["ts"])
+    deduped: list[dict[str, Any]] = []
+    for item in entries:
+        if deduped and deduped[-1]["message"] == item["message"] and deduped[-1]["source"] == item["source"] and abs(deduped[-1]["ts"] - item["ts"]) < 2.0:
+            continue
+        deduped.append(item)
+    trimmed = deduped[-max(10, min(200, int(limit))):]
+
+    last_active_ts = trimmed[-1]["ts"] if trimmed else 0.0
+    seconds_ago = int(max(0, time.time() - last_active_ts)) if last_active_ts > 0 else -1
+    return {
+        "sessionId": sid,
+        "hostRunning": bool(st["hostRunning"]),
+        "connected": bool(st["connected"]),
+        "gameRunningInChild": game_running,
+        "aptoolsRunningInChild": aptools_running,
+        "activePythonWorkers": py_workers,
+        "lastActivitySecondsAgo": seconds_ago,
+        "entries": trimmed,
+    }
+
+
+def _enable_privileges(names: tuple[str, ...]) -> None:
+    if sys.platform != "win32":
+        return
+    try:
+        k32 = ct.WinDLL("kernel32", use_last_error=True)
+        adv = ct.WinDLL("advapi32", use_last_error=True)
+        k32.GetCurrentProcess.restype = wt.HANDLE
+        k32.CloseHandle.argtypes = [wt.HANDLE]
+        adv.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ct.POINTER(wt.HANDLE)]
+        adv.OpenProcessToken.restype = wt.BOOL
+        adv.LookupPrivilegeValueW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ct.POINTER(LUID)]
+        adv.LookupPrivilegeValueW.restype = wt.BOOL
+        adv.AdjustTokenPrivileges.argtypes = [
+            wt.HANDLE,
+            wt.BOOL,
+            ct.c_void_p,
+            wt.DWORD,
+            ct.c_void_p,
+            ct.c_void_p,
+        ]
+        adv.AdjustTokenPrivileges.restype = wt.BOOL
+
+        htok = wt.HANDLE()
+        if not adv.OpenProcessToken(
+            k32.GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            ct.byref(htok),
+        ):
+            return
+        try:
+            for priv in names:
+                luid = LUID()
+                if adv.LookupPrivilegeValueW(None, priv, ct.byref(luid)):
+                    tp = TOKEN_PRIVILEGES()
+                    tp.PrivilegeCount = 1
+                    tp.Privileges[0].Luid = luid
+                    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+                    adv.AdjustTokenPrivileges(htok, False, ct.byref(tp), 0, None, None)
+        finally:
+            k32.CloseHandle(htok)
+    except Exception:
+        pass
+
+
+def _find_csc() -> Path | None:
+    for p in CSC_CANDIDATES:
+        if p.is_file():
+            return p
+    return None
+
+
+def ensure_host_exe(runtime_dir: Path | None = None) -> Path:
+    """Compile ChildSessionHost.cs once using Windows built-in .NET 4.x csc.exe."""
+    rdir = runtime_dir or default_runtime_dir()
+    bin_dir = rdir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    exe_path = bin_dir / "APtoolsChildSession.exe"
+    hash_path = bin_dir / "APtoolsChildSession.sha256"
+
+    if not HOST_CS.is_file():
+        raise FileNotFoundError(f"未找到子会话宿主源码：{HOST_CS}")
+    src_hash = hashlib.sha256(HOST_CS.read_bytes()).hexdigest()
+    if exe_path.is_file() and hash_path.is_file():
+        if hash_path.read_text(encoding="utf-8").strip() == src_hash:
+            return exe_path
+
+    csc = _find_csc()
+    if csc is None:
+        raise RuntimeError("未找到系统内置 .NET Framework 4.x 编译器 (csc.exe)")
+
+    cmd = [
+        str(csc),
+        "/nologo",
+        "/optimize+",
+        "/target:winexe",
+        "/platform:x64",
+        f"/out:{exe_path}",
+        "/r:System.dll",
+        "/r:System.Drawing.dll",
+        "/r:System.Windows.Forms.dll",
+        "/r:Microsoft.CSharp.dll",
+        "/r:System.Core.dll",
+        str(HOST_CS),
+    ]
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.run(cmd, capture_output=True, text=True, creationflags=creationflags)
+    if proc.returncode != 0 or not exe_path.is_file():
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"编译子会话宿主失败：{detail[:400]}")
+
+    hash_path.write_text(src_hash, encoding="utf-8")
+    return exe_path
+
+
+def _read_host_status(runtime_dir: Path) -> dict[str, Any]:
+    sf = runtime_dir / "status.json"
+    if not sf.is_file():
+        return {}
+    try:
+        data = json.loads(sf.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return {}
+        pid = int(data.get("pid") or 0)
+        if not _pid_alive(pid):
+            return {}
+        return data
+    except Exception:
+        return {}
+
+
+def inspect_status(runtime_dir: Path | None = None) -> dict[str, Any]:
+    rdir = runtime_dir or default_runtime_dir()
+    edition = _windows_edition()
+    supported = edition.lower() not in ("core", "coren", "corecountryspecific", "coresinglelanguage", "home")
+    mstscax = Path(r"C:\Windows\System32\mstscax.dll").is_file()
+    csc_ok = _find_csc() is not None
+    enabled = _wts_child_sessions_enabled()
+    active_sid = _wts_active_child_session_id()
+    cur_sid = _current_process_session_id()
+    host = _read_host_status(rdir)
+    host_running = bool(host.get("running")) and _pid_alive(int(host.get("pid") or 0))
+    connected = bool(host.get("connected")) and host_running
+    sid = int(host.get("sessionId") or active_sid or 0)
+    in_child = bool(cur_sid > 0 and active_sid > 0 and cur_sid == active_sid)
+    return {
+        "osLabel": f"Windows {platform.release()} ({platform.version()})" if sys.platform == "win32" else platform.platform(),
+        "edition": edition or "Unknown",
+        "supportedEdition": bool(supported and sys.platform == "win32"),
+        "isAdmin": _is_admin(),
+        "childSessionsEnabled": enabled,
+        "mstscaxAvailable": mstscax,
+        "cscAvailable": csc_ok,
+        "activeChildSessionId": sid,
+        "currentSessionId": cur_sid,
+        "runningInChildSession": in_child,
+        "hostRunning": host_running,
+        "connected": connected,
+        "hostPid": int(host.get("pid") or 0) if host_running else 0,
+        "hostHwnd": int(host.get("hwnd") or 0) if host_running else 0,
+        "width": int(host.get("width") or 1920),
+        "height": int(host.get("height") or 1080),
+        "pip": bool(host.get("pip")) if host_running else False,
+        "topmost": bool(host.get("topmost")) if host_running else False,
+        "readonly": bool(host.get("readonly")) if host_running else False,
+        "fullscreen": bool(host.get("fullscreen")) if host_running else False,
+        "aptoolsRunningInChild": _is_aptools_running_in_session(sid) if sid > 0 else False,
+        "state": str(host.get("state") or ("未启动" if not host_running else "连接中")),
+        "error": str(host.get("error") or ""),
+    }
+
+
+def enable_child_sessions() -> dict[str, Any]:
+    if sys.platform != "win32":
+        raise RuntimeError("仅支持 Windows")
+    if _wts_child_sessions_enabled():
+        return inspect_status()
+    if _is_admin():
+        wts = ct.WinDLL("wtsapi32", use_last_error=True)
+        if not wts.WTSEnableChildSessions(True):
+            raise RuntimeError(f"WTSEnableChildSessions 失败 error={ct.get_last_error()}")
+        return inspect_status()
+    code = "import ctypes; ctypes.WinDLL('wtsapi32').WTSEnableChildSessions(True)"
+    res = ct.windll.shell32.ShellExecuteW(None, "runas", sys.executable, f'-c "{code}"', None, 0)
+    if res <= 32:
+        raise RuntimeError("已取消或未能获取管理员权限")
+    for _ in range(25):
+        time.sleep(0.2)
+        if _wts_child_sessions_enabled():
+            break
+    return inspect_status()
+
+
+def _resolve_work_dir(target_exe: str) -> str:
+    p = Path(target_exe)
+    # Dev mode: .../src-tauri/target/debug/aptools.exe -> use repo root so engine/ resolves
+    if p.name.lower() == "aptools.exe" and len(p.parents) >= 4:
+        if p.parent.name.lower() in ("debug", "release") and p.parent.parent.name.lower() == "target":
+            repo_root = p.parents[3]
+            if (repo_root / "engine").is_dir():
+                return str(repo_root)
+    return str(p.parent) if p.parent.is_dir() else os.getcwd()
+
+
+def _build_sys_launch_task_xml(python_exe: str, script_path: str, req_path: str) -> str:
+    """Build locale-independent Task Scheduler XML running as NT AUTHORITY\\SYSTEM (S-1-5-18)."""
+    cmd = xml_escape(python_exe)
+    args = xml_escape(f'-X utf8 "{script_path}" _sys_launch --req "{req_path}"')
+    return (
+        '<?xml version="1.0" encoding="UTF-16"?>\n'
+        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
+        "  <RegistrationInfo>\n"
+        "    <Description>APtools Child Session Launcher</Description>\n"
+        "  </RegistrationInfo>\n"
+        "  <Triggers />\n"
+        "  <Principals>\n"
+        '    <Principal id="Author">\n'
+        "      <UserId>S-1-5-18</UserId>\n"
+        "      <RunLevel>HighestAvailable</RunLevel>\n"
+        "    </Principal>\n"
+        "  </Principals>\n"
+        "  <Settings>\n"
+        "    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>\n"
+        "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n"
+        "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n"
+        "    <AllowHardTerminate>true</AllowHardTerminate>\n"
+        "    <StartWhenAvailable>false</StartWhenAvailable>\n"
+        "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>\n"
+        "    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>\n"
+        "    <Enabled>true</Enabled>\n"
+        "    <Hidden>true</Hidden>\n"
+        "  </Settings>\n"
+        "  <Actions Context=\"Author\">\n"
+        "    <Exec>\n"
+        f"      <Command>{cmd}</Command>\n"
+        f"      <Arguments>{args}</Arguments>\n"
+        "    </Exec>\n"
+        "  </Actions>\n"
+        "</Task>\n"
+    )
+
+
+def _sys_spawn_in_session(
+    session_id: int,
+    target_exe: str,
+    args: str = "",
+    work_dir: str = "",
+    prefer_elevated: bool = True,
+    no_window: bool = False,
+) -> int:
+    """Run inside Session 0 as NT AUTHORITY\\SYSTEM (same mechanism as OK-Manager).
+
+    Uses WTSQueryUserToken(session_id) -> optional TokenLinkedToken (for elevated Admin
+    inside Child Session) -> DuplicateTokenEx -> CreateEnvironmentBlock -> CreateProcessAsUserW
+    with lpDesktop = 'winsta0\\\\default'. Calling CreateProcessAsUserW from Session 0 SYSTEM
+    binds the new GUI process to session_id's own WinSta0\\Default (never 0xc0000142).
+    """
+    _enable_privileges((
+        "SeTcbPrivilege",
+        "SeAssignPrimaryTokenPrivilege",
+        "SeIncreaseQuotaPrivilege",
+        "SeImpersonatePrivilege",
+        "SeDebugPrivilege",
+    ))
+
+    k32 = ct.WinDLL("kernel32", use_last_error=True)
+    wts = ct.WinDLL("wtsapi32", use_last_error=True)
+    adv = ct.WinDLL("advapi32", use_last_error=True)
+    uenv = ct.WinDLL("userenv", use_last_error=True)
+
+    k32.CloseHandle.argtypes = [wt.HANDLE]
+    k32.CloseHandle.restype = wt.BOOL
+
+    wts.WTSQueryUserToken.argtypes = [wt.DWORD, ct.POINTER(wt.HANDLE)]
+    wts.WTSQueryUserToken.restype = wt.BOOL
+
+    adv.GetTokenInformation.argtypes = [
+        wt.HANDLE,
+        wt.DWORD,
+        ct.c_void_p,
+        wt.DWORD,
+        ct.POINTER(wt.DWORD),
+    ]
+    adv.GetTokenInformation.restype = wt.BOOL
+    adv.SetTokenInformation.argtypes = [wt.HANDLE, wt.DWORD, ct.c_void_p, wt.DWORD]
+    adv.SetTokenInformation.restype = wt.BOOL
+    adv.DuplicateTokenEx.argtypes = [
+        wt.HANDLE,
+        wt.DWORD,
+        ct.c_void_p,
+        wt.DWORD,
+        wt.DWORD,
+        ct.POINTER(wt.HANDLE),
+    ]
+    adv.DuplicateTokenEx.restype = wt.BOOL
+    adv.CreateProcessAsUserW.argtypes = [
+        wt.HANDLE,
+        wt.LPCWSTR,
+        wt.LPWSTR,
+        ct.c_void_p,
+        ct.c_void_p,
+        wt.BOOL,
+        wt.DWORD,
+        ct.c_void_p,
+        wt.LPCWSTR,
+        ct.POINTER(STARTUPINFOW),
+        ct.POINTER(PROCESS_INFORMATION),
+    ]
+    adv.CreateProcessAsUserW.restype = wt.BOOL
+
+    uenv.CreateEnvironmentBlock.argtypes = [ct.POINTER(ct.c_void_p), wt.HANDLE, wt.BOOL]
+    uenv.CreateEnvironmentBlock.restype = wt.BOOL
+    uenv.DestroyEnvironmentBlock.argtypes = [ct.c_void_p]
+    uenv.DestroyEnvironmentBlock.restype = wt.BOOL
+
+    user_tok = wt.HANDLE()
+    if not wts.WTSQueryUserToken(wt.DWORD(session_id), ct.byref(user_tok)):
+        raise RuntimeError(f"WTSQueryUserToken(session={session_id}) 失败 error={ct.get_last_error()}")
+
+    linked = wt.HANDLE()
+    try:
+        candidates: list[wt.HANDLE] = []
+        ret_len = wt.DWORD(0)
+        if prefer_elevated and adv.GetTokenInformation(
+            user_tok,
+            TOKEN_LINKED_TOKEN,
+            ct.byref(linked),
+            ct.sizeof(linked),
+            ct.byref(ret_len),
+        ) and linked.value:
+            candidates.append(linked)
+        candidates.append(user_tok)
+
+        resolved_wd = work_dir or _resolve_work_dir(target_exe)
+        cmd_str = f'"{target_exe}"' + (f" {args.strip()}" if args.strip() else "")
+        last_err = 0
+
+        for base_tok in candidates:
+            dup = wt.HANDLE()
+            if not adv.DuplicateTokenEx(
+                base_tok,
+                MAXIMUM_ALLOWED,
+                None,
+                SECURITY_IMPERSONATION,
+                TOKEN_PRIMARY,
+                ct.byref(dup),
+            ):
+                last_err = ct.get_last_error()
+                continue
+
+            try:
+                tok_sid = wt.DWORD(0)
+                sid_len = wt.DWORD(0)
+                if adv.GetTokenInformation(dup, TOKEN_SESSION_ID, ct.byref(tok_sid), 4, ct.byref(sid_len)):
+                    if int(tok_sid.value) != int(session_id):
+                        target_sid = wt.DWORD(session_id)
+                        adv.SetTokenInformation(dup, TOKEN_SESSION_ID, ct.byref(target_sid), 4)
+
+                env_block = ct.c_void_p()
+                has_env = bool(uenv.CreateEnvironmentBlock(ct.byref(env_block), dup, False))
+                try:
+                    si = STARTUPINFOW()
+                    si.cb = ct.sizeof(STARTUPINFOW)
+                    si.lpDesktop = "winsta0\\default"
+                    si.dwFlags = STARTF_USESHOWWINDOW
+                    si.wShowWindow = SW_SHOWNORMAL
+                    pi = PROCESS_INFORMATION()
+                    cmd_buf = ct.create_unicode_buffer(cmd_str)
+                    flags = (
+                        NORMAL_PRIORITY_CLASS
+                        | (CREATE_UNICODE_ENVIRONMENT if has_env else 0)
+                        | (CREATE_NO_WINDOW if no_window else 0)
+                    )
+
+                    ok = adv.CreateProcessAsUserW(
+                        dup,
+                        None,
+                        cmd_buf,
+                        None,
+                        None,
+                        False,
+                        flags,
+                        env_block if has_env else None,
+                        resolved_wd,
+                        ct.byref(si),
+                        ct.byref(pi),
+                    )
+                    if ok:
+                        new_pid = int(pi.dwProcessId)
+                        if pi.hThread:
+                            k32.CloseHandle(pi.hThread)
+                        if pi.hProcess:
+                            k32.CloseHandle(pi.hProcess)
+                        return new_pid
+                    last_err = ct.get_last_error()
+                finally:
+                    if has_env and env_block:
+                        uenv.DestroyEnvironmentBlock(env_block)
+            finally:
+                k32.CloseHandle(dup)
+
+        raise RuntimeError(f"CreateProcessAsUserW(session={session_id}) 失败 error={last_err}")
+    finally:
+        if linked.value:
+            k32.CloseHandle(linked)
+        k32.CloseHandle(user_tok)
+
+
+def _handle_sys_launch(req_path_str: str) -> dict[str, Any]:
+    req_path = Path(req_path_str)
+    res_path = req_path.with_name(req_path.stem + "_res.json")
+    try:
+        req = json.loads(req_path.read_text(encoding="utf-8"))
+        pid = _sys_spawn_in_session(
+            session_id=int(req["sessionId"]),
+            target_exe=str(req["exe"]),
+            args=str(req.get("args") or ""),
+            work_dir=str(req.get("workDir") or ""),
+            prefer_elevated=bool(req.get("preferElevated", True)),
+            no_window=bool(req.get("noWindow", False)),
+        )
+        out = {"ok": True, "pid": pid}
+    except Exception as exc:
+        out = {"ok": False, "error": str(exc)}
+    try:
+        res_path.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return out
+
+
+def _launch_via_system_task(
+    session_id: int,
+    target_exe: str,
+    args: str,
+    runtime_dir: Path,
+    no_window: bool = False,
+) -> int:
+    """Trigger a one-shot NT AUTHORITY\\SYSTEM Task Scheduler job to spawn into session_id cleanly."""
+    req_path = runtime_dir / "sys_launch_req.json"
+    res_path = runtime_dir / "sys_launch_req_res.json"
+    xml_path = runtime_dir / "sys_launch_task.xml"
+    for p in (res_path, xml_path):
+        try:
+            if p.exists():
+                p.unlink()
+        except OSError:
+            pass
+
+    req_payload = {
+        "sessionId": int(session_id),
+        "exe": target_exe,
+        "args": args,
+        "workDir": _resolve_work_dir(target_exe),
+        "preferElevated": True,
+        "noWindow": bool(no_window),
+    }
+    req_path.write_text(json.dumps(req_payload, ensure_ascii=False), encoding="utf-8")
+
+    xml_text = _build_sys_launch_task_xml(
+        sys.executable,
+        str(Path(__file__).resolve()),
+        str(req_path),
+    )
+    xml_path.write_bytes(xml_text.encode("utf-16"))
+
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        c_proc = subprocess.run(
+            ["schtasks.exe", "/Create", "/F", "/TN", SYS_LAUNCH_TASK_NAME, "/XML", str(xml_path)],
+            capture_output=True,
+            text=True,
+            encoding="mbcs",
+            errors="ignore",
+            creationflags=creationflags,
+        )
+        if c_proc.returncode != 0:
+            detail = (c_proc.stderr or c_proc.stdout or "").strip()
+            raise RuntimeError(f"创建子会话拉起任务失败：{detail[:240]}")
+
+        r_proc = subprocess.run(
+            ["schtasks.exe", "/Run", "/TN", SYS_LAUNCH_TASK_NAME],
+            capture_output=True,
+            text=True,
+            encoding="mbcs",
+            errors="ignore",
+            creationflags=creationflags,
+        )
+        if r_proc.returncode != 0:
+            detail = (r_proc.stderr or r_proc.stdout or "").strip()
+            raise RuntimeError(f"触发子会话拉起任务失败：{detail[:240]}")
+
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            if res_path.is_file():
+                try:
+                    data = json.loads(res_path.read_text(encoding="utf-8"))
+                    if data.get("ok"):
+                        return int(data.get("pid") or 0)
+                    raise RuntimeError(str(data.get("error") or "子会话启动程序失败"))
+                except json.JSONDecodeError:
+                    pass
+            time.sleep(0.15)
+        raise RuntimeError("等待子会话启动程序超时")
+    finally:
+        try:
+            subprocess.run(
+                ["schtasks.exe", "/Delete", "/F", "/TN", SYS_LAUNCH_TASK_NAME],
+                capture_output=True,
+                creationflags=creationflags,
+            )
+        except Exception:
+            pass
+
+
+def _run_in_session_action(action: str) -> dict[str, Any]:
+    """Executes INSIDE the Child Session desktop (WinSta0\\Default) to unlock cursor or pop APtools."""
+    u32 = ct.WinDLL("user32", use_last_error=True)
+    k32 = ct.WinDLL("kernel32", use_last_error=True)
+    u32.ClipCursor.argtypes = [ct.c_void_p]
+    u32.ClipCursor.restype = wt.BOOL
+    u32.ShowCursor.argtypes = [wt.BOOL]
+    u32.ShowCursor.restype = ct.c_int
+    u32.GetSystemMetrics.argtypes = [ct.c_int]
+    u32.GetSystemMetrics.restype = ct.c_int
+    u32.SetCursorPos.argtypes = [ct.c_int, ct.c_int]
+    u32.SetCursorPos.restype = wt.BOOL
+    u32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
+    u32.FindWindowW.restype = wt.HWND
+    u32.ShowWindow.argtypes = [wt.HWND, ct.c_int]
+    u32.ShowWindow.restype = wt.BOOL
+    u32.SetForegroundWindow.argtypes = [wt.HWND]
+    u32.SetForegroundWindow.restype = wt.BOOL
+    u32.BringWindowToTop.argtypes = [wt.HWND]
+    u32.BringWindowToTop.restype = wt.BOOL
+    u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, wt.UINT]
+    u32.SetWindowPos.restype = wt.BOOL
+    u32.GetWindowRect.argtypes = [wt.HWND, ct.POINTER(wt.RECT)]
+    u32.GetWindowRect.restype = wt.BOOL
+    u32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ct.c_int]
+    u32.GetWindowTextW.restype = ct.c_int
+    u32.GetWindowThreadProcessId.argtypes = [wt.HWND, ct.POINTER(wt.DWORD)]
+    u32.GetWindowThreadProcessId.restype = wt.DWORD
+    u32.AttachThreadInput.argtypes = [wt.DWORD, wt.DWORD, wt.BOOL]
+    u32.AttachThreadInput.restype = wt.BOOL
+    u32.GetForegroundWindow.restype = wt.HWND
+    u32.keybd_event.argtypes = [wt.BYTE, wt.BYTE, wt.DWORD, ct.c_size_t]
+    u32.keybd_event.restype = None
+    k32.GetCurrentThreadId.restype = wt.DWORD
+
+    # Always release any 3D game cursor confinement first
+    u32.ClipCursor(None)
+    u32.ShowCursor(True)
+
+    def _force_foreground(hwnd_val: int) -> None:
+        if not hwnd_val:
+            return
+        fg = u32.GetForegroundWindow()
+        fg_tid = u32.GetWindowThreadProcessId(fg, None) if fg else 0
+        cur_tid = k32.GetCurrentThreadId()
+        attached = bool(fg_tid and fg_tid != cur_tid and u32.AttachThreadInput(cur_tid, fg_tid, True))
+        try:
+            u32.keybd_event(0x12, 0, 0x0002, 0)  # Alt-up unlocks foreground lock
+            u32.ShowWindow(hwnd_val, 9)  # SW_RESTORE
+            u32.ShowWindow(hwnd_val, 5)  # SW_SHOW
+            u32.SetWindowPos(hwnd_val, wt.HWND(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
+            u32.SetWindowPos(hwnd_val, wt.HWND(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)
+            u32.BringWindowToTop(hwnd_val)
+            u32.SetForegroundWindow(hwnd_val)
+        finally:
+            if attached:
+                u32.AttachThreadInput(cur_tid, fg_tid, False)
+
+    if action == "pop_aptools":
+        target_hwnd = 0
+        aptools_pids = set()
+        # Find aptools.exe PIDs in our current session
+        cur_sid = wt.DWORD(0)
+        k32.ProcessIdToSessionId(os.getpid(), ct.byref(cur_sid))
+        for pid, name in _list_session_processes(int(cur_sid.value)):
+            if name.lower() in ("aptools.exe", "azpr-tools.exe"):
+                aptools_pids.add(pid)
+
+        WNDENUMPROC = ct.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+        def _cb(hwnd_val, _lparam):
+            nonlocal target_hwnd
+            pid = wt.DWORD(0)
+            u32.GetWindowThreadProcessId(hwnd_val, ct.byref(pid))
+            if int(pid.value) in aptools_pids:
+                buf = ct.create_unicode_buffer(256)
+                u32.GetWindowTextW(hwnd_val, buf, 256)
+                title = buf.value.strip()
+                if title == "APtools" or title.startswith("APtools"):
+                    target_hwnd = int(hwnd_val)
+                    return False
+            return True
+
+        cb = WNDENUMPROC(_cb)
+        u32.EnumWindows(cb, 0)
+        if not target_hwnd:
+            target_hwnd = int(u32.FindWindowW(None, "APtools") or 0)
+        if target_hwnd:
+            _force_foreground(target_hwnd)
+            rect = wt.RECT()
+            if u32.GetWindowRect(target_hwnd, ct.byref(rect)) and rect.right > rect.left:
+                u32.SetCursorPos((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+            else:
+                u32.SetCursorPos(u32.GetSystemMetrics(0) // 2, u32.GetSystemMetrics(1) // 2)
+            return {"ok": True, "found": True, "hwnd": target_hwnd}
+        return {"ok": True, "found": False}
+
+    if action == "show_cursor":
+        # Activating Windows taskbar cleanly breaks any 3D game cursor lock & reveals cursor + taskbar
+        tray = int(u32.FindWindowW("Shell_TrayWnd", None) or 0)
+        if tray:
+            _force_foreground(tray)
+        u32.ClipCursor(None)
+        u32.ShowCursor(True)
+        cx = max(200, u32.GetSystemMetrics(0) // 2)
+        cy = max(200, u32.GetSystemMetrics(1) // 2)
+        u32.SetCursorPos(cx, cy)
+        time.sleep(0.03)
+        u32.SetCursorPos(cx + 12, cy + 8)
+        return {"ok": True, "action": "show_cursor"}
+
+    return {"ok": False, "error": f"unknown action: {action}"}
+
+
+def _dispatch_in_session_action(action: str, runtime_dir: Path | None = None) -> dict[str, Any]:
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    sid = int(st.get("activeChildSessionId") or 0)
+    if sid <= 0:
+        raise RuntimeError("请先启动并连接后台子会话")
+    script = str(Path(__file__).resolve())
+    args = f'-X utf8 "{script}" _in_session_action --action {action}'
+    if _is_admin():
+        _launch_via_system_task(sid, sys.executable, args=args, runtime_dir=rdir, no_window=True)
+        time.sleep(0.25)
+        return inspect_status(rdir)
+    params = f'-X utf8 "{script}" {action}'
+    res = ct.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, None, 0)
+    if res <= 32:
+        raise RuntimeError("需要管理员权限")
+    time.sleep(0.6)
+    return inspect_status(rdir)
+
+
+def pop_aptools_in_child_session(aptools_exe: str = "", runtime_dir: Path | None = None) -> dict[str, Any]:
+    """If APtools is already running in Child Session, pop it to foreground + unlock cursor; else launch it."""
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    sid = int(st.get("activeChildSessionId") or 0)
+    if sid <= 0:
+        raise RuntimeError("请先启动并连接后台子会话")
+    if _is_aptools_running_in_session(sid):
+        _append_event_log(rdir, f"已在子会话 #{sid} 前台弹出 APtools")
+        return _dispatch_in_session_action("pop_aptools", rdir)
+    if aptools_exe and Path(aptools_exe).is_file():
+        _append_event_log(rdir, f"正在子会话 #{sid} 中启动 APtools")
+        return launch_in_child_session(aptools_exe, runtime_dir=rdir)
+    raise RuntimeError("子会话中尚未运行 APtools，请先提供 APtools 路径启动")
+
+
+def show_cursor_in_child_session(runtime_dir: Path | None = None) -> dict[str, Any]:
+    """Unlock any 3D game mouse trap and make the cursor + taskbar visible inside Child Session."""
+    rdir = runtime_dir or default_runtime_dir()
+    _append_event_log(rdir, "已触发解锁并显示子会话鼠标")
+    return _dispatch_in_session_action("show_cursor", rdir)
+
+
+def append_external_log(
+    message: str,
+    level: str = "info",
+    source: str = "总结报告",
+    runtime_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Persist a task summary or status message into child session events.log."""
+    rdir = runtime_dir or default_runtime_dir()
+    text = str(message or "").strip()
+    if text:
+        for line in text.splitlines():
+            clean = line.strip()
+            if clean:
+                _append_event_log(rdir, clean, level=level or "info", source=source or "总结报告")
+    return {"ok": True}
+
+
+def exit_if_in_child_session(runtime_dir: Path | None = None) -> dict[str, Any]:
+    """If the current process is running inside a Windows Child Session, cleanly log off that child session."""
+    rdir = runtime_dir or default_runtime_dir()
+    cur_sid = _current_process_session_id()
+    active_sid = _wts_active_child_session_id()
+    in_child = bool(sys.platform == "win32" and cur_sid > 0 and active_sid > 0 and cur_sid == active_sid)
+    if not in_child:
+        return {
+            "loggedOff": False,
+            "inChildSession": False,
+            "sessionId": cur_sid,
+            "message": "当前不在子会话中，未执行退出子会话",
+        }
+    _append_event_log(rdir, f"任务已完成，正在自动退出子会话 #{cur_sid}", level="info", source="子会话")
+    # Schedule detached delayed logoff (~0.8s) so JSON stdout and logs flush before session teardown.
+    code = (
+        f"import ctypes, time; time.sleep(0.8); "
+        f"ctypes.WinDLL('wtsapi32').WTSLogoffSession(None, {cur_sid}, False)"
+    )
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=creationflags,
+    )
+    return {
+        "loggedOff": True,
+        "inChildSession": True,
+        "sessionId": cur_sid,
+        "message": f"已触发自动退出子会话 #{cur_sid}",
+    }
+
+
+def logoff_child_session(runtime_dir: Path | None = None) -> dict[str, Any]:
+    """Disconnect preview window and cleanly log off the Windows Child Session to free RAM/GPU."""
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    sid = int(st.get("activeChildSessionId") or 0)
+    if st["hostRunning"]:
+        send_host_command("stop", rdir)
+    if sid > 0 and sys.platform == "win32":
+        wts = ct.WinDLL("wtsapi32", use_last_error=True)
+        wts.WTSLogoffSession.argtypes = [wt.HANDLE, wt.DWORD, wt.BOOL]
+        wts.WTSLogoffSession.restype = wt.BOOL
+        if not wts.WTSLogoffSession(None, wt.DWORD(sid), False):
+            err = ct.get_last_error()
+            if err not in (0, 2, 7022):  # ignore already logged off
+                raise RuntimeError(f"注销子会话 #{sid} 失败 (error={err})")
+        _append_event_log(rdir, f"已注销后台子会话 #{sid}")
+        time.sleep(0.5)
+    return inspect_status(rdir)
+
+
+def launch_in_child_session(
+    target_exe: str,
+    args: str = "",
+    runtime_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Launch an application inside the active Child Session (APtools or game)."""
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    sid = int(st.get("activeChildSessionId") or 0)
+    if sid <= 0:
+        raise RuntimeError("请先启动并连接后台子会话")
+    target = str(target_exe or "").strip()
+    if not target:
+        raise RuntimeError("未提供要启动的程序路径")
+    if not Path(target).is_file():
+        raise RuntimeError(f"找不到要启动的程序：{target}")
+
+    # Direct launch of AzurPromilia.exe requires -start=azurpromilia_launcher (same as OK-AP)
+    if Path(target).name.lower() in ("azurpromilia.exe", "azurpromiliajp.exe"):
+        if "-start=azurpromilia_launcher" not in args:
+            args = f"{args} -start=azurpromilia_launcher".strip()
+
+    if _is_admin():
+        _launch_via_system_task(sid, target, args=args, runtime_dir=rdir)
+        time.sleep(0.4)
+        return inspect_status(rdir)
+
+    # Non-admin fallback: request one-time UAC elevation to run this exact launch command
+    script = str(Path(__file__).resolve())
+    params = f'-X utf8 "{script}" launch --exe "{target}"'
+    if args.strip():
+        escaped_args = args.strip().replace('"', '\\"')
+        params += f' --args "{escaped_args}"'
+    res = ct.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, None, 0)
+    if res <= 32:
+        raise RuntimeError("需要管理员权限才能在子会话中拉起程序，请以管理员身份运行 APtools")
+    time.sleep(1.2)
+    return inspect_status(rdir)
+
+
+def start_child_session(
+    width: int = 1920,
+    height: int = 1080,
+    runtime_dir: Path | None = None,
+    aptools_exe: str = "",
+    auto_launch_aptools: bool = False,
+    mute_audio: bool = True,
+) -> dict[str, Any]:
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    if not st["supportedEdition"]:
+        raise RuntimeError(f"当前系统版本 ({st['edition']}) 不支持原生子会话，需 Windows 专业版/企业版/教育版")
+    if not st["childSessionsEnabled"]:
+        st = enable_child_sessions()
+        if not st["childSessionsEnabled"]:
+            raise RuntimeError("请先允许管理员权限以启用 Windows 子会话")
+
+    if st["hostRunning"]:
+        send_host_command("focus", rdir)
+        cur = inspect_status(rdir)
+    else:
+        exe_path = ensure_host_exe(rdir)
+        status_file = rdir / "status.json"
+        cmd_file = rdir / "cmd.txt"
+        for p in (status_file, cmd_file):
+            try:
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+
+        launch_cmd = [
+            str(exe_path),
+            "--width", str(int(width)),
+            "--height", str(int(height)),
+            "--audio-mode", "2" if mute_audio else "0",
+            "--status-file", str(status_file),
+            "--cmd-file", str(cmd_file),
+            "--python-exe", sys.executable,
+            "--manager-script", str(Path(__file__).resolve()),
+        ]
+        if aptools_exe and Path(aptools_exe).is_file():
+            launch_cmd.extend(["--aptools-exe", aptools_exe])
+
+        subprocess.Popen(launch_cmd, cwd=str(exe_path.parent))
+        _append_event_log(rdir, f"启动后台子会话预览 ({width}×{height})")
+
+        cur = inspect_status(rdir)
+        deadline = time.monotonic() + 10.0
+        while time.monotonic() < deadline:
+            cur = inspect_status(rdir)
+            if cur["connected"] or cur["error"]:
+                break
+            time.sleep(0.25)
+
+    # Auto-launch APtools inside the Child Session once desktop shell is ready
+    if (
+        auto_launch_aptools
+        and aptools_exe
+        and Path(aptools_exe).is_file()
+        and cur.get("connected")
+        and not cur.get("error")
+    ):
+        sid = int(cur.get("activeChildSessionId") or 0)
+        if sid > 0 and not _is_aptools_running_in_session(sid):
+            shell_deadline = time.monotonic() + 8.0
+            while time.monotonic() < shell_deadline:
+                if _find_session_shell_pids(sid):
+                    break
+                time.sleep(0.3)
+            if _find_session_shell_pids(sid):
+                auto_err = ""
+                try:
+                    launch_in_child_session(aptools_exe, runtime_dir=rdir)
+                except Exception as exc:
+                    auto_err = str(exc)
+                cur = inspect_status(rdir)
+                if auto_err and not cur.get("error"):
+                    cur["error"] = auto_err
+
+    return cur
+
+
+def send_host_command(command: str, runtime_dir: Path | None = None) -> dict[str, Any]:
+    rdir = runtime_dir or default_runtime_dir()
+    st = inspect_status(rdir)
+    if not st["hostRunning"]:
+        return st
+    cmd_file = rdir / "cmd.txt"
+    cmd_file.write_text(command.strip(), encoding="utf-8")
+    if command.strip() in ("stop", "disconnect"):
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if not inspect_status(rdir)["hostRunning"]:
+                break
+            time.sleep(0.2)
+    else:
+        time.sleep(0.3)
+    return inspect_status(rdir)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("diagnose")
+    sub.add_parser("repair")
+    p_logs = sub.add_parser("logs")
+    p_logs.add_argument("--limit", type=int, default=80)
+    sub.add_parser("enable")
+    sub.add_parser("build")
+    p_start = sub.add_parser("start")
+    p_start.add_argument("--width", type=int, default=1920)
+    p_start.add_argument("--height", type=int, default=1080)
+    p_start.add_argument("--aptools-exe", default="")
+    p_start.add_argument("--auto-launch-aptools", action="store_true")
+    p_start.add_argument("--audio-on", action="store_true")
+    sub.add_parser("stop")
+    sub.add_parser("logoff")
+    sub.add_parser("exit_if_child")
+    p_alog = sub.add_parser("append_log")
+    p_alog.add_argument("--source", default="总结报告")
+    p_alog.add_argument("--level", default="info")
+    p_alog.add_argument("--message", required=True)
+    sub.add_parser("focus")
+    sub.add_parser("pip")
+    sub.add_parser("pip_on")
+    sub.add_parser("pip_off")
+    sub.add_parser("topmost")
+    sub.add_parser("topmost_on")
+    sub.add_parser("topmost_off")
+    sub.add_parser("readonly")
+    sub.add_parser("readonly_on")
+    sub.add_parser("readonly_off")
+    sub.add_parser("fullscreen")
+    sub.add_parser("fullscreen_on")
+    sub.add_parser("fullscreen_off")
+    sub.add_parser("show_cursor")
+    p_pop = sub.add_parser("pop_aptools")
+    p_pop.add_argument("--exe", default="")
+    p_launch = sub.add_parser("launch")
+    p_launch.add_argument("--exe", required=True)
+    p_launch.add_argument("--args", default="")
+    p_sys = sub.add_parser("_sys_launch")
+    p_sys.add_argument("--req", required=True)
+    p_isa = sub.add_parser("_in_session_action")
+    p_isa.add_argument("--action", required=True)
+
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd == "status":
+            out = inspect_status()
+        elif args.cmd == "diagnose":
+            out = diagnose_environment()
+        elif args.cmd == "repair":
+            out = repair_environment()
+        elif args.cmd == "logs":
+            out = read_background_logs(limit=args.limit)
+        elif args.cmd == "enable":
+            out = enable_child_sessions()
+        elif args.cmd == "build":
+            exe = ensure_host_exe()
+            out = {"ok": True, "exe": str(exe)}
+        elif args.cmd == "start":
+            out = start_child_session(
+                width=args.width,
+                height=args.height,
+                aptools_exe=args.aptools_exe,
+                auto_launch_aptools=bool(args.auto_launch_aptools),
+                mute_audio=not bool(args.audio_on),
+            )
+        elif args.cmd == "logoff":
+            out = logoff_child_session()
+        elif args.cmd == "exit_if_child":
+            out = exit_if_in_child_session()
+        elif args.cmd == "append_log":
+            out = append_external_log(args.message, level=args.level, source=args.source)
+        elif args.cmd == "show_cursor":
+            out = show_cursor_in_child_session()
+        elif args.cmd == "pop_aptools":
+            out = pop_aptools_in_child_session(args.exe)
+        elif args.cmd in (
+            "stop",
+            "focus",
+            "pip",
+            "pip_on",
+            "pip_off",
+            "topmost",
+            "topmost_on",
+            "topmost_off",
+            "readonly",
+            "readonly_on",
+            "readonly_off",
+            "fullscreen",
+            "fullscreen_on",
+            "fullscreen_off",
+        ):
+            out = send_host_command(args.cmd)
+        elif args.cmd == "launch":
+            out = launch_in_child_session(args.exe, args.args)
+        elif args.cmd == "_sys_launch":
+            out = _handle_sys_launch(args.req)
+        elif args.cmd == "_in_session_action":
+            out = _run_in_session_action(args.action)
+        else:
+            raise RuntimeError(f"unknown cmd: {args.cmd}")
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

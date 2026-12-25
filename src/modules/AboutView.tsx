@@ -52,7 +52,7 @@ export function AboutView() {
   const checkUpdates = useAppStore((s) => s.checkUpdates);
   const notify = useAppStore((s) => s.notify);
 
-  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(null);
   const [sponsorOpen, setSponsorOpen] = useState(false);
   const [alipayMissing, setAlipayMissing] = useState(false);
   const [wechatMissing, setWechatMissing] = useState(false);
@@ -100,7 +100,7 @@ export function AboutView() {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
-                  关于我们 · APtools
+                  APtools
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-[12px] font-semibold bg-[var(--bg-active)] text-[var(--accent)] tabular">
                   v{updateResult?.currentVersion ?? APP_VERSION}
@@ -116,18 +116,12 @@ export function AboutView() {
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>
                       {isLatest
-                        ? "当前已是最新版本"
-                        : `发现新版本 v${updateResult.latestVersion}`}
+                        ? "已是最新"
+                        : `发现 v${updateResult.latestVersion}`}
                     </span>
                   </span>
                 )}
               </div>
-              <p className="text-[13px] text-[var(--text-secondary)]">
-                面向《蓝色星原：旅谣》的开源桌面端工具箱，基于只读视觉识别与本地化数据管理构建。
-              </p>
-              <p className="text-[12.5px] text-[var(--text-muted)] mt-1.5">
-                攻略与配装数据综合自 B站、抖音等公开内容，仅供参考。
-              </p>
             </div>
           </div>
 
@@ -211,9 +205,6 @@ export function AboutView() {
                   <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                     GitHub 开源仓库
                   </div>
-                  <div className="text-[12px] text-[var(--text-muted)] truncate">
-                    {GITHUB_REPO_URL || "查看源码、版本发布与更新日志（待绑定仓库链接）"}
-                  </div>
                 </div>
               </div>
               <ExternalLink className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
@@ -231,10 +222,7 @@ export function AboutView() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                    寻求帮助 · GitHub 问题反馈
-                  </div>
-                  <div className="text-[12px] text-[var(--text-muted)] truncate">
-                    {GITHUB_ISSUES_URL || GITHUB_REPO_URL || "提交 Bug 反馈与功能建议（待绑定链接）"}
+                    GitHub 问题反馈
                   </div>
                 </div>
               </div>
@@ -253,10 +241,7 @@ export function AboutView() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                    寻求帮助 · B 站后台私信
-                  </div>
-                  <div className="text-[12px] text-[var(--text-muted)] truncate">
-                    {BILIBILI_SPACE_URL || "跳转作者 B 站空间与私信反馈（待绑定链接）"}
+                    B 站私信
                   </div>
                 </div>
               </div>
@@ -276,9 +261,6 @@ export function AboutView() {
                 <div className="min-w-0">
                   <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                     联系作者 QQ：{AUTHOR_QQ}
-                  </div>
-                  <div className="text-[12px] text-[var(--text-muted)]">
-                    点击复制 QQ 号
                   </div>
                 </div>
               </div>
@@ -352,10 +334,6 @@ export function AboutView() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-
-            <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
-              APtools 永久免费开源。如果这个工具帮到了你，欢迎自愿请作者喝杯咖啡（无任何付费功能限制）。
-            </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Alipay */}
