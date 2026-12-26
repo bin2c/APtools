@@ -220,33 +220,50 @@ class TeleportSupportMixin:
         }
         match_names = short_keys.get(target_region, names)
 
-        def _find_entry_btn(src_frame: Any) -> tuple[float, float]:
-            btn_lines = self._ocr_lines(src_frame, (0.85, 0.84, 0.995, 0.995), 1.4)
+        def _find_entry_btn(src_frame: Any) -> tuple[tuple[float, float] | None, list[str]]:
+            btn_lines = self._ocr_lines(src_frame, (0.83, 0.84, 0.995, 0.995), 1.4)
+            samples = [str(line.get("compact", "")) for line in btn_lines if line.get("compact")][:6]
             for line in btn_lines:
                 compact = line.get("compact", "")
                 if compact and ("世界地图" in compact or "世界" in compact):
-                    return (line["x"], line["y"])
-            # Visual-layout fallback only when we already verified another region's big map is open.
-            return (0.942, 0.942)
+                    return (line["x"], line["y"]), samples
+            return None, samples
+
+        def _dismiss_right_card(src_frame: Any) -> Any:
+            """If a Boss/beacon detail card covers the bottom-right 世界地图 button, clear it first."""
+            self._emit("world_map_dismiss_card", targetRegion=target_region)
+            self._mark_baseline()
+            # Click neutral left-side map area (avoids right panel and left filter icons).
+            self.backend.click_normalized(0.22, 0.50, button="left", hold=float(self.tp.get("click_hold_sec", 0.045)))
+            self._sleep_checked(0.32)
+            nxt = self._wait_nonloading(1.2)
+            return nxt if nxt is not None else src_frame
 
         def _close_to_hud() -> None:
             self._ensure_main_hud(target_region, max_esc=2, known_open=True)
 
-        # Step 1: click the bottom-right "世界地图" button (ROI calibrated on real 2560x1440 blackbox frame).
-        entry_btn = _find_entry_btn(frame)
+        # Step 1: ensure the bottom-right "世界地图" button is visible (dismiss any right-side Boss card).
+        entry_btn, btn_samples = _find_entry_btn(frame)
+        if entry_btn is None:
+            frame = _dismiss_right_card(frame)
+            entry_btn, btn_samples = _find_entry_btn(frame)
+        if entry_btn is None:
+            # Visual-layout fallback only when we already verified another region's big map is open.
+            entry_btn = (0.942, 0.942)
         self._emit("world_map_open", targetRegion=target_region, x=round(entry_btn[0], 4), y=round(entry_btn[1], 4))
         self._mark_baseline()
         self.backend.click_normalized(entry_btn[0], entry_btn[1], button="left", hold=float(self.tp.get("click_hold_sec", 0.045)))
         self._sleep_checked(0.65)
         # Step 2: find target region label on the World Map canvas (retry entry click once if still on wrong map).
-        deadline = self.clock() + float(self.tp.get("world_map_timeout_sec", 7.0))
+        deadline = self.clock() + float(self.tp.get("world_map_timeout_sec", 8.0))
         opened_at = self.clock()
         reclicked_entry = False
         scan_attempt = 0
         last_samples: list[str] = []
         target_pos = None
         # Normalized World Map region-label fallbacks (calibrated from live world_map_select_region hits),
-        # used ONLY after OCR confirms at least one OTHER region label is visible on the World Map.
+        # used ONLY after OCR confirms at least one OTHER region label is visible on the World Map
+        # AND we are NOT still sitting on the previous region's big map.
         world_fallbacks: dict[str, tuple[tuple[float, float, float, float], tuple[float, float]]] = {
             "xysg": ((0.32, 0.30, 0.68, 0.62), (0.493, 0.466)),
             "fls": ((0.45, 0.55, 0.78, 0.80), (0.600, 0.674)),
@@ -264,16 +281,24 @@ class TeleportSupportMixin:
             if world_frame is None:
                 break
             last_world_frame = world_frame
-            # If we just entered World Map from a transitional animation, click might have been dropped.
-            if not reclicked_entry and (self.clock() - opened_at) >= 1.8:
-                if self._detect_ui(world_frame, target_region) == "open_other":
+            cur_ui = self._detect_ui(world_frame, target_region)
+            if cur_ui == "open_region":
+                self._emit("world_map_switched", targetRegion=target_region)
+                return world_frame
+            if cur_ui == "open_other":
+                # Still on the other region's big map (NOT World Map!). Never let right-side card text
+                # fool `saw_world_map`; dismiss any blocking card and re-click 世界地图.
+                if not reclicked_entry and (self.clock() - opened_at) >= 1.2:
                     reclicked_entry = True
-                    entry_btn = _find_entry_btn(world_frame)
-                    self._emit("world_map_open", targetRegion=target_region, x=round(entry_btn[0], 4), y=round(entry_btn[1], 4), retry=True)
+                    cleaned = _dismiss_right_card(world_frame)
+                    retry_btn, _ = _find_entry_btn(cleaned)
+                    if retry_btn is None:
+                        retry_btn = (0.942, 0.942)
+                    self._emit("world_map_open", targetRegion=target_region, x=round(retry_btn[0], 4), y=round(retry_btn[1], 4), retry=True)
                     self._mark_baseline()
-                    self.backend.click_normalized(entry_btn[0], entry_btn[1], button="left", hold=float(self.tp.get("click_hold_sec", 0.045)))
+                    self.backend.click_normalized(retry_btn[0], retry_btn[1], button="left", hold=float(self.tp.get("click_hold_sec", 0.045)))
                     self._sleep_checked(0.65)
-                    continue
+                continue
             scan_scale = 1.0 if scan_attempt % 2 == 0 else 1.35
             scan_attempt += 1
             labels = self._ocr_lines(world_frame, (0.05, 0.10, 0.95, 0.90), scan_scale)
@@ -323,14 +348,23 @@ class TeleportSupportMixin:
         self.backend.click_normalized(target_pos[0], target_pos[1], button="left", hold=float(self.tp.get("click_hold_sec", 0.045)))
         self._sleep_checked(0.85)
         # Step 3: verify the newly loaded map actually matches `target_region`.
-        confirm_deadline = self.clock() + float(self.tp.get("map_open_timeout_sec", 5.0))
+        confirm_started = self.clock()
+        confirm_deadline = confirm_started + float(self.tp.get("map_open_timeout_sec", 7.0))
+        reclicked_region = False
         while self.clock() < confirm_deadline:
             candidate = self._wait_nonloading(max(0.1, confirm_deadline - self.clock()))
             if candidate is None:
                 break
-            if self._detect_ui(candidate, target_region) == "open_region":
+            st = self._detect_ui(candidate, target_region)
+            if st == "open_region":
                 self._emit("world_map_switched", targetRegion=target_region)
                 return candidate
+            if not reclicked_region and st != "open_other" and (self.clock() - confirm_started) >= 2.2:
+                reclicked_region = True
+                self._emit("world_map_select_region", targetRegion=target_region, x=round(target_pos[0], 4), y=round(target_pos[1], 4), retry=True)
+                self._mark_baseline()
+                self.backend.click_normalized(target_pos[0], target_pos[1], button="left", hold=float(self.tp.get("click_hold_sec", 0.045)))
+                self._sleep_checked(0.75)
         self._emit("world_map_failed", targetRegion=target_region, reason="switch_confirm_timeout")
         _close_to_hud()
         return None

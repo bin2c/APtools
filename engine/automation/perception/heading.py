@@ -102,6 +102,7 @@ class HeadingEstimator:
         self._last_ts: float | None = None
         self._last_valid_ts: float | None = None
         self._jump_streak = 0
+        self._camera_glitch_streak = 0
         self.last: HeadingEstimate | None = None
         self.history: list[dict[str, Any]] = []
 
@@ -112,6 +113,7 @@ class HeadingEstimator:
         self._course_ts = None
         self._last_valid_ts = None
         self._jump_streak = 0
+        self._camera_glitch_streak = 0
         self.last = None
         self.history.append({"event": "reset", "reason": reason, "ts": self._last_ts})
 
@@ -218,8 +220,29 @@ class HeadingEstimator:
                 reason = "heading_jump_rejected"
             else:
                 self._jump_streak = 0
+        elif (
+            heading is not None
+            and self.last is not None
+            and self.last.heading_deg is not None
+            and self._last_valid_ts is not None
+            and (ts - self._last_valid_ts) <= 0.15
+            and source == "camera"
+            and self.last.source == "camera"
+            and abs(wrap_deg(heading - self.last.heading_deg)) > 110.0
+        ):
+            # Reject single-frame >110° camera-fan spikes over bright minimap terrain/icons
+            # (e.g. 环影猴 edge 69 jumping 203°->359° in 1 frame and slamming flight brakes).
+            self._camera_glitch_streak += 1
+            if self._camera_glitch_streak < 2:
+                heading = self.last.heading_deg
+                confidence = min(confidence, self.last.confidence)
+                conflict = True
+                reason = "camera_spike_rejected"
+            else:
+                self._camera_glitch_streak = 0
         elif heading is not None:
             self._jump_streak = 0
+            self._camera_glitch_streak = 0
         if heading is not None:
             self._last_valid_ts = ts
         estimate = HeadingEstimate(

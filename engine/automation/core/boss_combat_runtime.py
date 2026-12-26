@@ -13,6 +13,7 @@ from .config_schema import default_store
 from ..backends.input_backend import InputBackendError
 from ..perception.combat_flash import read_combat_flash
 from ..perception.combat_hud import DEFAULT_WIPE_REVIVE_POS
+from ..perception.popup_guard import try_dismiss_popup_on_bus
 from ..perception.team_portraits import detect_slot_character
 from ..perception.xiaoyu_fan import read_xiaoyu_fan
 
@@ -296,6 +297,28 @@ def run_combat_round(*, bus: Any, backend: Any, hud: Any, encounter: Any, tracke
             backend.emergency_stop()
             reason = "player_dead"
             break
+        # Auto-dismiss 04:00 monthly-card / daily-reward popups if HUD disappeared without wipe/loading.
+        if (
+            not alive_raw
+            and not boss_present_fast
+            and not wipe_info.get("wiped")
+            and no_party_since is not None
+            and now - no_party_since >= 1.2
+            and now - last_r_any >= 2.0
+            and now - last_esc_check_at >= 1.8
+            and getattr(frame, "image", None) is not None
+        ):
+            pop = try_dismiss_popup_on_bus(
+                bus=bus, backend=backend, clock=clock, sleep=sleep,
+                stop_check=lambda: bool(stop_event.is_set() or (session is not None and session.cancelled)),
+                report=report, ocr=ocr, initial_image=frame.image,
+            )
+            if pop.dismissed:
+                _shift_timers(pop.elapsed_sec)
+                no_party_since = None
+                last_esc_check_at = clock()
+                last_seq = max(last_seq, int(getattr(bus, "last_seq", last_seq)))
+                continue
         # Auto-dismiss accidental ESC pause menu if party HUD disappeared without wipe/loading/ult.
         if (
             not alive_raw

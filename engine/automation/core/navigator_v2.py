@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 from .contracts import map_transform, wrap_deg
+from .flight_safety import filter_flight_camera, upcoming_curve_deg
 from .navigator import DriveCommand, Pose
 
 _FLY_STRAFE_DIRS = (("W",), ("W", "D"), ("D",), ("S", "D"), ("S",), ("S", "A"), ("A",), ("W", "A"))
@@ -40,6 +41,7 @@ def setup_control(self: Any) -> None:
         self._fly_backoff_until = 0.0
         self._fly_strafe_edge = None
         self._fly_strafe_camera = None
+        self._camera_suppress_until = float("-inf")
 
 
 def relocated_control(self: Any, pose: Pose | None) -> None:
@@ -62,6 +64,7 @@ def relocated_control(self: Any, pose: Pose | None) -> None:
     self._fly_backoff_until = 0.0
     self._fly_strafe_edge = None
     self._fly_strafe_camera = None
+    self._camera_suppress_until = float("-inf")
     if self.progress is not None and pose is not None:
         world = self.progress.canvas_to_world((pose.x, pose.y))
         now = pose.ts or self.clock()
@@ -165,12 +168,24 @@ def update_v2(self: Any, pose: Pose, frame: Any, now: float, *, camera_deg: floa
     pose_canvas = self.progress.project_to_canvas(world)
     bearing = math.degrees(math.atan2(target_canvas[1] - pose_canvas[1], target_canvas[0] - pose_canvas[0])) % 360.0
     pose_quality = float(getattr(pose, "quality", 1.0) or 0.0)
+    mode = self.progress.current_leg().mode
+    prev_course = getattr(self.heading_estimator, "_course", None) if self.heading_estimator else None
+    eff_cam_deg, eff_cam_q, eff_cam_edges = filter_flight_camera(
+        now=now,
+        suppress_until=getattr(self, "_camera_suppress_until", float("-inf")),
+        camera_deg=camera_deg,
+        camera_quality=camera_quality,
+        camera_edges=camera_edges_supported,
+        body_deg=pose.heading,
+        course_deg=prev_course,
+        speed=self._v2_speed,
+        mode=mode,
+    )
     heading = self.heading_estimator.update(
-        seq, now, body_deg=pose.heading, camera_deg=camera_deg, camera_quality=camera_quality,
-        camera_edges_supported=camera_edges_supported, point_world=world, pose_quality=pose_quality,
+        seq, now, body_deg=pose.heading, camera_deg=eff_cam_deg, camera_quality=eff_cam_q,
+        camera_edges_supported=eff_cam_edges, point_world=world, pose_quality=pose_quality,
     ) if self.heading_estimator else None
     heading_deg = heading.heading_deg if heading is not None else pose.heading
-    mode = self.progress.current_leg().mode
     pending = progress.pending_event
     wanted_forward = pending is None or any(
         action.action_id == pending and action.mode == "move"
@@ -181,14 +196,21 @@ def update_v2(self: Any, pose: Pose, frame: Any, now: float, *, camera_deg: floa
                                     speed=self._v2_speed, pose_quality=pose_quality,
                                     source=heading.source if heading else "fixed_pose")
     if decision.reason == "steering_calibration_failed":
-        # Never freeze indefinitely with yaw=0, forward=False (especially on foot where mouse
-        # movement does not rotate the body arrow while standing still). Reset and probe motion.
+        # Never freeze indefinitely with yaw=0, forward=False (whether on foot or when bright
+        # minimap terrain freezes detect_camera_fan on a false angle). Suppress camera fan if
+        # minimap arrow is available, reset and probe motion.
+        if heading is not None and heading.source == "camera" and pose.heading is not None:
+            self._camera_suppress_until = now + 4.5
+            heading_deg = pose.heading
+            fallback_source = "body_stationary"
+        else:
+            fallback_source = heading.source if heading else "fixed_pose"
         self.steering.reset(keep_gain=False, reason="v2_recalibrate")
         self.heading_estimator.reset("v2_recalibrate")
         decision = self.steering.decide(seq=seq, target_deg=bearing, heading_deg=heading_deg, now=now, mode=mode,
                                         moving=self._v2_speed > 0.5, wanted_forward=wanted_forward,
                                         speed=self._v2_speed, pose_quality=pose_quality,
-                                        source=heading.source if heading else "fixed_pose")
+                                        source=fallback_source)
     # End/segment completion requires tail progress, cross-track, action barriers and stop evidence.
     arrival_world = float(self.follow.get("arrival_radius_world", 3.5))
     tail_tol = float(self.follow.get("arrival_tail_tol_world", 1.2))
@@ -502,6 +524,7 @@ def update_v2(self: Any, pose: Pose, frame: Any, now: float, *, camera_deg: floa
     else:
         self._fly_strafe_edge = None
         self._fly_strafe_camera = None
+        self._camera_suppress_until = float("-inf")
     self._v2_last_forward = forward
     self._last_stamp = now
     extra = {"progress": progress.__dict__, "cross_track": progress.cross_track,

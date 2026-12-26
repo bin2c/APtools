@@ -17,7 +17,7 @@ COLUMNS = (198, 391, 584, 777, 970)
 ROW_HEIGHT = 194.3
 TOP = 360
 BOTTOM = 1168
-SLOTS = ((1705, 579), (1949, 579), (2185, 579))
+SLOTS = ((1708, 737), (1949, 737), (2191, 737))
 RATING_OPTIONS = {
     "F": (1232, 513), "E": (1903, 513),
     "D": (1232, 600), "C": (1903, 600),
@@ -236,9 +236,14 @@ class Inventory:
             if str(k).strip()
         }
         self._ocr = None
+        self._rapid_rec = None
+        self._rapid_rec_checked = False
         self._ocr_cache: dict[bytes, str] = {}
         self._last_selected_name: str = ""
         self.equipped_names: list[str] = []
+        self._last_scan_stats: dict = {}
+        self._filter_reset_done: bool = False
+        self._active_rating: str | None = None
 
     def close(self):
         if self._ocr is not None:
@@ -247,6 +252,19 @@ class Inventory:
             except Exception:
                 pass
             self._ocr = None
+        self._rapid_rec = None
+
+    def _get_rapid_rec(self):
+        if not self._rapid_rec_checked:
+            self._rapid_rec_checked = True
+            try:
+                from rapidocr_onnxruntime import RapidOCR  # type: ignore
+
+                engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+                self._rapid_rec = getattr(engine, "text_recognizer", None)
+            except Exception:
+                self._rapid_rec = None
+        return self._rapid_rec
 
     def _get_ocr(self):
         if self._ocr is None:
@@ -258,47 +276,200 @@ class Inventory:
             self._ocr = BoxOcrWorker()
         return self._ocr
 
+    @staticmethod
+    def _mask_to_tight_bgr(mask_img: Image.Image) -> np.ndarray:
+        """把 1-bit 奇波名字掩膜裁紧并转成高对比白底黑字 BGR 图（供 RapidOCR 单行识别）。"""
+        mask = mask_img.convert("L")
+        inv = mask.point(lambda value: 0 if value > 128 else 255).convert("RGB")
+        arr = np.asarray(inv)[:, :, ::-1]
+        ys, xs = np.where(arr[:, :, 0] < 200)
+        if ys.size > 0 and xs.size > 0:
+            y0, y1 = max(0, int(ys.min()) - 3), min(arr.shape[0], int(ys.max()) + 4)
+            x0, x1 = max(0, int(xs.min()) - 6), min(arr.shape[1], int(xs.max()) + 7)
+            tight = arr[y0:y1, x0:x1]
+        else:
+            tight = arr
+        return np.pad(tight, ((4, 4), (8, 8), (0, 0)), constant_values=255)
+
+    @staticmethod
+    def _card_label_bgr(frame: Image.Image, card: Card) -> np.ndarray:
+        ly = card.label_y or (card.y + 72)
+        x1 = max(0, card.x - 74)
+        y1 = max(0, ly - 26)
+        x2 = min(frame.width, card.x + 74)
+        y2 = min(frame.height, ly + 4)
+        crop_rgb = np.array(frame.crop((x1, y1, x2, y2)).convert("RGB"))
+        return crop_rgb[:, :, ::-1].copy()
+
+    @staticmethod
+    def _clean_ocr_name(raw: str) -> str:
+        cleaned = re.sub(r"[^一-龥]", "", str(raw or ""))
+        for pfx in ("星彩", "异色", "闪光", "异化"):
+            if cleaned.startswith(pfx) and len(cleaned) > len(pfx):
+                cleaned = cleaned[len(pfx):]
+                break
+        return cleaned
+
+    @staticmethod
+    def _match_known_name(cleaned: str, known: set[str]) -> str:
+        if not cleaned or not known:
+            return ""
+        if cleaned in known:
+            return cleaned
+        # 1) 兼容图鉴旧扫描可能带 1-2 字尾巴噪声（如「三角蜥岭屮」对应「三角蜥」）
+        if len(cleaned) >= 2:
+            prefix_hits = [k for k in known if k.startswith(cleaned) and len(k) <= len(cleaned) + 2]
+            if len(prefix_hits) == 1:
+                return prefix_hits[0]
+            sub_hits = [k for k in known if cleaned.startswith(k) and len(k) >= 2 and len(cleaned) <= len(k) + 2]
+            if len(sub_hits) == 1:
+                return sub_hits[0]
+        # 2) 等长 1 字 OCR 误识容错（>=3 字）
+        if len(cleaned) >= 3:
+            fuzzy = [
+                k for k in known
+                if len(k) == len(cleaned) and sum(a != b for a, b in zip(k, cleaned)) == 1
+            ]
+            if len(fuzzy) == 1:
+                return fuzzy[0]
+        return ""
+
+    def _prefill_ocr_batch(self, frame: Image.Image, cards: list[Card]) -> None:
+        """用 RapidOCR 单行识别一次批量识别整页卡片名字（20 张仅 ~80ms，远快于且准于 WinRT）。"""
+        rec = self._get_rapid_rec()
+        if rec is None or not cards:
+            return
+        todo = [c for c in cards if c.name.tobytes() not in self._ocr_cache]
+        if not todo:
+            return
+        known = self._pending_names | self._completed_names
+        # 先跑一轮彩色原图裁剪 + 干净二值掩膜（两者放同一 batch 里，一次推理全出）
+        imgs: list[np.ndarray] = []
+        for c in todo:
+            imgs.append(self._card_label_bgr(frame, c))
+            imgs.append(self._mask_to_tight_bgr(c.name))
+        try:
+            res, _ = rec(imgs)
+        except Exception:
+            return
+        if not res or len(res) != len(imgs):
+            return
+        for idx, card in enumerate(todo):
+            key = card.name.tobytes()
+            color_raw = str(res[idx * 2][0] or "")
+            mask_raw = str(res[idx * 2 + 1][0] or "")
+            c_clean = self._clean_ocr_name(color_raw)
+            m_clean = self._clean_ocr_name(mask_raw)
+            chosen = ""
+            for cand in (c_clean, m_clean):
+                matched = self._match_known_name(cand, known)
+                if matched:
+                    chosen = matched
+                    break
+            if not chosen and not self._pending_names:
+                chosen = c_clean or m_clean
+            if chosen:
+                self._ocr_cache[key] = chosen
+            elif c_clean or m_clean:
+                sample = c_clean or m_clean
+                samples = self._last_scan_stats.setdefault("rawSamples", [])
+                if len(samples) < 6 and sample not in samples:
+                    samples.append(sample)
+
     def _ocr_card_name(self, frame, card: Card) -> str:
         key = card.name.tobytes()
         if key in self._ocr_cache:
             return self._ocr_cache[key]
         try:
-            ly = card.label_y or (card.y + 72)
-            x1 = max(0, card.x - 74)
-            y1 = max(0, ly - 26)
-            x2 = min(frame.width, card.x + 74)
-            y2 = min(frame.height, ly + 4)
-            crop_rgb = np.array(frame.crop((x1, y1, x2, y2)).convert("RGB"))
-            crop_bgr = crop_rgb[:, :, ::-1].copy()
             known = self._pending_names | self._completed_names
+            rec = self._get_rapid_rec()
+            if rec is not None:
+                c_bgr = self._card_label_bgr(frame, card)
+                m_bgr = self._mask_to_tight_bgr(card.name)
+                try:
+                    res, _ = rec([c_bgr, m_bgr])
+                except Exception:
+                    res = []
+                last_cleaned = ""
+                for item in res or []:
+                    cleaned = self._clean_ocr_name(str(item[0] or ""))
+                    if cleaned:
+                        last_cleaned = last_cleaned or cleaned
+                    matched = self._match_known_name(cleaned, known)
+                    if matched:
+                        self._ocr_cache[key] = matched
+                        return matched
+                if last_cleaned and not self._pending_names:
+                    self._ocr_cache[key] = last_cleaned
+                    return last_cleaned
+                if last_cleaned:
+                    samples = self._last_scan_stats.setdefault("rawSamples", [])
+                    if len(samples) < 6 and last_cleaned not in samples:
+                        samples.append(last_cleaned)
+                return ""
+
+            # 仅当本机无 RapidOCR 时才回退到 BoxOcrWorker (WinRT)
+            crop_bgr = self._card_label_bgr(frame, card)
             previous = None
+            last_cleaned = ""
             for scale in (2.4, 3.4):
                 raw = self._get_ocr().recognize(crop_bgr, scale=scale).get("text", "")
-                cleaned = re.sub(r"[^一-龥]", "", raw)
-                for pfx in ("星彩", "异色", "闪光"):
-                    if cleaned.startswith(pfx) and len(cleaned) > len(pfx):
-                        cleaned = cleaned[len(pfx):]
-                if cleaned and (cleaned in known or (not self._pending_names and cleaned == previous)):
+                cleaned = self._clean_ocr_name(raw)
+                if cleaned:
+                    last_cleaned = cleaned
+                matched = self._match_known_name(cleaned, known)
+                if matched:
+                    self._ocr_cache[key] = matched
+                    return matched
+                if cleaned and not self._pending_names and cleaned == previous:
                     self._ocr_cache[key] = cleaned
                     return cleaned
                 previous = cleaned
+            if last_cleaned:
+                samples = self._last_scan_stats.setdefault("rawSamples", [])
+                if len(samples) < 6 and last_cleaned not in samples:
+                    samples.append(last_cleaned)
             return ""
         except Exception as exc:
             raise RunStopped(f"奇波名称识别失败，已暂停筛选：{exc}") from exc
 
     def _choose_card_with_codex(self, frame, cards, completed, unavailable):
+        stats = self._last_scan_stats
+        stats["cardsSeen"] = stats.get("cardsSeen", 0) + len(cards)
         if not self._codex_enabled or (not self._pending_names and not self._completed_names):
-            return choose_card(cards, completed, unavailable)
+            card = choose_card(cards, completed, unavailable)
+            if card is not None:
+                try:
+                    self._last_selected_name = self._ocr_card_name(frame, card)
+                except Exception:
+                    self._last_selected_name = ""
+            return card
 
+        eligible = []
         for card in cards:
-            if card.team or any(same_name(card.name, name) for name in (*completed, *unavailable)):
+            if card.team:
+                stats["inTeam"] = stats.get("inTeam", 0) + 1
                 continue
+            if any(same_name(card.name, name) for name in (*completed, *unavailable)):
+                stats["inRunDone"] = stats.get("inRunDone", 0) + 1
+                continue
+            eligible.append(card)
+        if eligible:
+            self._prefill_ocr_batch(frame, eligible)
+
+        for card in eligible:
             cname = self._ocr_card_name(frame, card)
             if not cname:
+                stats["ocrMiss"] = stats.get("ocrMiss", 0) + 1
                 continue
             if cname in self._completed_names:
+                stats["codexDone"] = stats.get("codexDone", 0) + 1
+                samples = stats.setdefault("doneSamples", [])
+                if len(samples) < 4 and cname not in samples:
+                    samples.append(cname)
                 continue
             if self._pending_names and cname not in self._pending_names:
+                stats["notPending"] = stats.get("notPending", 0) + 1
                 continue
             self._last_selected_name = cname
             return card
@@ -322,19 +493,41 @@ class Inventory:
         elif self.game.book.matches(frame, "筛选弹窗"):
             self.desktop.click(2238, 338)
         elif not self.game.book.matches(frame, "奇波候选栏"):
+            self._active_rating = None
             self.game.perform("打开奇波候选栏", self.game.book.data["steps"]["open_candidates"])
         self.require("奇波候选栏")
+        try:
+            check_hut = self.desktop.capture()
+            if not self.game.book.matches(check_hut, "所有小屋"):
+                self.report("提示：当前候选栏可能不在「所有小屋」，请确认顶部小屋筛选")
+        except Exception:
+            pass
 
     def select_rating(self, rating):
         self.require("奇波候选栏")
+        if self._filter_reset_done and self._active_rating == rating:
+            self.scroll_to_top()
+            return
         self.report(f"打开左下角评分筛选，选择 {rating} 级")
         self.desktop.click(165, 1261)
         self.require("筛选弹窗")
-        self.desktop.click(1525, 1166)
-        self.desktop.pause(0.25)
-        self.require("筛选弹窗")
+        # 仅第一次点击重置；之后只取消上一个评分并勾选新评分，不再反复点重置
+        if not self._filter_reset_done:
+            self.desktop.click(1525, 1166)
+            self.desktop.pause(0.25)
+            self.require("筛选弹窗")
+            self._filter_reset_done = True
         self.desktop.scroll(1050, 880, 18)
         self.desktop.pause(0.40)
+        if self._active_rating and self._active_rating != rating:
+            prev_pt = RATING_OPTIONS.get(self._active_rating)
+            if prev_pt is not None:
+                for _ in range(3):
+                    self.require("筛选弹窗", "奇波评分区域")
+                    if not option_selected(self.desktop.capture(), prev_pt):
+                        break
+                    self.desktop.click(prev_pt[0] - 280, prev_pt[1])
+                    self.desktop.pause(0.40)
         point = RATING_OPTIONS[rating]
         for attempt in range(4):
             self.require("筛选弹窗", "奇波评分区域")
@@ -346,6 +539,7 @@ class Inventory:
             self.desktop.pause(0.55)
         self.desktop.click(1919, 1166)
         self.require("奇波候选栏")
+        self._active_rating = rating
         self.scroll_to_top()
         self.report(f"已筛选 {rating} 级奇波")
 
@@ -362,6 +556,7 @@ class Inventory:
     def find(self, *, equipped_name=None):
         progress = self.checkpoint
         unavailable = [item.name for item in progress.equipped]
+        self._last_scan_stats = {}
         frame, before = self.cards()
         still = 0
         for _ in range(240):
@@ -401,7 +596,26 @@ class Inventory:
             if not self.assign(len(progress.equipped), rating):
                 progress.rank += 1
                 progress.save()
-                self.report(f"{rating} 级已无可选奇波，继续下一评分")
+                st = self._last_scan_stats or {}
+                seen = int(st.get("cardsSeen", 0))
+                if seen == 0:
+                    detail = "（列表为空，请确认顶部当前为「所有小屋」）"
+                else:
+                    parts = [f"共见 {seen} 张"]
+                    if st.get("codexDone"):
+                        smp = "、".join(st.get("doneSamples", [])[:3])
+                        parts.append(f"图鉴已满50次 {st['codexDone']}" + (f"[{smp}]" if smp else ""))
+                    if st.get("inTeam"):
+                        parts.append(f"已上阵 {st['inTeam']}")
+                    if st.get("inRunDone"):
+                        parts.append(f"本轮已刷 {st['inRunDone']}")
+                    if st.get("ocrMiss"):
+                        raw_smp = "、".join(st.get("rawSamples", [])[:4])
+                        parts.append(f"未匹配图鉴 {st['ocrMiss']}" + (f"[识得:{raw_smp}]" if raw_smp else ""))
+                    if st.get("notPending"):
+                        parts.append(f"非待刷 {st['notPending']}")
+                    detail = "（" + "，".join(parts) + "）"
+                self.report(f"{rating} 级已无可选奇波{detail}，继续下一评分")
         if progress.equipped and not progress.ready:
             progress.ready = True
             progress.save()

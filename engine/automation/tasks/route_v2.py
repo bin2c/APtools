@@ -368,6 +368,20 @@ class RouteV2Support:
         except Exception:
             self.task.backend.keyguard.release_all()
 
+    def rewind_completed_actions(self, ctx: RouteContext, from_pos: int) -> None:
+        """Clear completed segment-action keys at/after `from_pos` in the current round.
+
+        Prevents infinite endpoint spinning when an escape teleport rewinds progress
+        back to an earlier segment whose action already ran earlier in the same lap.
+        """
+        route = self.task.route
+        if not getattr(route, "is_v2", False):
+            return
+        ordered = route.ordered_segments() if hasattr(route, "ordered_segments") else list(getattr(route, "segments", ()))
+        rounds = int(self.task.navigator.rounds_completed)
+        for seg in ordered[max(0, int(from_pos)):]:
+            ctx.completed_action_keys.discard((rounds, seg.index))
+
     def reached_segment_end(self, ctx: RouteContext) -> int | None:
         task = self.task
         if not task.route.is_v2 or ctx.pose is None:
@@ -399,11 +413,18 @@ class RouteV2Support:
             speed = float(getattr(task.navigator, "_v2_speed", 0.0))
             stopped = not getattr(task.navigator, "_v2_last_forward", False) or speed <= 0.8
             fly_passthrough = (segment.mode == "fly" and segment.action == "move")
+            walk_stop_action = (segment.mode == "walk" and segment.action in ("scan_and_fight", "scan_only"))
             if fly_passthrough:
                 # Flying mounts cannot brake to 0.8 m/s mid-air and have a ~6-8 m turn radius;
                 # requiring a 1.2 m stopped stop causes infinite orbital circling around segment joints.
                 tail_tol = max(tail_tol, 7.0)
                 cross_tol = max(cross_tol, 10.0)
+                stopped = True
+            elif walk_stop_action:
+                # Walk segments brake inside begin_action() via _release_motion(); requiring speed<=0.8
+                # before triggering causes overshooting and WASD oscillation around the spawn point.
+                tail_tol = max(tail_tol, 1.8)
+                cross_tol = max(cross_tol, 2.2)
                 stopped = True
             elif segment.mode == "fly":
                 tail_tol = max(tail_tol, 3.5)
@@ -412,16 +433,22 @@ class RouteV2Support:
                 world, tail_tol=tail_tol, cross_tol=cross_tol,
                 stopped=stopped, speed=speed, stop_speed=0.8,
             )
-            if not reached and fly_passthrough:
-                # Also accept direct proximity to the segment end waypoint when flying through a hairpin turn.
+            if not reached and (fly_passthrough or walk_stop_action):
+                # Also accept direct proximity to the segment end waypoint when arriving on the final edge.
                 leg = progress.current_leg()
                 if leg.points_world:
                     ex, ey = leg.points_world[-1]
-                    if math.hypot(world[0] - ex, world[1] - ey) <= max(tail_tol, 7.0) and progress.local_edge >= max(0, len(leg.points_world) - 3):
+                    prox_r = max(tail_tol, 7.0) if fly_passthrough else max(tail_tol, 1.8)
+                    edge_floor = max(0, len(leg.points_world) - (3 if fly_passthrough else 2))
+                    if math.hypot(world[0] - ex, world[1] - ey) <= prox_r and progress.local_edge >= edge_floor:
                         reached = True
             if not reached:
                 return None
             if key in ctx.completed_action_keys:
+                if ctx.pending_segment_action is None:
+                    # Defense-in-depth: never trap progress spinning at the end of an already-completed segment.
+                    ctx.active_segment_pos = pos
+                    self.finish_action(ctx, "done")
                 return None
             return pos
         radius = max(float(task.route_cfg.get("segment_arrival_radius", 48.0)), float(task.nav_cfg["follow"]["arrival_radius"]))

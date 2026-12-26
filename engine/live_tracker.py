@@ -717,24 +717,25 @@ class WindowFrameGrabber:
         if not hwnd:
             return
         try:
-            from windows_capture import WindowsCapture
-            from wgc_compat import wgc_capture_options
+            from wgc_compat import start_wgc_capture
 
-            target = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
-
-            @target.event
             def on_frame_arrived(frame, _control):
                 seen = time.monotonic()
                 last = self.latest
                 if self.hwnd == hwnd and (last is None or seen - last[0] >= TRACK_PERIOD):
                     self.latest = seen, cv2.cvtColor(frame.frame_buffer, cv2.COLOR_BGRA2BGR)
 
-            @target.event
             def on_closed():
                 if self.hwnd == hwnd:
                     self.latest = None
 
-            self.control = target.start_free_threaded()
+            self.control = start_wgc_capture(
+                hwnd,
+                on_frame_arrived=on_frame_arrived,
+                on_closed=on_closed,
+                allow_gdi_fallback=True,
+                gdi_fps=15.0,
+            )
         except Exception as err:
             self.control = None
             self.last_wgc_error = str(err)

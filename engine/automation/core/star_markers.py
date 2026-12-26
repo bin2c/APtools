@@ -302,6 +302,20 @@ def append_map_coverage_stroke(
         conn.close()
 
 
+def _star_auto_record_enabled(conn: sqlite3.Connection) -> bool:
+    try:
+        row = conn.execute("SELECT value_json FROM kv_settings WHERE key = 'star_auto_record'").fetchone()
+        if row and row[0]:
+            parsed = json.loads(row[0])
+            if isinstance(parsed, dict) and isinstance(parsed.get("enabled"), bool):
+                return bool(parsed["enabled"])
+            if isinstance(parsed, bool):
+                return bool(parsed)
+    except Exception:
+        pass
+    return True
+
+
 def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str | None = None) -> bool:
     """Mirror a marker into SQLite; nearby points within 60 s are ignored."""
     if not db_path:
@@ -313,6 +327,8 @@ def persist_star_marker(db_path: Path | str | None, payload: dict, *, uid: str |
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=5.0)
     try:
+        if not _star_auto_record_enabled(conn):
+            return False
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(STAR_MARKERS_SQL)
         try:
@@ -411,6 +427,8 @@ def prepare_star_payload(
                 game_day=payload.get("gameDay"),
                 output_dir=snapshot_dir,
                 db_path=db_path,
+                map_x=payload.get("mapX"),
+                map_y=payload.get("mapY"),
             )
             if ev and ev.get("filePath"):
                 payload["evidencePath"] = ev["filePath"]

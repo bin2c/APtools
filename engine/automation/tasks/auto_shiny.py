@@ -145,34 +145,28 @@ class AutoShinyTask(AutoRouteTask):
         if frame is None or frame.seq <= self._star_last_seq:
             return False
         self._star_last_seq = frame.seq
+        pose = resolve_star_pose(self._current_ctx, self.locator, self.route.region)
         try:
+            detection = self.star.scan(frame.image, ts=self.clock(), seq=frame.seq, frame_ts=frame.ts, pose=pose)
+        except TypeError:
             detection = self.star.scan(frame.image, ts=self.clock(), seq=frame.seq, frame_ts=frame.ts)
         except Exception:
             return False
         self.last_detection = detection
-        triggered = bool(detection.triggered)
-        badge_pos: tuple[float, float] | None = None
-        if not triggered and self.interrupts.triggering_now() is None:
-            try:
-                badge_hit, badge_pos = self.encounter.detect_shiny_kibo_badge(frame.image)
-                if badge_hit:
-                    triggered = True
-            except Exception:
-                pass
-        if triggered and self.interrupts.triggering_now() is None:
+        if detection.triggered and self.interrupts.triggering_now() is None:
             try:
                 self.last_shiny_frame = frame.image.copy() if getattr(frame, "image", None) is not None else None
             except Exception:
                 self.last_shiny_frame = getattr(frame, "image", None)
             base = {
-                "score": detection.score if detection.triggered else 1.0,
-                "x": detection.full_x if detection.triggered else (badge_pos[0] if badge_pos else None),
-                "y": detection.full_y if detection.triggered else (badge_pos[1] if badge_pos else None),
-                "scanX": detection.x if detection.triggered else (badge_pos[0] if badge_pos else None),
-                "scanY": detection.y if detection.triggered else (badge_pos[1] if badge_pos else None),
+                "score": detection.score,
+                "x": detection.full_x,
+                "y": detection.full_y,
+                "scanX": detection.x,
+                "scanY": detection.y,
                 "frameSeq": frame.seq,
                 "detectionLatencyMs": detection.latency_ms,
-                "reason": detection.reason if detection.triggered else "kibo_shiny_badge",
+                "reason": detection.reason,
                 "frameTs": frame.ts, "detectedAt": self.clock(), "mode": self.mode,
             }
             pose = resolve_star_pose(self._current_ctx, self.locator, self.route.region)

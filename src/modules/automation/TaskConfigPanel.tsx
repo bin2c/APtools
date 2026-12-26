@@ -74,6 +74,7 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
     useCustomRoute, setUseCustomRoute, customRouteId, setCustomRouteId, effectiveRouteId,
     shinyRouteId, setShinyRouteId,
     maxRounds, setMaxRounds, shinyRounds, setShinyRounds, shinyInfinite, setShinyInfinite, shinyMode, setShinyMode,
+    autoSwitchTeam, setAutoSwitchTeam,
     starting, recommendedLabel, activeSession, onStart, onStop, onRestart,
   } = props;
 
@@ -307,6 +308,18 @@ export function TaskConfigPanel(props: TaskConfigPanelProps) {
               placeholder="输入轮数"
               className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 text-[13px] text-[var(--text-primary)]"
             />
+          </label>
+          <label className="h-9 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--text-primary)] cursor-pointer select-none hover:border-[var(--border-strong)]">
+            <span className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={autoSwitchTeam}
+                onChange={(event) => setAutoSwitchTeam(event.target.checked)}
+                className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
+              />
+              <span>自动切人</span>
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)] tabular">1 → 2 → 3</span>
           </label>
           {renderActions("route", "开始自动跑图 (F7)", "暂停跑图 (F7)", !effectiveRouteId)}
         </>

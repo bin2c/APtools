@@ -32,6 +32,8 @@ pub struct ChildSessionStatus {
     pub topmost: bool,
     pub readonly: bool,
     pub fullscreen: bool,
+    #[serde(default)]
+    pub background: bool,
     pub aptools_running_in_child: bool,
     pub state: String,
     pub error: String,
@@ -49,6 +51,27 @@ pub struct ChildSessionDiagCheck {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChildSessionAccountInfo {
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub domain: String,
+    #[serde(default)]
+    pub account_type: String,
+    #[serde(default)]
+    pub account_label: String,
+    #[serde(default)]
+    pub login_hint: String,
+    #[serde(default = "default_true")]
+    pub blank_password_restricted: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChildSessionDiagReport {
     pub ok: bool,
     pub passed: usize,
@@ -57,6 +80,12 @@ pub struct ChildSessionDiagReport {
     pub checks: Vec<ChildSessionDiagCheck>,
     pub status: ChildSessionStatus,
     pub repaired_actions: Vec<String>,
+    #[serde(default)]
+    pub reboot_recommended: bool,
+    #[serde(default)]
+    pub reboot_reasons: Vec<String>,
+    #[serde(default)]
+    pub account_info: Option<ChildSessionAccountInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -251,7 +280,11 @@ pub async fn child_session_command(
         | "fullscreen"
         | "fullscreen_on"
         | "fullscreen_off"
+        | "background"
+        | "background_on"
+        | "background_off"
         | "show_cursor"
+        | "stop_tasks"
         | "logoff"
         | "stop" => vec![command],
         "pop_aptools" => {
@@ -348,6 +381,56 @@ pub async fn child_session_append_log(
 pub async fn child_session_exit_if_child(app: AppHandle) -> Result<ChildSessionExitResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         run_manager_json::<ChildSessionExitResult>(&app, &["exit_if_child".to_string()])
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn child_session_set_blank_password(
+    app: AppHandle,
+    allow: bool,
+) -> Result<ChildSessionDiagReport, String> {
+    let flag = if allow { "--allow" } else { "--restrict" }.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_manager_json::<ChildSessionDiagReport>(
+            &app,
+            &["set_blank_password".to_string(), flag],
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn child_session_open_settings(
+    app: AppHandle,
+    page: String,
+) -> Result<(), String> {
+    let normalized = match page.trim().to_lowercase().as_str() {
+        "signin" | "activation" | "rdp" => page.trim().to_lowercase(),
+        _ => return Err(format!("不支持的系统设置页面：{page}")),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = run_manager_json::<serde_json::Value>(
+            &app,
+            &[
+                "open_settings".to_string(),
+                "--page".to_string(),
+                normalized,
+            ],
+        )?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn child_session_reboot(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = run_manager_json::<serde_json::Value>(&app, &["reboot".to_string()])?;
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?

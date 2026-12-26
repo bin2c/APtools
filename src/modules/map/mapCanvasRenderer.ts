@@ -340,6 +340,7 @@ export interface RenderSceneParams {
   starMarkers: StarMapMarker[];
   showStarMarkers: boolean;
   hoveredStarMarkerId?: number | null;
+  pickedEggIds?: ReadonlySet<number>;
 }
 
 function drawCampIcon(
@@ -761,6 +762,7 @@ export function renderMapScene(params: RenderSceneParams): void {
     starMarkers,
     showStarMarkers,
     hoveredStarMarkerId,
+    pickedEggIds,
   } = params;
 
   // Background fill
@@ -910,11 +912,12 @@ export function renderMapScene(params: RenderSceneParams): void {
       if (marker.routeId.startsWith("egg:")) {
         const icon = ensureStarMarkerIcon(cache, onAssetReady, true);
         const size = hoveredStarMarkerId === marker.id ? 46 : 38;
+        const isPicked = Boolean(pickedEggIds?.has(marker.id));
         const [px, py] = mapToScreen(marker.x, marker.y, vp, width, height);
         ctx.save();
-        ctx.strokeStyle = "#FFD572";
+        ctx.strokeStyle = isPicked ? "#22C55E" : "#FFD572";
         ctx.lineWidth = 2;
-        ctx.shadowColor = "#281C0F";
+        ctx.shadowColor = isPicked ? "#052E16" : "#281C0F";
         ctx.shadowBlur = 5;
         ctx.beginPath();
         ctx.moveTo(px, py);
@@ -922,10 +925,38 @@ export function renderMapScene(params: RenderSceneParams): void {
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(sx, sy, size / 2 + 1, 0, 2 * Math.PI);
-        ctx.fillStyle = "#362716";
+        ctx.fillStyle = isPicked ? "#143022" : "#362716";
         ctx.fill();
         ctx.stroke();
-        if (icon) ctx.drawImage(icon, sx - size * 0.42, sy - size / 2, size * 0.84, size);
+        if (icon) {
+          ctx.save();
+          if (isPicked) ctx.globalAlpha = 0.45;
+          ctx.drawImage(icon, sx - size * 0.42, sy - size / 2, size * 0.84, size);
+          ctx.restore();
+        }
+        if (isPicked) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(sx, sy, size / 2, 0, 2 * Math.PI);
+          ctx.fillStyle = "rgba(16, 185, 129, 0.28)";
+          ctx.fill();
+          const r = size * 0.34;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          // Dark outer stroke for crisp contrast over the egg icon
+          ctx.beginPath();
+          ctx.moveTo(sx - r * 0.85, sy + r * 0.05);
+          ctx.lineTo(sx - r * 0.15, sy + r * 0.78);
+          ctx.lineTo(sx + r * 0.95, sy - r * 0.68);
+          ctx.strokeStyle = "#052E16";
+          ctx.lineWidth = Math.max(5.5, size * 0.18);
+          ctx.stroke();
+          // Bright emerald/white checkmark across the whole egg icon
+          ctx.strokeStyle = "#4ADE80";
+          ctx.lineWidth = Math.max(3.2, size * 0.11);
+          ctx.stroke();
+          ctx.restore();
+        }
         ctx.restore();
       } else {
         drawStarMapMarker(ctx, cache, onAssetReady, sx, sy, hoveredStarMarkerId === marker.id);

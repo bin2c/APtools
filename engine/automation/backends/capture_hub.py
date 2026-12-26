@@ -367,16 +367,13 @@ class WgcFrameSource:
     def start(self) -> None:
         if self._started:
             return
-        from windows_capture import WindowsCapture  # lazy: optional runtime dependency
         try:
-            from wgc_compat import wgc_capture_options
+            from wgc_compat import crop_client_area, start_wgc_capture
         except ImportError:  # imported as engine.automation.* with the repo root on sys.path
-            from engine.wgc_compat import wgc_capture_options
+            from engine.wgc_compat import crop_client_area, start_wgc_capture
 
-        capture = WindowsCapture(window_hwnd=self.hwnd, **wgc_capture_options())
         source = self
 
-        @capture.event
         def on_frame_arrived(frame, control):
             started = time.perf_counter()
             now = source.clock()
@@ -387,6 +384,9 @@ class WgcFrameSource:
             if raw is None or raw.size == 0:
                 return
             bgr = cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR) if raw.shape[2] == 4 else raw.copy()
+            cropped = crop_client_area(source.hwnd, bgr)
+            if cropped is not None:
+                bgr = cropped
             freeze_frame(bgr)
             source._seq += 1
             item = Frame(seq=source._seq, ts=source.clock(), wall=time.time(), image=bgr, source="wgc", capture_ms=(time.perf_counter() - started) * 1000.0)
@@ -394,13 +394,18 @@ class WgcFrameSource:
                 source._frame = item
                 source._cond.notify_all()
 
-        @capture.event
         def on_closed():
             with source._cond:
                 source._cond.notify_all()
 
         try:
-            self._control = capture.start_free_threaded()
+            self._control = start_wgc_capture(
+                self.hwnd,
+                on_frame_arrived=on_frame_arrived,
+                on_closed=on_closed,
+                allow_gdi_fallback=True,
+                gdi_fps=min(30.0, max(10.0, float(self.max_fps))),
+            )
             self._started = True
         except Exception as exc:
             self.error = str(exc)

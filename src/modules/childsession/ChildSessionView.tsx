@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   AppWindow,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   Gamepad2,
+  KeyRound,
   Loader2,
   LogOut,
   Maximize2,
@@ -19,10 +24,13 @@ import {
   Pin,
   PinOff,
   Play,
+  Power,
   RefreshCw,
   Rocket,
   ScrollText,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Square,
   Volume2,
   VolumeX,
@@ -48,13 +56,17 @@ const RESOLUTIONS = [
 ] as const;
 
 const CONTROL_CHEATSHEET = [
-  { name: "弹出 APtools", effect: "自动解锁游戏鼠标，把子会话内的 APtools 弹到最前（未开时自动启动）" },
+  { name: "弹出 APtools", effect: "自动解锁游戏鼠标，精准把子会话内的 APtools 主窗口弹到最前（不会误弹悬浮框）" },
+  { name: "结束运行", effect: "一键终止子会话里正在运行的全部自动任务并释放按键，游戏与子会话保持开启" },
   { name: "显示鼠标", effect: "3D 游戏隐藏或锁死指针时一键解锁光标并唤出任务栏" },
   { name: "只读", effect: "屏蔽预览窗所有鼠标与键盘输入，纯旁观防误触" },
   { name: "小窗 / 置顶", effect: "16:9 悬浮盯屏并支持独立置顶，大窗小窗互不干扰" },
-  { name: "全屏", effect: "无边框全屏操作，鼠标移至顶部正中浮现控制条" },
+  { name: "切后台", effect: "将子会话窗口隐身到右下角托盘继续全速挂机，不中断画面渲染，随时点击托盘或「切回前台」恢复" },
+  { name: "全屏", effect: "无边框全屏操作，按 ESC 即可退出全屏，或鼠标移至屏幕顶部唤出带右上角 × 的悬浮顶栏" },
   { name: "断开预览 vs 注销", effect: "断开仅关预览窗继续后台挂机；注销会关闭子会话全部进程释放显存" },
 ] as const;
+
+const ONBOARDING_DONE_KEY = "aptools_child_session_onboarded_v1";
 
 const FAQ_ROWS = [
   {
@@ -62,20 +74,24 @@ const FAQ_ROWS = [
     a: "Windows 家庭版不含子会话组件，需在「设置 → 系统 → 激活」升级至专业版 / 企业版 / 教育版。",
   },
   {
-    q: "首次连接提示用户名或密码错误",
-    a: "本地空密码账号需先设置登录密码；微软账号请填微软账户密码，不要填 4 位 PIN。",
+    q: "本地账户没有设置开机密码，连接被拒",
+    a: "可在上方「首次开启引导」或「环境检测与修复」页点击「一键允许无密码连接」（事后随时可恢复禁止），或在 Windows 登录选项中设置开机密码。",
+  },
+  {
+    q: "微软账号提示密码错误",
+    a: "弹出的登录窗请输入微软账户密码（登录 outlook.com 的密码），不要输入 Windows Hello 的 4 位 PIN / 指纹 / 人脸；勾选「记住我的凭据」后以后自动免密登录。",
+  },
+  {
+    q: "修复完硬件 GPU / 远程桌面后仍黑屏或连不上",
+    a: "首次写入远程桌面开关或硬件 GPU 策略（bEnumerateHWBeforeSW）后，重启一次电脑即可生效。",
   },
   {
     q: "杀毒软件拦截宿主或计划任务",
     a: "APtools 使用系统自带 .NET 编译宿主并通过一次性计划任务拉起会话内应用，将 APtools 目录加入信任即可。",
   },
   {
-    q: "关掉预览窗后任务还会继续跑吗",
-    a: "会。点「断开预览」不影响后台挂机，可在「子会话日志」页随时确认进度或随时点「重连预览窗」。",
-  },
-  {
-    q: "子会话里没有声音",
-    a: "默认静音以免打扰主桌面；如需声音，启动前在「启用」页切换为「有声」。",
+    q: "关掉预览窗或切后台后任务还会继续跑吗",
+    a: "会。点「切后台」或「断开预览」都不影响后台挂机，可在「子会话日志」页随时确认进度。",
   },
 ] as const;
 
@@ -103,6 +119,15 @@ export function ChildSessionView() {
   const [muteAudio, setMuteAudio] = useState(true);
   const [logFilter, setLogFilter] = useState<LogSourceFilter>("all");
   const [autoScroll, setAutoScroll] = useState(true);
+  const [togglingBlankPwd, setTogglingBlankPwd] = useState(false);
+  const [wizardExpanded, setWizardExpanded] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(ONBOARDING_DONE_KEY) !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const wizardManualOverrideRef = useRef(false);
 
   const logBoxRef = useRef<HTMLDivElement>(null);
 
@@ -219,13 +244,14 @@ export function ChildSessionView() {
         setOneClickStage("failed");
         setOneClickMsg(`当前系统（${report.status.edition}）不支持原生子会话，需升级专业版`);
         notify("当前 Windows 版本不支持原生子会话");
-        setActiveTab("env");
+        wizardManualOverrideRef.current = false;
+        setWizardExpanded(true);
         return;
       }
 
       if (!report.ok && (report.fixableCount > 0 || !report.status.childSessionsEnabled)) {
         setOneClickStage("repair");
-        setOneClickMsg("检测到环境待就绪项，正在自动修复...");
+        setOneClickMsg("检测到环境未就绪，正在自动执行一键修复...");
         report = await childSessionBridge.repair();
         setDiag(report);
         setStatus(report.status);
@@ -281,6 +307,72 @@ export function ChildSessionView() {
     }
   };
 
+  useEffect(() => {
+    if (status?.connected || (status?.activeChildSessionId ?? 0) > 0) {
+      try {
+        window.localStorage.setItem(ONBOARDING_DONE_KEY, "1");
+      } catch {
+        // ignore storage errors
+      }
+      if (!wizardManualOverrideRef.current && diag?.ok && !diag?.rebootRecommended) {
+        setWizardExpanded(false);
+      }
+    }
+  }, [status?.connected, status?.activeChildSessionId, diag?.ok, diag?.rebootRecommended]);
+
+  useEffect(() => {
+    if (!diag || wizardManualOverrideRef.current) return;
+    if (!diag.ok || diag.rebootRecommended) {
+      setWizardExpanded(true);
+    }
+  }, [diag]);
+
+  const handleToggleBlankPassword = async (allow: boolean) => {
+    if (allow) {
+      const ok = window.confirm(
+        "将临时关闭 Windows「使用空密码的本地账户只允许控制台登录」策略（LimitBlankPasswordUse=0），以便无密码本地账户连接子会话。\n\n注意：这会降低局域网安全性，建议事后在此处点击「恢复禁止空密码登录」，或直接设置开机密码。\n\n确认允许无密码连接？",
+      );
+      if (!ok) return;
+    }
+    setTogglingBlankPwd(true);
+    try {
+      const report = await childSessionBridge.setBlankPasswordPolicy(allow);
+      setDiag(report);
+      setStatus(report.status);
+      void refreshLogs(160);
+      notify(
+        allow
+          ? "已允许无密码本地账户连接子会话"
+          : "已恢复禁止无密码远程登录安全策略",
+      );
+    } catch (err) {
+      notify(String(err));
+    } finally {
+      setTogglingBlankPwd(false);
+    }
+  };
+
+  const handleOpenSettings = async (page: "signin" | "activation" | "rdp") => {
+    try {
+      await childSessionBridge.openWindowsSettings(page);
+    } catch (err) {
+      notify(String(err));
+    }
+  };
+
+  const handleReboot = async () => {
+    const ok = window.confirm(
+      "远程桌面 / 硬件 GPU 策略已写入，重启电脑后即可完全生效。\n\n请先保存好其他软件里的未保存内容，确认立即重启电脑？",
+    );
+    if (!ok) return;
+    try {
+      await childSessionBridge.rebootSystem();
+      notify("将在 3 秒后重启电脑...");
+    } catch (err) {
+      notify(String(err));
+    }
+  };
+
   const handleLogoff = () => {
     if (!window.confirm("注销子会话将关闭子会话内运行的游戏和任务并释放全部内存/显存，确认继续？")) {
       return;
@@ -309,6 +401,15 @@ export function ChildSessionView() {
         (logFeed.lastActivitySecondsAgo >= 0 && logFeed.lastActivitySecondsAgo <= 15)),
   );
   const recentLogs = useMemo(() => (logFeed?.entries ?? []).slice(-6), [logFeed]);
+  const failedChecks = useMemo(
+    () => (diag?.checks ?? []).filter((c) => !c.ok),
+    [diag],
+  );
+  const accountInfo = diag?.accountInfo ?? null;
+  const isMicrosoftAccount =
+    accountInfo?.accountType === "microsoft" || accountInfo?.accountType === "azuread";
+  const step1Done = Boolean(diag?.ok && !diag?.rebootRecommended);
+  const step3Done = Boolean(connected || hasActiveSession);
 
   const TABS: ReadonlyArray<{
     id: ChildSessionTab;
@@ -359,7 +460,9 @@ export function ChildSessionView() {
               }}
             >
               {connected
-                ? `预览已连 · #${status.activeChildSessionId}`
+                ? status.background
+                  ? `后台挂机 · #${status.activeChildSessionId}`
+                  : `预览已连 · #${status.activeChildSessionId}`
                 : hasActiveSession
                   ? `后台驻留 · #${status.activeChildSessionId}`
                   : status.state || "未启动"}
@@ -368,6 +471,24 @@ export function ChildSessionView() {
         </div>
 
         <nav aria-label="后台子会话分页" className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              wizardManualOverrideRef.current = true;
+              setActiveTab("enable");
+              setWizardExpanded((v) => !v);
+            }}
+            className="h-8.5 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[12.5px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer mr-1"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>首次配置引导</span>
+            {wizardExpanded && activeTab === "enable" ? (
+              <ChevronUp className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            )}
+          </button>
+
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -413,6 +534,265 @@ export function ChildSessionView() {
         {/* TAB 1: 启用 */}
         {activeTab === "enable" && (
           <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-0.5">
+            {/* OK-Manager-style First-Time Setup Wizard (auto-opens when environment isn't ready or first use) */}
+            {wizardExpanded && (
+              <section className="az-card p-5 space-y-4 border-[var(--accent)]/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4.5 h-4.5 text-[var(--accent)]" />
+                    <h2 className="text-[15.5px] font-bold text-[var(--text-primary)]">
+                      子会话首次开启引导
+                    </h2>
+                    {diag && (
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[12px] font-semibold tabular"
+                        style={{
+                          backgroundColor: diag.ok ? "var(--success-soft)" : "var(--warning-soft)",
+                          color: diag.ok ? "var(--success)" : "var(--warning)",
+                        }}
+                      >
+                        环境 {diag.passed}/{diag.total}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      wizardManualOverrideRef.current = true;
+                      setWizardExpanded(false);
+                    }}
+                    className="h-7.5 px-2.5 rounded-lg text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                  >
+                    收起引导
+                  </button>
+                </div>
+
+                {/* Reboot Recommended Banner (after enabling RDP / Hardware GPU policy) */}
+                {diag?.rebootRecommended && (
+                  <div className="rounded-xl border border-[var(--warning)]/60 bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="w-4.5 h-4.5 text-[var(--warning)] shrink-0 mt-0.5" />
+                      <div className="text-[13px] text-[var(--text-primary)] space-y-0.5">
+                        <div className="font-bold text-[var(--warning)]">
+                          系统策略已写入，建议重启电脑使其完全生效
+                        </div>
+                        {diag.rebootReasons && diag.rebootReasons.length > 0 && (
+                          <div className="text-[12.5px] text-[var(--text-secondary)]">
+                            {diag.rebootReasons.join(" · ")}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleReboot()}
+                      className="h-8.5 px-3.5 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                      style={{ backgroundColor: "var(--warning)", color: "#FFFFFF" }}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>立即重启电脑</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  {/* STEP 1: Environment Check & One-Click Repair */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                          1. 环境检测与一键修复
+                        </span>
+                        {step1Done ? (
+                          <CheckCircle2 className="w-4.5 h-4.5 text-[var(--success)] shrink-0" />
+                        ) : (
+                          <span className="px-1.5 py-0.2 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)]">
+                            待处理
+                          </span>
+                        )}
+                      </div>
+
+                      {diag && !diag.status.supportedEdition ? (
+                        <div className="space-y-2 text-[12.5px] text-[var(--danger)]">
+                          <div>
+                            当前为 <span className="font-semibold">{diag.status.edition}</span>（家庭版不含原生子会话），需升级至 Windows 专业版。
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenSettings("activation")}
+                            className="h-8 px-3 rounded-lg border border-[var(--danger)]/60 bg-[var(--bg-panel)] text-[var(--danger)] text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>打开系统激活升级专业版</span>
+                          </button>
+                        </div>
+                      ) : failedChecks.length > 0 ? (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {failedChecks.map((item) => (
+                              <span
+                                key={item.id}
+                                className="px-2 py-0.5 rounded-md text-[11.5px] font-medium bg-[var(--bg-panel)] border border-[var(--danger)]/40 text-[var(--danger)]"
+                              >
+                                {item.label}：{item.detail}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[12.5px] text-[var(--success)] font-medium">
+                          子会话权限、远程桌面开关、硬件 GPU 与服务已全部就绪
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={repairing || checkingEnv}
+                        onClick={() => void handleRepair()}
+                        className="h-8.5 px-3.5 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        style={{
+                          backgroundColor: failedChecks.length > 0 ? "var(--accent)" : "var(--bg-panel)",
+                          color: failedChecks.length > 0 ? "var(--accent-fg)" : "var(--text-primary)",
+                          border: failedChecks.length > 0 ? "none" : "1px solid var(--border-subtle)",
+                        }}
+                      >
+                        <Wrench className={`w-3.5 h-3.5 ${repairing ? "animate-spin" : ""}`} />
+                        <span>{repairing ? "修复中..." : "一键修复环境"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={checkingEnv || repairing}
+                        onClick={() => void runDiagnose(true)}
+                        className="h-8.5 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--accent)] text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${checkingEnv ? "animate-spin" : ""}`} />
+                        <span>复检</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* STEP 2: Windows Account & Password Preparation */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                          2. 登录密码准备
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md text-[11.5px] font-semibold bg-[var(--bg-panel)] border border-[var(--border-subtle)] text-[var(--text-secondary)] inline-flex items-center gap-1">
+                          <KeyRound className="w-3 h-3 text-[var(--accent)]" />
+                          <span>{accountInfo?.accountLabel || "本地账户"}</span>
+                        </span>
+                      </div>
+
+                      {accountInfo?.loginHint && (
+                        <div className="text-[12px] font-mono text-[var(--text-secondary)] truncate">
+                          账户：{accountInfo.loginHint}
+                        </div>
+                      )}
+
+                      {isMicrosoftAccount ? (
+                        <div className="text-[12.5px] text-[var(--text-primary)] leading-relaxed">
+                          弹窗中请填 <span className="font-bold text-[var(--accent)]">微软账户密码</span>（<span className="font-semibold text-[var(--danger)]">不要填 4 位 PIN / 指纹</span>），勾选「记住我的凭据」后以后自动免密进入。
+                        </div>
+                      ) : (
+                        <div className="text-[12.5px] text-[var(--text-primary)] leading-relaxed">
+                          弹窗中填开机密码并勾选「记住我的凭据」。
+                          {accountInfo?.blankPasswordRestricted ? (
+                            <span className="text-[var(--warning)] font-medium">
+                              {" "}如果电脑没设开机密码，点下方一键放行或先设密码：
+                            </span>
+                          ) : (
+                            <span className="text-[var(--success)] font-medium">
+                              {" "}当前已允许无密码本地账户直接连接。
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenSettings("signin")}
+                        className="h-8.5 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--accent)] text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>登录密码设置</span>
+                      </button>
+
+                      {!isMicrosoftAccount && accountInfo && (
+                        accountInfo.blankPasswordRestricted ? (
+                          <button
+                            type="button"
+                            disabled={togglingBlankPwd}
+                            onClick={() => void handleToggleBlankPassword(true)}
+                            className="h-8.5 px-3 rounded-lg border border-[var(--warning)]/60 bg-[var(--warning-soft)] text-[var(--warning)] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <span>{togglingBlankPwd ? "处理中..." : "一键允许无密码连接"}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={togglingBlankPwd}
+                            onClick={() => void handleToggleBlankPassword(false)}
+                            className="h-8.5 px-3 rounded-lg border border-[var(--success)]/50 bg-[var(--success-soft)] text-[var(--success)] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>{togglingBlankPwd ? "处理中..." : "恢复禁止空密码登录"}</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  {/* STEP 3: One-Click Connect */}
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13.5px] font-bold text-[var(--text-primary)]">
+                          3. 一键启动子会话
+                        </span>
+                        {step3Done ? (
+                          <CheckCircle2 className="w-4.5 h-4.5 text-[var(--success)] shrink-0" />
+                        ) : (
+                          <span className="px-1.5 py-0.2 rounded text-[11px] font-semibold bg-[var(--bg-active)] text-[var(--accent)]">
+                            {chosen.label}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
+                        {step3Done
+                          ? `子会话 #${status?.activeChildSessionId} 已开启，可在其中运行游戏与自动任务，主桌面照常使用。`
+                          : "点击下方启动后将弹出独立桌面并自动打开 APtools，首次连接按步骤 2 输入密码即可。"}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleOneClickLaunch()}
+                        className="h-8.5 px-4 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                      >
+                        {oneClickBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Rocket className="w-3.5 h-3.5" />
+                        )}
+                        <span>{step3Done ? "前置/重连预览" : "立即启动子会话"}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Live Background Health Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="az-card px-4 py-3 flex items-center justify-between">
@@ -575,6 +955,26 @@ export function ChildSessionView() {
                       <Gamepad2 className="w-4 h-4 text-[var(--accent)]" />
                       <span>启动游戏</span>
                     </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(
+                          () => childSessionBridge.sendCommand("stop_tasks"),
+                          "已结束子会话中的全部自动任务（游戏保持开启）",
+                        )
+                      }
+                      className="h-10 px-4 rounded-xl border border-[var(--warning)]/70 bg-[var(--warning-soft)] text-[var(--warning)] hover:border-[var(--danger)] hover:text-[var(--danger)] text-[14px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <Square className="w-3.5 h-3.5" />
+                      <span>
+                        结束运行
+                        {logFeed && logFeed.activePythonWorkers > 0
+                          ? ` (${logFeed.activePythonWorkers})`
+                          : ""}
+                      </span>
+                    </button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--border-subtle)]">
@@ -644,6 +1044,25 @@ export function ChildSessionView() {
                         <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
                       )}
                       <span>{status?.readonly ? "解除只读" : "只读"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void runAction(
+                          () => childSessionBridge.sendCommand("background"),
+                          status?.background ? "子会话窗口已切回前台" : "子会话已切入后台（任务继续全速运行）",
+                        )
+                      }
+                      className={`h-9 px-3 rounded-lg border text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                        status?.background
+                          ? "border-[var(--accent)] bg-[var(--bg-active)] text-[var(--accent)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--accent)] text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Minimize2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>{status?.background ? "切回前台" : "切后台"}</span>
                     </button>
 
                     <button
@@ -743,6 +1162,26 @@ export function ChildSessionView() {
                         <button
                           type="button"
                           disabled={busy}
+                          onClick={() =>
+                            void runAction(
+                              () => childSessionBridge.sendCommand("stop_tasks"),
+                              "已结束子会话中的全部自动任务（游戏保持开启）",
+                            )
+                          }
+                          className="h-11 px-4 rounded-xl border border-[var(--warning)]/70 bg-[var(--warning-soft)] text-[var(--warning)] hover:border-[var(--danger)] hover:text-[var(--danger)] text-[13.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Square className="w-3.5 h-3.5" />
+                          <span>
+                            结束运行
+                            {logFeed && logFeed.activePythonWorkers > 0
+                              ? ` (${logFeed.activePythonWorkers})`
+                              : ""}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busy}
                           onClick={handleLogoff}
                           className="h-11 px-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:border-[var(--danger)] hover:text-[var(--danger)] text-[13.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
@@ -811,8 +1250,49 @@ export function ChildSessionView() {
               )}
 
               {status?.error && (
-                <div role="alert" className="text-[13px] text-[var(--danger)]">
-                  {status.error}
+                <div
+                  role="alert"
+                  className="rounded-xl border border-[var(--danger)]/50 bg-[var(--bg-elevated)] px-4 py-3 space-y-2.5"
+                >
+                  <div className="text-[13px] font-medium text-[var(--danger)]">
+                    {status.error}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={repairing}
+                      onClick={() => void handleRepair()}
+                      className="h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                      <span>一键修复环境</span>
+                    </button>
+                    {!isMicrosoftAccount && accountInfo?.blankPasswordRestricted && (
+                      <button
+                        type="button"
+                        disabled={togglingBlankPwd}
+                        onClick={() => void handleToggleBlankPassword(true)}
+                        className="h-8 px-3 rounded-lg border border-[var(--warning)]/60 bg-[var(--warning-soft)] text-[var(--warning)] text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>空密码？一键允许无密码连接</span>
+                      </button>
+                    )}
+                    {!wizardExpanded && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          wizardManualOverrideRef.current = true;
+                          setWizardExpanded(true);
+                        }}
+                        className="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>打开首次配置引导</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </section>
@@ -989,6 +1469,89 @@ export function ChildSessionView() {
                       <div key={i}>• {act}</div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Account & Blank Password Policy Card (OK-Manager parity) */}
+              {accountInfo && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      <KeyRound className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                      <span>
+                        当前账户：{accountInfo.loginHint || accountInfo.username}（{accountInfo.accountLabel}）
+                      </span>
+                      <span
+                        className="px-2 py-0.2 rounded text-[11px] font-semibold"
+                        style={{
+                          backgroundColor: accountInfo.blankPasswordRestricted
+                            ? "var(--bg-panel)"
+                            : "var(--warning-soft)",
+                          color: accountInfo.blankPasswordRestricted
+                            ? "var(--text-secondary)"
+                            : "var(--warning)",
+                        }}
+                      >
+                        {accountInfo.blankPasswordRestricted ? "已禁止空密码远程登录" : "已允许空密码远程登录"}
+                      </span>
+                    </div>
+                    <div className="text-[12.5px] text-[var(--text-secondary)]">
+                      {isMicrosoftAccount
+                        ? "登录子会话请使用微软账户密码（不要使用 PIN 码）。"
+                        : accountInfo.blankPasswordRestricted
+                          ? "无密码本地账户被系统默认拒绝登录子会话，可设置开机密码或临时允许无密码连接。"
+                          : "已放行无密码本地账户连接子会话；如已设置开机密码，建议恢复安全限制。"}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenSettings("signin")}
+                      className="h-8.5 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--accent)] text-[12.5px] font-medium text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>打开 Windows 登录设置</span>
+                    </button>
+                    {accountInfo.blankPasswordRestricted ? (
+                      <button
+                        type="button"
+                        disabled={togglingBlankPwd}
+                        onClick={() => void handleToggleBlankPassword(true)}
+                        className="h-8.5 px-3 rounded-lg border border-[var(--warning)]/60 bg-[var(--warning-soft)] text-[var(--warning)] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>{togglingBlankPwd ? "处理中..." : "允许无密码连接"}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={togglingBlankPwd}
+                        onClick={() => void handleToggleBlankPassword(false)}
+                        className="h-8.5 px-3 rounded-lg border border-[var(--success)]/50 bg-[var(--success-soft)] text-[var(--success)] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>{togglingBlankPwd ? "处理中..." : "恢复禁止空密码登录"}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {diag?.rebootRecommended && (
+                <div className="rounded-xl border border-[var(--warning)]/60 bg-[var(--warning-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-[13px] font-semibold text-[var(--warning)]">
+                    已写入新的远程桌面 / 硬件 GPU 策略，建议重启电脑生效
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleReboot()}
+                    className="h-8.5 px-3.5 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{ backgroundColor: "var(--warning)", color: "#FFFFFF" }}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                    <span>立即重启电脑</span>
+                  </button>
                 </div>
               )}
             </section>

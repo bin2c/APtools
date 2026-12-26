@@ -250,12 +250,16 @@ export async function finalizeTaskRunAndMaybeExitChildSession(
   const summaryText = buildTaskSummaryReport(input, sessionTag);
   const logLevel = input.level ?? (input.incompleteItems.length > 0 ? "warn" : "info");
 
-  useAppStore.getState().appendLog("autotask", summaryText, logLevel);
-
-  try {
-    await childSessionBridge.appendLog(summaryText, logLevel, "总结报告");
-  } catch {
-    // ignore if child session helper unavailable
+  if (inChildSession) {
+    // 后台子会话内运行的任务：总结报告写入后台子会话日志（供主桌面「后台子会话 → 子会话日志」查看）
+    try {
+      await childSessionBridge.appendLog(summaryText, logLevel, "总结报告");
+    } catch {
+      // ignore if child session helper unavailable
+    }
+  } else {
+    // 主桌面运行的任务：总结报告写入首页与侧边栏「运行日志」，不串进子会话日志
+    useAppStore.getState().appendLog("autotask", summaryText, logLevel);
   }
 
   if (input.autoExitChildSession && input.allowExit !== false) {

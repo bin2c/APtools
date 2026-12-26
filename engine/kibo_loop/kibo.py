@@ -9,7 +9,7 @@ import time
 
 import cv2
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 from loop import AfterInputTimeout, BeforeInputTimeout, RunStopped, run_challenge
 
@@ -186,10 +186,43 @@ class KiboGame:
         self.book = book
         self.batch = 0
 
+    def _try_dismiss_daily_popup(self, pil_frame):
+        """凌晨 4 点月卡/领奖弹窗遮挡技能刷取画面时自动点击关闭并续接等待。"""
+        try:
+            import numpy as np
+            from automation.perception.popup_guard import dismiss_daily_popups
+        except Exception:
+            return 0.0
+
+        def _to_bgr(img):
+            if img is None:
+                return None
+            return np.asarray(img.convert("RGB"))[:, :, ::-1].copy()
+
+        first = [_to_bgr(pil_frame)]
+        w, h = pil_frame.size
+
+        def _grab():
+            if first[0] is not None:
+                arr = first[0]
+                first[0] = None
+                return arr
+            return _to_bgr(self.desktop.capture())
+
+        res = dismiss_daily_popups(
+            grab_frame=_grab,
+            click_norm=lambda nx, ny: self.desktop.click(int(round(nx * w)), int(round(ny * h))),
+            clock=time.monotonic,
+            sleep=self.desktop.pause,
+        )
+        return res.elapsed_sec if res.dismissed else 0.0
+
     def wait(self, present, absent, timeout, message, *, before_input=False):
-        deadline = time.monotonic() + timeout
+        started = time.monotonic()
+        deadline = started + timeout
         confirmed = 0
         frame = None
+        last_popup_check = started
         while time.monotonic() < deadline:
             frame = self.desktop.capture()
             if (all(self.book.matches(frame, name) for name in present) and
@@ -199,6 +232,13 @@ class KiboGame:
                     return frame
             else:
                 confirmed = 0
+                now = time.monotonic()
+                if frame is not None and now - started >= 1.8 and now - last_popup_check >= 2.0:
+                    last_popup_check = now
+                    dt = self._try_dismiss_daily_popup(frame)
+                    if dt > 0.0:
+                        deadline += dt
+                        continue
             self.desktop.pause(0.055)
         if before_input:
             missing = [name for name in present if frame is None or not self.book.matches(frame, name)]
@@ -206,34 +246,84 @@ class KiboGame:
             raise BeforeInputTimeout(f"{message}（{detail}）")
         raise AfterInputTimeout(message)
 
+    @staticmethod
+    def _is_transition_blank(frame) -> bool:
+        """Pure black/white loading transition screen."""
+        small = frame.resize((160, 90)).convert("L")
+        stat = ImageStat.Stat(small)
+        mean = stat.mean[0]
+        std = stat.stddev[0]
+        return std < 8.0 or mean < 12.0 or mean > 246.0
+
+    def _is_battle_hud(self, frame) -> bool:
+        if self.book.matches(frame, "战斗界面"):
+            return True
+        # 兜底：若顶部暂停小图标略有色差，但 1/2/3 号位头像与奇波技能环已出现，也视为已在战斗内
+        if active_party_slot(frame) in (1, 2, 3) and (
+            self.book.matches(frame, "前往调查")
+            or self.book.matches(frame, "击败敌人波次")
+            or self.book.matches(frame, "奇波可施放")
+            or self.book.matches(frame, "奇波已施放")
+        ):
+            return True
+        return False
+
+    def _is_entry_popup(self, frame) -> bool:
+        """兼容所有关卡的入场词条弹窗（如 塑流圆影 III「星沙颂痕：破势」或 汐变圜影「圜影遗响」）。"""
+        if self.book.matches(frame, "圜影遗响提示") and self.book.matches(frame, "遗响图标"):
+            return True
+        if self._is_transition_blank(frame):
+            return False
+        if self.book.matches(frame, "开始挑战") or self.book.matches(frame, "奇波候选栏"):
+            return False
+        if self.book.matches(frame, "日渡尘影") or self.book.matches(frame, "时序暂停"):
+            return False
+        if self._is_battle_hud(frame):
+            return False
+        # 弹窗画面特征：中间有词条横幅，底部居中有一行浅色「点击任意位置继续」提示，且无底部角色技能栏
+        if active_party_slot(frame) in (1, 2, 3):
+            return False
+        center_stat = ImageStat.Stat(frame.crop((620, 420, 1940, 920)).convert("L"))
+        return center_stat.stddev[0] >= 12.0
+
     def wait_for_entry(self, timeout, *, dismiss):
-        """Confirm popup or HUD twice. Only repeat a click on a stable popup."""
+        """Confirm popup or HUD twice. Auto-dismiss any stage buff popup (e.g. 星沙颂痕 / 圜影遗响)."""
         deadline = time.monotonic() + timeout
         last = None
+        stable = 0
         clicks = 0
-        next_click = 0
+        next_click = 0.0
         while time.monotonic() < deadline:
             frame = self.desktop.capture()
             match = lambda name: self.book.matches(frame, name)
-            title, icon = match("圜影遗响提示"), match("遗响图标")
             state = None
-            if match("奇波候选栏") and match("开始挑战"):
+            if (match("奇波候选栏") or match("日渡尘影")) and match("开始挑战"):
                 state = "ready"
-            elif title and icon:
-                state = "popup"
-            elif match("战斗界面") and not title and not icon:
+            elif self._is_battle_hud(frame) and not (match("圜影遗响提示") and match("遗响图标")):
                 state = "battle"
+            elif self._is_entry_popup(frame):
+                state = "popup"
             if state and state == last:
+                stable += 1
+            else:
+                stable = 1 if state else 0
+                last = state
+            # 对通用弹窗多等几帧确认已加载稳定（非过场动画）再点关闭
+            need_stable = 2 if state in ("battle", "ready") else (
+                2 if (match("圜影遗响提示") and match("遗响图标")) else 6
+            )
+            if state and stable >= need_stable:
                 if state == "battle" or (state == "popup" and not dismiss):
                     return
                 if state == "ready" and dismiss:
                     raise AfterInputTimeout("已返回编队，未确认进入战斗，请检查队伍后继续")
-                if state == "popup" and clicks < 3 and time.monotonic() >= next_click:
-                    self.desktop.click(1280, (1383, 1280, 1350)[clicks])
+                if state == "popup" and clicks < 5 and time.monotonic() >= next_click:
+                    ys = (1383, 1280, 1350, 1200, 1383)
+                    self.desktop.click(1280, ys[clicks])
                     clicks += 1
-                    next_click = time.monotonic() + 1.2
-                    state = None
-            last = state
+                    next_click = time.monotonic() + 1.0
+                    last = None
+                    stable = 0
             self.desktop.pause(.10)
         raise AfterInputTimeout(f"入场画面未确认，关闭提示已尝试 {clicks} 次，未计入技能次数")
 
@@ -243,6 +333,16 @@ class KiboGame:
             if description == "关闭入场提示":
                 self.wait_for_entry(step.get("timeout", 7), dismiss=True)
                 continue
+            if description == "前往调查点":
+                # 塑流圆影 III 若入场后已可直接施放技能或已进入波次（无「前往调查」提示），直接跳过前走
+                probe_frame = self.desktop.capture()
+                if self._is_battle_hud(probe_frame) and not self.book.matches(probe_frame, "前往调查"):
+                    if (
+                        self.book.matches(probe_frame, "击败敌人波次")
+                        or self.book.matches(probe_frame, "奇波可施放")
+                        or self.book.matches(probe_frame, "奇波已施放")
+                    ):
+                        continue
             frame = self.wait(step["before"], [], step.get("timeout", 7),
                               f"{label} · {description}：没有识别到操作前画面", before_input=True)
             after = step.get("after", [])
@@ -304,7 +404,7 @@ class KiboGame:
             if all(self.book.matches(frame, name) for name in sequence[0]["before"]):
                 self.perform("普通输入测试", self.book.validate_steps("普通输入测试", sequence))
                 return
-        raise RunStopped("请从汐变圜影 III 的入口、暂停菜单或遗响提示页测试")
+        raise RunStopped("请从塑流圆影 III 的入口、暂停菜单或遗响提示页测试")
 
     def cast(self, slot, *, before_cast=None):
         self.perform(f"{slot + 1} 号角色施放", self.book.data["batches"][self.batch]["cast"][slot],

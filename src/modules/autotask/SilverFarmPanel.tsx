@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Coins, Play } from "lucide-react";
 import {
   autoTaskBridge,
@@ -37,9 +38,30 @@ export function SilverFarmPanel({
 
   const silverCheckpoint = checkpoints.find((c) => c.taskId === "silver_farm");
 
-  useEffect(() => {
+  const refreshKiboProgress = useCallback(() => {
     void kiboBridge.listProgress().then(setKiboProgress).catch(() => setKiboProgress([]));
-  }, [activeUid]);
+  }, []);
+
+  useEffect(() => {
+    refreshKiboProgress();
+  }, [activeUid, refreshKiboProgress]);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listen("kibo-progress-updated", () => {
+      if (active) refreshKiboProgress();
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [refreshKiboProgress]);
 
   const codexSkillSummary = useMemo(() => {
     const pending: KiboProgressEntry[] = [];
@@ -79,6 +101,9 @@ export function SilverFarmPanel({
           <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-[-0.015em]">
             刷奇波技能次数
           </h1>
+          <span className="h-6.5 px-2.5 rounded-md bg-[var(--bg-active)] text-[var(--accent)] text-[12px] font-semibold inline-flex items-center">
+            塑流圆影 III
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   BookOpen,
   CheckCircle2,
@@ -113,6 +114,23 @@ export function KiboCodexView() {
       appendLog("kibo", `刷新奇波图鉴进度失败：${String(error)}`, "warn");
     }
   }, [appendLog]);
+
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void listen("kibo-progress-updated", () => {
+      if (active) void refreshProgress();
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [refreshProgress]);
 
   const handleManualRefresh = useCallback(async () => {
     if (catalog.length === 0) {

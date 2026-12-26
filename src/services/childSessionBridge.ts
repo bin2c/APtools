@@ -22,6 +22,7 @@ export interface ChildSessionStatus {
   topmost: boolean;
   readonly: boolean;
   fullscreen: boolean;
+  background?: boolean;
   aptoolsRunningInChild: boolean;
   state: string;
   error: string;
@@ -35,6 +36,15 @@ export interface ChildSessionDiagCheck {
   fixable: boolean;
 }
 
+export interface ChildSessionAccountInfo {
+  username: string;
+  domain: string;
+  accountType: "microsoft" | "azuread" | "domain" | "local" | string;
+  accountLabel: string;
+  loginHint: string;
+  blankPasswordRestricted: boolean;
+}
+
 export interface ChildSessionDiagReport {
   ok: boolean;
   passed: number;
@@ -43,6 +53,9 @@ export interface ChildSessionDiagReport {
   checks: ChildSessionDiagCheck[];
   status: ChildSessionStatus;
   repairedActions: string[];
+  rebootRecommended?: boolean;
+  rebootReasons?: string[];
+  accountInfo?: ChildSessionAccountInfo | null;
 }
 
 export interface ChildSessionLogEntry {
@@ -85,7 +98,11 @@ export type ChildSessionCommand =
   | "fullscreen"
   | "fullscreen_on"
   | "fullscreen_off"
+  | "background"
+  | "background_on"
+  | "background_off"
   | "show_cursor"
+  | "stop_tasks"
   | "pop_aptools"
   | "logoff"
   | "stop";
@@ -109,6 +126,7 @@ const PREVIEW_STATUS: ChildSessionStatus = {
   topmost: false,
   readonly: false,
   fullscreen: false,
+  background: false,
   aptoolsRunningInChild: false,
   state: "未启动",
   error: "",
@@ -116,13 +134,15 @@ const PREVIEW_STATUS: ChildSessionStatus = {
 
 const PREVIEW_DIAG: ChildSessionDiagReport = {
   ok: true,
-  passed: 7,
-  total: 7,
+  passed: 9,
+  total: 9,
   fixableCount: 0,
   checks: [
     { id: "edition", label: "系统版本", ok: true, detail: "Professional", fixable: false },
     { id: "admin", label: "管理员权限", ok: true, detail: "已提权", fixable: false },
     { id: "child_enabled", label: "子会话权限", ok: true, detail: "已启用", fixable: false },
+    { id: "rdp_policy", label: "RDP 通道监听", ok: true, detail: "已开启", fixable: false },
+    { id: "hw_gpu", label: "远程桌面硬件 GPU", ok: true, detail: "已启用（硬件加速）", fixable: false },
     { id: "termservice", label: "远程桌面服务", ok: true, detail: "运行中", fixable: false },
     { id: "schedule", label: "计划任务服务", ok: true, detail: "运行中", fixable: false },
     { id: "rdp_components", label: "RDP 与宿主组件", ok: true, detail: "就绪", fixable: false },
@@ -130,6 +150,16 @@ const PREVIEW_DIAG: ChildSessionDiagReport = {
   ],
   status: PREVIEW_STATUS,
   repairedActions: [],
+  rebootRecommended: false,
+  rebootReasons: [],
+  accountInfo: {
+    username: "admin",
+    domain: "DESKTOP",
+    accountType: "local",
+    accountLabel: "本地账户",
+    loginHint: "admin",
+    blankPasswordRestricted: true,
+  },
 };
 
 const PREVIEW_LOGS: ChildSessionLogFeed = {
@@ -232,5 +262,30 @@ export const childSessionBridge = {
       };
     }
     return invoke<ChildSessionExitResult>("child_session_exit_if_child");
+  },
+
+  async setBlankPasswordPolicy(allow: boolean): Promise<ChildSessionDiagReport> {
+    if (!isTauriRuntime()) {
+      return {
+        ...PREVIEW_DIAG,
+        accountInfo: PREVIEW_DIAG.accountInfo
+          ? { ...PREVIEW_DIAG.accountInfo, blankPasswordRestricted: !allow }
+          : null,
+        repairedActions: [
+          allow ? "已允许无密码本地账户连接子会话" : "已恢复禁止无密码远程登录安全策略",
+        ],
+      };
+    }
+    return invoke<ChildSessionDiagReport>("child_session_set_blank_password", { allow });
+  },
+
+  async openWindowsSettings(page: "signin" | "activation" | "rdp"): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke<void>("child_session_open_settings", { page });
+  },
+
+  async rebootSystem(): Promise<void> {
+    if (!isTauriRuntime()) return;
+    await invoke<void>("child_session_reboot");
   },
 };

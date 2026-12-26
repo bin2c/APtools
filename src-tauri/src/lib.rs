@@ -57,6 +57,7 @@ pub struct AppState {
     pub db: Database,
     pub bound_hwnd: Mutex<Option<isize>>,
     pub star_monitor: Mutex<StarMonitorState>,
+    pub star_auto_record: AtomicBool,
     pub tracker: TrackerManager,
     star_watcher: StarWatcherManager,
     stamina_watcher: StaminaWatcherManager,
@@ -1605,6 +1606,35 @@ fn clear_auto_task_checkpoint(
 }
 
 #[tauri::command]
+fn get_homestead_dispatch_plan(
+    state: State<'_, AppState>,
+) -> Result<Option<serde_json::Value>, String> {
+    let path = state
+        .data_dir
+        .join("diagnostics")
+        .join("homestead_latest_plan.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取已选方案失败: {e}"))?;
+    let val: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|e| format!("解析已选方案失败: {e}"))?;
+    Ok(Some(val))
+}
+
+#[tauri::command]
+fn clear_homestead_dispatch_plan(state: State<'_, AppState>) -> Result<(), String> {
+    let path = state
+        .data_dir
+        .join("diagnostics")
+        .join("homestead_latest_plan.json");
+    if path.is_file() {
+        let _ = std::fs::remove_file(&path);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn backup_database_snapshot(state: State<'_, AppState>) -> Result<String, String> {
     let src = state.data_dir.join("aptools.db");
     let backup_dir = state.data_dir.join("backups");
@@ -1768,6 +1798,7 @@ pub fn run() {
                 }
             }
 
+            let initial_star_auto_record = db.get_star_auto_record();
             app.manage(AppState {
                 db,
                 bound_hwnd: Mutex::new(None),
@@ -1775,6 +1806,7 @@ pub fn run() {
                     today_count,
                     ..StarMonitorState::default()
                 }),
+                star_auto_record: AtomicBool::new(initial_star_auto_record),
                 tracker: TrackerManager::new(),
                 star_watcher: StarWatcherManager::new(),
                 stamina_watcher: StaminaWatcherManager::new(),
@@ -1956,6 +1988,8 @@ pub fn run() {
             get_task_hud_state,
             list_auto_task_checkpoints,
             clear_auto_task_checkpoint,
+            get_homestead_dispatch_plan,
+            clear_homestead_dispatch_plan,
             backup_database_snapshot,
             export_diagnostic_bundle,
             check_for_updates,
@@ -1979,10 +2013,16 @@ pub fn run() {
             session_routes::automation_save_routes,
             wiki_data::get_wiki_data,
             wiki_data::refresh_wiki_data,
+            wiki_data::refresh_game_events,
             star_snapshots::list_star_map_markers,
             star_snapshots::clear_star_map_markers,
             star_snapshots::restore_star_map_markers,
+            star_snapshots::get_star_auto_record,
+            star_snapshots::set_star_auto_record,
             star_snapshots::list_star_calendar_snapshots,
+            star_snapshots::report_star_false_positive,
+            star_snapshots::get_star_false_positive_summary,
+            star_snapshots::clear_star_false_positives,
             star_snapshots::read_star_snapshot_data_url,
             star_snapshots::open_star_snapshots_dir,
             star_snapshots::get_star_snapshot_dir,
@@ -1999,6 +2039,9 @@ pub fn run() {
             child_session::child_session_launch_app,
             child_session::child_session_append_log,
             child_session::child_session_exit_if_child,
+            child_session::child_session_set_blank_password,
+            child_session::child_session_open_settings,
+            child_session::child_session_reboot,
         ])
         .build(tauri::generate_context!())
         .expect("error while building APtools");

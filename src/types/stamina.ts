@@ -64,6 +64,7 @@ export interface VersionScheduleData {
   nextVersionName: string;
   nextVersionStartIso: string;
   events: GameEventItem[];
+  fetchedAt?: string;
 }
 
 export interface ScheduleTask {

@@ -365,7 +365,13 @@ def _wait_main_stable(controller, timeout: float) -> bool:
     return False
 
 
-def track_and_teleport_named(controller, boss_name: str, *, region_hint: str | None = None) -> TeleportOutcome:
+def track_and_teleport_named(
+    controller,
+    boss_name: str,
+    *,
+    region_hint: str | None = None,
+    skip_if_zero: bool = True,
+) -> TeleportOutcome:
     stage = "release_input"
     map_open_here = False
     aborted = False
@@ -416,7 +422,7 @@ def track_and_teleport_named(controller, boss_name: str, *, region_hint: str | N
         controller.last_daily_limit = limit
         if rem is not None:
             controller._emit("daily_challenges", boss=boss_name, region=region, remaining=rem, limit=limit)
-            if rem == 0:
+            if skip_if_zero and rem == 0:
                 controller._emit("daily_limit_reached", boss=boss_name, region=region, remaining=0, limit=limit)
                 map_open_here = False
                 try:

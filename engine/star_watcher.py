@@ -102,9 +102,10 @@ class StarcolorMarker:
     画面先由调用方缩到 641 高，单帧约 80~200ms。
     """
 
-    def __init__(self, source_bgra: np.ndarray):
+    def __init__(self, source_bgra: np.ndarray, feedback_guard=None):
         self._canon_w = 28
         self._canon_h = 32
+        self.feedback_guard = feedback_guard
         canon = cv2.resize(source_bgra, (self._canon_w, self._canon_h), interpolation=cv2.INTER_AREA)
         self._canon_alpha = canon[:, :, 3] >= 200
         canon_gray = cv2.cvtColor(canon[:, :, :3], cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -157,7 +158,14 @@ class StarcolorMarker:
             return False
         gx = cv2.Sobel(p_gray, cv2.CV_32F, 1, 0, ksize=3)
         gy = cv2.Sobel(p_gray, cv2.CV_32F, 0, 1, ksize=3)
-        return float(np.percentile(np.hypot(gx, gy)[2:-2, 2:-2], 90)) >= self.min_grad_p90
+        if float(np.percentile(np.hypot(gx, gy)[2:-2, 2:-2], 90)) < self.min_grad_p90:
+            return False
+        if self.feedback_guard is not None:
+            pos_ncc = float(np.dot(self._canon_gray_unit, pg) / pg_norm)
+            neg_hit, _ = self.feedback_guard.matches_negative_patch(patch, pos_gray_ncc=pos_ncc)
+            if neg_hit:
+                return False
+        return True
 
     def best(self, frame_bgr: np.ndarray, verify_threshold: float = 0.78):
         hsv = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2HSV)
@@ -233,7 +241,13 @@ def main() -> None:
         emit({"type": "error", "message": "星彩模板需要带透明通道的 RGBA PNG"})
         sys.exit(1)
 
-    detector = StarcolorMarker(tmpl)
+    try:
+        from automation.perception.star_feedback import StarFalsePositiveGuard
+        feedback_guard = StarFalsePositiveGuard()
+    except Exception:
+        feedback_guard = None
+
+    detector = StarcolorMarker(tmpl, feedback_guard=feedback_guard)
     try:
         from automation.perception.egg_marker import EggMarker
         eggs = EggMarker()
@@ -285,14 +299,10 @@ def main() -> None:
         if not hwnd:
             return
         try:
-            from windows_capture import WindowsCapture
-            from wgc_compat import wgc_capture_options
-
-            cap = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
+            from wgc_compat import start_wgc_capture
 
             last_copy_mono = [0.0]
 
-            @cap.event
             def on_frame_arrived(frame, _ctrl):
                 now_mono = time.monotonic()
                 if active_hwnd != hwnd or now_mono - last_copy_mono[0] < 0.05 or USER32.IsIconic(hwnd):
@@ -300,16 +310,22 @@ def main() -> None:
                 last_copy_mono[0] = now_mono
                 latest_frame[0] = (now_mono, cv2.cvtColor(frame.frame_buffer, cv2.COLOR_BGRA2BGR))
 
-            @cap.event
             def on_closed():
                 latest_frame[0] = None
 
-            control = cap.start_free_threaded()
+            control = start_wgc_capture(
+                hwnd,
+                on_frame_arrived=on_frame_arrived,
+                on_closed=on_closed,
+                allow_gdi_fallback=True,
+                gdi_fps=12.0,
+            )
         except Exception:
             control = None
 
     last_alert_mono = 0.0
     previous_hit: tuple[float, float, float] | None = None
+    streak = 0
     # 与 ShinyHelper 对齐：识别阈值最高只到 0.84（设置里拉高也不会更宽松），
     # 0.92 以上立即报，其余必须连续两帧落在同一位置 ±48px 才报。
     threshold = min(max(args.threshold, 0.79), BASE_THRESHOLD)
@@ -359,16 +375,31 @@ def main() -> None:
             triggered = False
             if hit is not None and hit[0] >= threshold:
                 score, cx, cy = hit
-                if score >= immediate:
-                    triggered = True
-                elif previous_hit is not None:
-                    dx = cx - previous_hit[1]
-                    dy = cy - previous_hit[2]
-                    if (dx * dx + dy * dy) ** 0.5 < CONFIRM_DISTANCE:
+                screen_reinforced = False
+                if feedback_guard is not None:
+                    screen_reinforced, _ = feedback_guard.is_reinforced_zone(
+                        nx=cx / max(1.0, float(sw)),
+                        ny=cy / max(1.0, float(sh)),
+                    )
+                eff_threshold = max(threshold + 0.05, 0.90) if screen_reinforced else threshold
+                if score < eff_threshold:
+                    previous_hit = None
+                    streak = 0
+                else:
+                    close = False
+                    if previous_hit is not None:
+                        dx = cx - previous_hit[1]
+                        dy = cy - previous_hit[2]
+                        close = (dx * dx + dy * dy) ** 0.5 < CONFIRM_DISTANCE
+                    streak = (streak + 1) if close else 1
+                    if not screen_reinforced and score >= immediate:
                         triggered = True
-                previous_hit = (score, cx, cy)
+                    elif streak >= (3 if screen_reinforced else 2):
+                        triggered = True
+                    previous_hit = (score, cx, cy)
             else:
                 previous_hit = None
+                streak = 0
 
             if triggered and (now - last_alert_mono >= args.cooldown):
                 last_alert_mono = now

@@ -1,6 +1,7 @@
 import { efficiencyImages, efficiencyPresets, matchingEfficiencySource } from "./efficiencyPresets";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   Compass,
   Crosshair,
   Download,
@@ -21,6 +22,7 @@ import {
   Trash2,
   Undo2,
   Upload,
+  X,
 } from "lucide-react";
 import { mapBridge } from "@/services/mapBridge";
 import { starSnapshotBridge } from "@/services/starSnapshotBridge";
@@ -195,11 +197,60 @@ export function MapAssistantView({
 
   // Star-color discovery markers (today, current region)
   const [showStarMarkers, setShowStarMarkers] = useState(true);
+  const [starAutoRecord, setStarAutoRecord] = useState(true);
   const [starMarkers, setStarMarkers] = useState<StarMapMarker[]>([]);
   const [hoveredStarMarkerId, setHoveredStarMarkerId] = useState<number | null>(null);
   const [selectedStarMarkerId, setSelectedStarMarkerId] = useState<number | null>(null);
   const [evidenceUrls, setEvidenceUrls] = useState<Record<string, string>>({});
   const activeUid = useAppStore((s) => s.settings.activeUid);
+  const pickedEggsStorageKey = `aptools_picked_eggs_v1:${activeUid || "default"}:${getGameDayBjt(Date.now())}`;
+  const [pickedEggIds, setPickedEggIds] = useState<Set<number>>(() => {
+    try {
+      const raw = localStorage.getItem(pickedEggsStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return new Set(parsed.filter((v): v is number => typeof v === "number"));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return new Set();
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(pickedEggsStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setPickedEggIds(new Set(parsed.filter((v): v is number => typeof v === "number")));
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    setPickedEggIds(new Set());
+  }, [pickedEggsStorageKey]);
+
+  const toggleEggPicked = useCallback(
+    (markerId: number) => {
+      setPickedEggIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(markerId)) next.delete(markerId);
+        else next.add(markerId);
+        try {
+          localStorage.setItem(pickedEggsStorageKey, JSON.stringify(Array.from(next)));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [pickedEggsStorageKey],
+  );
 
   // Hover readout
   const [cursorMapPos, setCursorMapPos] = useState<[number, number] | null>(null);
@@ -317,9 +368,11 @@ export function MapAssistantView({
   const starRegions = (Object.keys(REGION_LABELS) as RegionId[])
     .filter((id) => starMarkers.some((marker) => marker.uid === activeUid && marker.region === id && !marker.routeId.startsWith("egg:")));
   const activeStarMarker =
-    regionStarMarkers.find((m) => m.id === hoveredStarMarkerId) ??
     regionStarMarkers.find((m) => m.id === selectedStarMarkerId) ??
+    regionStarMarkers.find((m) => m.id === hoveredStarMarkerId) ??
     null;
+  const activeStarMarkerIsSelected =
+    activeStarMarker !== null && activeStarMarker.id === selectedStarMarkerId;
 
   useEffect(() => {
     const path = activeStarMarker?.evidencePath;
@@ -488,6 +541,46 @@ export function MapAssistantView({
       unlisten?.();
     };
   }, [activeUid, loadStarMarkers]);
+
+  useEffect(() => {
+    let active = true;
+    void starSnapshotBridge
+      .getStarAutoRecord()
+      .then((enabled) => {
+        if (active) setStarAutoRecord(enabled);
+      })
+      .catch(() => {});
+    let unsub: (() => void) | null = null;
+    void starSnapshotBridge
+      .subscribeAutoRecordChanged((enabled) => {
+        if (active) setStarAutoRecord(enabled);
+      })
+      .then((fn) => {
+        if (active) unsub = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
+  }, []);
+
+  const toggleStarAutoRecord = async () => {
+    const next = !starAutoRecord;
+    setStarAutoRecord(next);
+    try {
+      const saved = await starSnapshotBridge.setStarAutoRecord(next);
+      setStarAutoRecord(saved);
+      notify(
+        saved
+          ? "已开启星彩与奇波蛋自动记录"
+          : "已关闭自动记录：星彩监控仍会提醒，但不再写入地图标记与今日计数",
+      );
+    } catch {
+      setStarAutoRecord(!next);
+    }
+  };
 
   const clearTodayStarMarkers = async () => {
     try {
@@ -940,7 +1033,8 @@ export function MapAssistantView({
         coverageBuffer: coverageBufferRef.current,
         starMarkers: regionStarMarkers,
         showStarMarkers,
-        hoveredStarMarkerId: hoveredStarMarkerId ?? selectedStarMarkerId,
+        hoveredStarMarkerId: selectedStarMarkerId ?? hoveredStarMarkerId,
+        pickedEggIds,
       });
       ctx.restore();
     };
@@ -972,6 +1066,7 @@ export function MapAssistantView({
     showStarMarkers,
     hoveredStarMarkerId,
     selectedStarMarkerId,
+    pickedEggIds,
   ]);
 
   // Pointer interactions (smooth wheel zoom, left-drag pan or draw, right-drag always pans)
@@ -1157,10 +1252,10 @@ export function MapAssistantView({
     if (!activeStarMarker || !wrap) return null;
     const [x, y] = markerToScreen(activeStarMarker, vp, wrap.clientWidth, wrap.clientHeight);
     if (activeStarMarker.routeId.startsWith("egg:")) {
-      const top = y > 155 ? y - 148 : y + 32;
-      return { x: Math.max(8, Math.min(wrap.clientWidth - 228, x - 110)), y: top };
+      const top = y > 210 ? y - 196 : Math.min(wrap.clientHeight - 190, y + 30);
+      return { x: Math.max(8, Math.min(wrap.clientWidth - 248, x - 120)), y: Math.max(8, top) };
     }
-    return { x: Math.max(8, Math.min(wrap.clientWidth - 228, x + 18)), y: Math.max(8, y - 28) };
+    return { x: Math.max(8, Math.min(wrap.clientWidth - 248, x + 18)), y: Math.max(8, y - 28) };
   }, [activeStarMarker, vp, region, renderTick]);
 
   return (
@@ -1231,12 +1326,12 @@ export function MapAssistantView({
               <span>{overlayEnabled ? "关闭小地图覆盖" : "开启小地图覆盖"}</span>
             </button>
 
-            {/* 奇波路线覆盖（与同步/跟随并列常驻） */}
+            {/* 路线覆盖（与同步/跟随并列常驻） */}
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-2 space-y-2">
               <div className="flex items-center justify-between text-[12px]">
                 <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                   <Compass className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                  奇波路线覆盖
+                  路线覆盖
                 </span>
                 <span className="text-[11px] text-[var(--text-muted)] tabular">{coverageStrokes.length} 点</span>
               </div>
@@ -1299,25 +1394,37 @@ export function MapAssistantView({
                 </span>
                 <span className="text-[11px] text-[var(--text-muted)] tabular">{regionStarMarkers.length} 处</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void toggleStarAutoRecord()}
+                  className="h-8 rounded-md border text-[11.5px] font-medium cursor-pointer whitespace-nowrap px-1"
+                  style={{
+                    backgroundColor: starAutoRecord ? "rgba(16, 185, 129, 0.14)" : "var(--bg-panel)",
+                    borderColor: starAutoRecord ? "rgba(16, 185, 129, 0.45)" : "var(--border-subtle)",
+                    color: starAutoRecord ? "#059669" : "var(--text-secondary)",
+                  }}
+                >
+                  {starAutoRecord ? "自动记录中" : "自动记录"}
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowStarMarkers((v) => !v)}
-                  className="h-8 rounded-md border text-[12px] font-medium cursor-pointer whitespace-nowrap"
+                  className="h-8 rounded-md border text-[11.5px] font-medium cursor-pointer whitespace-nowrap px-1"
                   style={{
                     backgroundColor: showStarMarkers ? "var(--star-soft)" : "var(--bg-panel)",
                     borderColor: showStarMarkers ? "var(--star-border)" : "var(--border-subtle)",
                     color: showStarMarkers ? "var(--star)" : "var(--text-secondary)",
                   }}
                 >
-                  {showStarMarkers ? "显示标记：开" : "显示标记：关"}
+                  {showStarMarkers ? "标记：开" : "标记：关"}
                 </button>
                 <button
                   type="button"
                   onClick={() => void clearTodayStarMarkers()}
-                  className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[12px] text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer whitespace-nowrap"
+                  className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer whitespace-nowrap px-1"
                 >
-                  清空今日标记
+                  清空今日
                 </button>
               </div>
             </div>
@@ -1747,42 +1854,98 @@ export function MapAssistantView({
           className={`w-full h-full block ${drawMode ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing"}`}
         />
 
-        {showStarMarkers && activeStarMarker && activeStarMarkerPos && (
-          <div
-            className="absolute z-20 w-[240px] rounded-xl border px-3 py-2.5 shadow-xl pointer-events-none backdrop-blur-md"
-            style={{
-              left: activeStarMarkerPos.x,
-              top: activeStarMarkerPos.y,
-              backgroundColor: "rgba(24, 16, 46, 0.94)",
-              borderColor: "rgba(196, 164, 255, 0.8)",
-              color: "#F8FAFC",
-            }}
-          >
-            <div className="flex items-center gap-2">
-              {activeStarMarker.routeId.startsWith("egg:") ? <img src="/icons/egg-marker.png" alt="" className="h-6 w-auto shrink-0" /> : <img src="/icons/starcolor-marker.png" alt="" className="w-6 h-6 shrink-0" />}
-              <span className="text-[13px] font-semibold text-[#FFE08A]">{activeStarMarker.routeId.startsWith("egg:") ? "奇波蛋发现位置" : "星彩出现位置"}</span>
-            </div>
-            {activeStarMarker.evidencePath && evidenceUrls[activeStarMarker.evidencePath] && (
-              <div className="mt-2 overflow-hidden rounded-lg border border-purple-300/40 bg-black/50">
-                <img
-                  src={evidenceUrls[activeStarMarker.evidencePath]}
-                  alt="星彩发现证据截图"
-                  className="w-full h-[132px] object-cover block"
-                />
+        {showStarMarkers && activeStarMarker && activeStarMarkerPos && (() => {
+          const isEgg = activeStarMarker.routeId.startsWith("egg:");
+          const isPicked = isEgg && pickedEggIds.has(activeStarMarker.id);
+          return (
+            <div
+              className={`absolute z-20 w-[240px] rounded-xl border px-3 py-2.5 shadow-xl backdrop-blur-md ${
+                activeStarMarkerIsSelected ? "pointer-events-auto" : "pointer-events-none"
+              }`}
+              style={{
+                left: activeStarMarkerPos.x,
+                top: activeStarMarkerPos.y,
+                backgroundColor: "rgba(24, 16, 46, 0.94)",
+                borderColor: isPicked ? "rgba(74, 222, 128, 0.85)" : "rgba(196, 164, 255, 0.8)",
+                color: "#F8FAFC",
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {isEgg ? (
+                    <img src="/icons/egg-marker.png" alt="" className="h-6 w-auto shrink-0" />
+                  ) : (
+                    <img src="/icons/starcolor-marker.png" alt="" className="w-6 h-6 shrink-0" />
+                  )}
+                  <span className="text-[13px] font-semibold text-[#FFE08A] truncate">
+                    {isEgg ? "奇波蛋发现位置" : "星彩出现位置"}
+                  </span>
+                  {isPicked && (
+                    <span className="px-1.5 py-0.2 rounded bg-emerald-500/25 text-emerald-300 text-[11px] font-semibold shrink-0">
+                      已捡
+                    </span>
+                  )}
+                </div>
+                {activeStarMarkerIsSelected && (
+                  <button
+                    type="button"
+                    aria-label="关闭"
+                    onClick={() => {
+                      setSelectedStarMarkerId(null);
+                      setHoveredStarMarkerId(null);
+                    }}
+                    className="w-5 h-5 rounded flex items-center justify-center text-[#CBD5E1] hover:text-white hover:bg-white/15 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
-            )}
-            <div className="mt-1.5 text-[12px] text-[#E9D5FF] truncate" title={activeStarMarker.routeName || "自动任务"}>
-              {activeStarMarker.routeName || "自动任务"}
+              {activeStarMarker.evidencePath && evidenceUrls[activeStarMarker.evidencePath] && (
+                <div className="mt-2 overflow-hidden rounded-lg border border-purple-300/40 bg-black/50">
+                  <img
+                    src={evidenceUrls[activeStarMarker.evidencePath]}
+                    alt="星彩发现证据截图"
+                    className="w-full h-[132px] object-cover block"
+                  />
+                </div>
+              )}
+              <div className="mt-1.5 text-[12px] text-[#E9D5FF] truncate" title={activeStarMarker.routeName || "自动任务"}>
+                {activeStarMarker.routeName || "自动任务"}
+              </div>
+              <div className="mt-1 text-[11.5px] text-[#CBD5E1] tabular">
+                发现时间：{new Date(activeStarMarker.detectedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}
+              </div>
+              <div className="mt-0.5 text-[11px] text-[#94A3B8] tabular">
+                坐标：{Math.round(activeStarMarker.x)}, {Math.round(activeStarMarker.y)}
+                {activeStarMarker.score > 0 ? ` · 置信度 ${(activeStarMarker.score * 100).toFixed(0)}%` : ""}
+              </div>
+              {isEgg && activeStarMarkerIsSelected && (
+                <button
+                  type="button"
+                  onClick={() => toggleEggPicked(activeStarMarker.id)}
+                  title={isPicked ? "点击取消已捡标记" : "标记此奇波蛋已捡"}
+                  className="mt-2.5 w-full h-8 rounded-lg text-[12.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  style={
+                    isPicked
+                      ? {
+                          backgroundColor: "rgba(34, 197, 94, 0.22)",
+                          border: "1px solid rgba(74, 222, 128, 0.7)",
+                          color: "#86EFAC",
+                        }
+                      : {
+                          backgroundColor: "#22C55E",
+                          border: "1px solid #4ADE80",
+                          color: "#052E16",
+                        }
+                  }
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isPicked ? "已捡（点击取消）" : "已捡"}</span>
+                </button>
+              )}
             </div>
-            <div className="mt-1 text-[11.5px] text-[#CBD5E1] tabular">
-              发现时间：{new Date(activeStarMarker.detectedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}
-            </div>
-            <div className="mt-0.5 text-[11px] text-[#94A3B8] tabular">
-              坐标：{Math.round(activeStarMarker.x)}, {Math.round(activeStarMarker.y)}
-              {activeStarMarker.score > 0 ? ` · 置信度 ${(activeStarMarker.score * 100).toFixed(0)}%` : ""}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Unified Responsive Top HUD Bar (Never overlaps or overflows on narrow windows) */}
         <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
@@ -1794,12 +1957,15 @@ export function MapAssistantView({
                 {(Object.keys(REGION_LABELS) as RegionId[]).map((r) => {
                   const eggs = eggMarkers.filter((m) => m.region === r);
                   if (!eggs.length) return null;
-                  const next = (eggs.findIndex((m) => m.id === selectedStarMarkerId) + 1) % eggs.length;
+                  const unpicked = eggs.filter((m) => !pickedEggIds.has(m.id));
+                  const pickedCount = eggs.length - unpicked.length;
+                  const pool = unpicked.length > 0 ? unpicked : eggs;
+                  const next = (pool.findIndex((m) => m.id === selectedStarMarkerId) + 1) % pool.length;
                   return (
-                    <button key={r} type="button" title="点击定位，重复点击切换发现位置"
-                      onClick={() => focusEgg(eggs[next])}
-                      className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-amber-400/25">
-                      {REGION_LABELS[r]} · {eggs.length} 处
+                    <button key={r} type="button" title="点击定位，优先切换未捡奇波蛋"
+                      onClick={() => focusEgg(pool[next])}
+                      className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-amber-400/25 tabular">
+                      {REGION_LABELS[r]} · {pickedCount > 0 ? `${pickedCount}/${eggs.length} 已捡` : `${eggs.length} 处`}
                     </button>
                   );
                 })}

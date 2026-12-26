@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Coins,
   Compass,
-  Crosshair,
   Home,
   ListOrdered,
   PencilRuler,
@@ -19,11 +18,10 @@ import { AutomationView } from "../automation/AutomationView";
 import { AutoCombatPanel } from "./AutoCombatPanel";
 import { useAutoExitChildSession } from "./childSessionAutoExit";
 import { DispatchPanel } from "./DispatchPanel";
-import { HomesteadCapturePanel } from "./HomesteadCapturePanel";
 import { KiboDuelPanel } from "./KiboDuelPanel";
 import { SilverFarmPanel } from "./SilverFarmPanel";
 import { TaskQueuePanel } from "./TaskQueuePanel";
-import { useTaskPanel } from "./useTaskPanel";
+import { useGlobalAutoTaskState, useTaskPanel } from "./useTaskPanel";
 
 type LeafTaskId = Exclude<AutoTaskSectionId, "hub">;
 
@@ -54,8 +52,7 @@ const TASK_GROUPS: ReadonlyArray<{
     id: "homestead",
     label: "家园与育成",
     items: [
-      { id: "dispatch", label: "家园奇波派驻", tag: "15 只自动配岗", keywords: "dispatch jiayuan paizhu", icon: Home },
-      { id: "capture", label: "抓取毕业奇波", tag: "按家族定点", keywords: "capture zhua biye", icon: Crosshair },
+      { id: "dispatch", label: "家园奇波派驻", tag: "16 只自动配岗", keywords: "dispatch jiayuan paizhu", icon: Home },
       { id: "silver", label: "刷奇波技能", tag: "日渡尘影 50 次", keywords: "silver skill jineng", icon: Coins },
     ],
   },
@@ -77,7 +74,6 @@ function activeSectionFromTaskId(taskId: string | null): LeafTaskId | null {
   if (taskId.startsWith("map_boss")) return "boss";
   if (taskId.startsWith("kibo_duel")) return "duel";
   if (taskId.startsWith("silver_farm")) return "silver";
-  if (taskId.startsWith("homestead_capture")) return "capture";
   if (taskId.startsWith("homestead_")) return "dispatch";
   return "route";
 }
@@ -85,11 +81,14 @@ function activeSectionFromTaskId(taskId: string | null): LeafTaskId | null {
 export function AutoTaskView() {
   const section = useAppStore((s) => s.autoTaskSection);
   const setSection = useAppStore((s) => s.setAutoTaskSection);
-  const panel = useTaskPanel("silver_farm");
+  const globalTask = useGlobalAutoTaskState();
+  const dispatchPanel = useTaskPanel("homestead_dispatch");
+  const duelPanel = useTaskPanel("kibo_duel");
+  const silverPanel = useTaskPanel("silver_farm");
   const [autoExitChildSession, setAutoExitChildSession] = useAutoExitChildSession();
   const [filter, setFilter] = useState("");
 
-  const runningId = panel.status.running ? panel.status.activeTaskId : null;
+  const runningId = globalTask.running ? globalTask.activeTaskId : null;
   const runningSection = activeSectionFromTaskId(runningId);
   const runningTile = ALL_TILES.find((t) => t.id === runningSection);
 
@@ -297,13 +296,11 @@ export function AutoTaskView() {
         ) : section === "combat" ? (
           <AutoCombatPanel />
         ) : section === "dispatch" ? (
-          <DispatchPanel status={panel.status} onStatus={panel.onStatus} />
-        ) : section === "capture" ? (
-          <HomesteadCapturePanel {...panel} />
+          <DispatchPanel status={dispatchPanel.status} onStatus={dispatchPanel.onStatus} />
         ) : section === "duel" ? (
-          <KiboDuelPanel {...panel} />
+          <KiboDuelPanel {...duelPanel} />
         ) : section === "silver" ? (
-          <SilverFarmPanel {...panel} />
+          <SilverFarmPanel {...silverPanel} />
         ) : (
           <AutomationView tab={section} />
         )}

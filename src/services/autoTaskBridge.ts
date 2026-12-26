@@ -12,6 +12,32 @@ export interface AutoTaskCheckpoint {
   updatedAt: string;
 }
 
+export interface HomesteadPlanItem {
+  index: number;
+  job: string;
+  role: string;
+  label: string;
+  missing: boolean;
+  name: string;
+  level: number;
+  score: number;
+  skillName: string;
+  skillValue: number;
+  skillText: string;
+  rate: number;
+  size: string;
+}
+
+export interface HomesteadDispatchPlan {
+  generatedAt: string;
+  fast: boolean;
+  applied: boolean;
+  totalSlots: number;
+  selectedCount: number;
+  diagFile: string;
+  items: HomesteadPlanItem[];
+}
+
 export interface AutoTaskStatus {
   running: boolean;
   fsmState:
@@ -92,6 +118,26 @@ export const autoTaskBridge = {
       return invoke<AutoTaskCheckpoint[]>("clear_auto_task_checkpoint", { taskId });
     }
     return [];
+  },
+
+  async getHomesteadPlan(): Promise<HomesteadDispatchPlan | null> {
+    if (isTauriRuntime()) {
+      return invoke<HomesteadDispatchPlan | null>("get_homestead_dispatch_plan");
+    }
+    return null;
+  },
+
+  async clearHomesteadPlan(): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke("clear_homestead_dispatch_plan");
+    }
+  },
+
+  async subscribeHomesteadPlanUpdated(handler: () => void): Promise<UnlistenFn> {
+    if (isTauriRuntime()) {
+      return listen("homestead-plan-updated", () => handler());
+    }
+    return () => {};
   },
 
   async subscribeUpdates(handler: (status: AutoTaskStatus) => void): Promise<UnlistenFn> {

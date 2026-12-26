@@ -1,20 +1,45 @@
-"""Windows Graphics Capture 参数兼容层。
+"""Windows Graphics Capture 参数兼容层与全版本 Windows 10+ 抓屏兜底。
 
-windows-capture（Rust 侧）对 cursor_capture / draw_border 的“显式覆盖”依赖系统版本：
-- draw_border（GraphicsCaptureItem.IsBorderRequired）需要 Windows 11 22H2（build 22621）及以上；
-- cursor_capture（GraphicsCaptureSession.IsCursorCaptureEnabled）需要 Windows 10 2004（build 19041）及以上。
+windows-capture（Rust 侧）对 cursor_capture / draw_border 的显式覆盖依赖系统与会话能力：
+- draw_border（GraphicsCaptureItem.IsBorderRequired）通常需要 Windows 11 22H2（build 22621）及以上，
+  且在部分 Win11 企业版/LTSC/RDP/云电脑/子会话或特定显卡驱动上仍可能返回不支持；
+- cursor_capture（GraphicsCaptureSession.IsCursorCaptureEnabled）需要 Windows 10 2004（build 19041）及以上；
+- 更老的 Windows 10（如 1809 LTSC build 17763）或无 WGC 能力的虚拟桌面需要自动降级到 GDI PrintWindow。
 
-在旧系统上传 False 会让捕获会话在创建阶段直接抛出
-"Toggling the capture border is not supported by the Graphics Capture API on this platform."。
-传 None 表示沿用系统默认值，避免在 Windows 10 上把图鉴/自动任务/星结追踪等所有抓屏路径一起打挂。
+因此这里同时提供：
+1. 按系统 build 预判的 wgc_capture_options(build)（兼容既有调用与单测）；
+2. 运行时捕获异常自动降级（draw_border=None -> cursor_capture=None -> GDI PrintWindow 轮询）的 start_wgc_capture(...)；
+3. 窗口化游戏自动裁掉标题栏与边框的 crop_client_area(hwnd, frame)。
 """
 
 from __future__ import annotations
 
+import ctypes as ct
+import ctypes.wintypes as wt
 import sys
+import threading
+import time
+from types import SimpleNamespace
+from typing import Any, Callable
+
+import numpy as np
 
 MIN_CURSOR_BUILD = 19041
 MIN_BORDER_BUILD = 22621
+
+_LOCK = threading.Lock()
+_RUNTIME_BORDER_UNSUPPORTED = False
+_RUNTIME_CURSOR_UNSUPPORTED = False
+_RUNTIME_WGC_UNSUPPORTED = False
+
+
+def reset_runtime_compat_cache() -> None:
+    """仅供单元测试重置运行时降级缓存。"""
+    global _RUNTIME_BORDER_UNSUPPORTED, _RUNTIME_CURSOR_UNSUPPORTED, _RUNTIME_WGC_UNSUPPORTED
+    with _LOCK:
+        _RUNTIME_BORDER_UNSUPPORTED = False
+        _RUNTIME_CURSOR_UNSUPPORTED = False
+        _RUNTIME_WGC_UNSUPPORTED = False
 
 
 def _current_build() -> int:
@@ -24,7 +49,7 @@ def _current_build() -> int:
         return 0
 
 
-def wgc_capture_options(build: int | None = None) -> dict:
+def wgc_capture_options(build: int | None = None) -> dict[str, bool | None]:
     """返回当前系统可安全传给 WindowsCapture 的覆盖参数。"""
     if build is None:
         build = _current_build()
@@ -33,3 +58,318 @@ def wgc_capture_options(build: int | None = None) -> dict:
         "cursor_capture": False if build >= MIN_CURSOR_BUILD else None,
         "draw_border": False if build >= MIN_BORDER_BUILD else None,
     }
+
+
+def _effective_option_cascade(build: int | None = None) -> list[dict[str, bool | None]]:
+    """按优先级生成去重后的 WGC 尝试参数序列（由高能力向纯系统默认降级）。"""
+    base = wgc_capture_options(build)
+    with _LOCK:
+        no_border = _RUNTIME_BORDER_UNSUPPORTED
+        no_cursor = _RUNTIME_CURSOR_UNSUPPORTED
+    first = {
+        "cursor_capture": None if no_cursor else base["cursor_capture"],
+        "draw_border": None if no_border else base["draw_border"],
+    }
+    candidates = [
+        first,
+        {"cursor_capture": first["cursor_capture"], "draw_border": None},
+        {"cursor_capture": None, "draw_border": None},
+    ]
+    out: list[dict[str, bool | None]] = []
+    for item in candidates:
+        if item not in out:
+            out.append(item)
+    return out
+
+
+def is_wgc_option_error(exc: BaseException) -> bool:
+    """判断异常是否由 WGC 边框/光标覆盖能力不支持引起。"""
+    msg = str(exc or "").lower()
+    keywords = (
+        "draw_border",
+        "capture border",
+        "border is not supported",
+        "cursor capture",
+        "cursor_capture",
+        "toggling",
+        "not supported by the graphics capture api",
+        "graphics capture error",
+        "e_notimpl",
+        "0x80004001",
+    )
+    return any(k in msg for k in keywords)
+
+
+def capture_window_gdi(hwnd: int) -> np.ndarray | None:
+    """使用 Win32 PrintWindow / BitBlt 抓取窗口客户区 BGR 帧（Win10 1809 / 无 WGC 兜底）。"""
+    if sys.platform != "win32" or not hwnd:
+        return None
+    try:
+        user32 = ct.windll.user32
+        gdi32 = ct.windll.gdi32
+        if not user32.IsWindow(wt.HWND(hwnd)) or user32.IsIconic(wt.HWND(hwnd)):
+            return None
+        rect = wt.RECT()
+        if not user32.GetClientRect(wt.HWND(hwnd), ct.byref(rect)):
+            return None
+        width = int(rect.right - rect.left)
+        height = int(rect.bottom - rect.top)
+        if width < 64 or height < 64:
+            return None
+
+        hwnd_dc = user32.GetDC(wt.HWND(hwnd))
+        if not hwnd_dc:
+            return None
+        mem_dc = gdi32.CreateCompatibleDC(hwnd_dc)
+        bmp = gdi32.CreateCompatibleBitmap(hwnd_dc, width, height)
+        if not mem_dc or not bmp:
+            if bmp:
+                gdi32.DeleteObject(bmp)
+            if mem_dc:
+                gdi32.DeleteDC(mem_dc)
+            user32.ReleaseDC(wt.HWND(hwnd), hwnd_dc)
+            return None
+
+        old_obj = gdi32.SelectObject(mem_dc, bmp)
+        try:
+            # PW_CLIENTONLY (0x1) | PW_RENDERFULLCONTENT (0x2) = 0x3
+            ok = bool(user32.PrintWindow(wt.HWND(hwnd), mem_dc, 0x00000003))
+            if not ok:
+                # Fallback: PW_RENDERFULLCONTENT only or BitBlt from window DC
+                ok = bool(gdi32.BitBlt(mem_dc, 0, 0, width, height, hwnd_dc, 0, 0, 0x00CC0020))
+            if not ok:
+                return None
+
+            class _BITMAPINFOHEADER(ct.Structure):
+                _fields_ = [
+                    ("biSize", wt.DWORD),
+                    ("biWidth", wt.LONG),
+                    ("biHeight", wt.LONG),
+                    ("biPlanes", wt.WORD),
+                    ("biBitCount", wt.WORD),
+                    ("biCompression", wt.DWORD),
+                    ("biSizeImage", wt.DWORD),
+                    ("biXPelsPerMeter", wt.LONG),
+                    ("biYPelsPerMeter", wt.LONG),
+                    ("biClrUsed", wt.DWORD),
+                    ("biClrImportant", wt.DWORD),
+                ]
+
+            bmi = _BITMAPINFOHEADER()
+            bmi.biSize = ct.sizeof(_BITMAPINFOHEADER)
+            bmi.biWidth = width
+            bmi.biHeight = -height  # top-down DIB
+            bmi.biPlanes = 1
+            bmi.biBitCount = 32
+            bmi.biCompression = 0  # BI_RGB
+
+            buf = np.empty((height, width, 4), dtype=np.uint8)
+            lines = gdi32.GetDIBits(
+                mem_dc,
+                bmp,
+                0,
+                height,
+                buf.ctypes.data_as(ct.c_void_p),
+                ct.byref(bmi),
+                0,
+            )
+            if lines <= 0:
+                return None
+            return buf[:, :, :3].copy()
+        finally:
+            gdi32.SelectObject(mem_dc, old_obj)
+            gdi32.DeleteObject(bmp)
+            gdi32.DeleteDC(mem_dc)
+            user32.ReleaseDC(wt.HWND(hwnd), hwnd_dc)
+    except Exception:
+        return None
+
+
+def crop_client_area(hwnd: int, frame: np.ndarray | None) -> np.ndarray | None:
+    """将窗口化 WGC 整窗画面（含标题栏/边框）精确裁剪为游戏客户区画面。
+
+    无边框全屏或尺寸已与客户区一致时直接原样返回，零拷贝开销。
+    """
+    if frame is None or getattr(frame, "size", 0) == 0 or sys.platform != "win32" or not hwnd:
+        return frame
+    try:
+        user32 = ct.windll.user32
+        crect = wt.RECT()
+        pt = wt.POINT(0, 0)
+        if not user32.GetClientRect(wt.HWND(hwnd), ct.byref(crect)):
+            return frame
+        if not user32.ClientToScreen(wt.HWND(hwnd), ct.byref(pt)):
+            return frame
+        cw = int(crect.right - crect.left)
+        ch = int(crect.bottom - crect.top)
+        fh, fw = frame.shape[:2]
+        if cw < 64 or ch < 64 or (fw == cw and fh == ch):
+            return frame
+        if fw < cw or fh < ch:
+            return frame
+
+        # 优先通过 DWMWA_EXTENDED_FRAME_BOUNDS 获取 WGC 捕获框（剔除 Win10/11 不可见阴影边）
+        dx = dy = -1
+        try:
+            bounds = wt.RECT()
+            status = ct.windll.dwmapi.DwmGetWindowAttribute(
+                wt.HWND(hwnd), 9, ct.byref(bounds), ct.sizeof(bounds)
+            )
+            if status == 0:
+                cand_dx = int(pt.x - bounds.left)
+                cand_dy = int(pt.y - bounds.top)
+                if 0 <= cand_dx <= fw - cw and 0 <= cand_dy <= fh - ch:
+                    dx, dy = cand_dx, cand_dy
+        except Exception:
+            pass
+
+        # DWM 不可用或偏移越界时回退到 GetWindowRect
+        if dx < 0 or dy < 0:
+            wrect = wt.RECT()
+            if user32.GetWindowRect(wt.HWND(hwnd), ct.byref(wrect)):
+                cand_dx = int(pt.x - wrect.left)
+                cand_dy = int(pt.y - wrect.top)
+                if 0 <= cand_dx <= fw - cw and 0 <= cand_dy <= fh - ch:
+                    dx, dy = cand_dx, cand_dy
+
+        # 最后对称裁剪兜底（例如边框左右对称、底部为薄边、顶部为标题栏）
+        if dx < 0 or dy < 0:
+            dx = max(0, (fw - cw) // 2)
+            dy = max(0, fh - ch - dx)
+            if dy > fh - ch:
+                dy = fh - ch
+
+        return frame[dy : dy + ch, dx : dx + cw]
+    except Exception:
+        return frame
+
+
+class _GdiPollingControl:
+    """与 windows_capture.CaptureControl 兼容的 GDI 后台轮询抓屏控制器。"""
+
+    def __init__(
+        self,
+        hwnd: int,
+        on_frame_arrived: Callable[[Any, Any], None],
+        on_closed: Callable[[], None],
+        *,
+        fps: float = 20.0,
+        grab_fn: Callable[[int], np.ndarray | None] | None = None,
+    ) -> None:
+        self._hwnd = int(hwnd)
+        self._on_frame_arrived = on_frame_arrived
+        self._on_closed = on_closed
+        self._interval = 1.0 / max(2.0, float(fps))
+        self._grab_fn = grab_fn or capture_window_gdi
+        self._stop_ev = threading.Event()
+        self._finished = False
+        self._thread = threading.Thread(target=self._run, name="gdi-capture-fallback", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        internal_ctrl = SimpleNamespace(stop=self.stop)
+        try:
+            while not self._stop_ev.is_set():
+                t0 = time.monotonic()
+                bgr = self._grab_fn(self._hwnd)
+                if bgr is not None and bgr.size > 0:
+                    h, w = bgr.shape[:2]
+                    bgra = np.empty((h, w, 4), dtype=np.uint8)
+                    bgra[:, :, :3] = bgr
+                    bgra[:, :, 3] = 255
+                    frame = SimpleNamespace(
+                        frame_buffer=bgra,
+                        width=w,
+                        height=h,
+                        timespan=int(t0 * 1e7),
+                    )
+                    try:
+                        self._on_frame_arrived(frame, internal_ctrl)
+                    except Exception:
+                        pass
+                wait_s = max(0.005, self._interval - (time.monotonic() - t0))
+                self._stop_ev.wait(wait_s)
+        finally:
+            self._finished = True
+            try:
+                self._on_closed()
+            except Exception:
+                pass
+
+    def stop(self) -> None:
+        self._stop_ev.set()
+
+    def is_finished(self) -> bool:
+        return self._finished
+
+    def wait(self) -> None:
+        if self._thread.is_alive() and threading.current_thread() is not self._thread:
+            self._thread.join(timeout=2.0)
+
+
+def start_wgc_capture(
+    hwnd: int,
+    *,
+    on_frame_arrived: Callable[[Any, Any], None],
+    on_closed: Callable[[], None],
+    capture_cls: Any = None,
+    build: int | None = None,
+    allow_gdi_fallback: bool = True,
+    gdi_fps: float = 20.0,
+    gdi_grab_fn: Callable[[int], np.ndarray | None] | None = None,
+) -> Any:
+    """安全启动 WGC 抓屏会话：自动按系统与运行时能力降级，必要时回退 GDI。
+
+    返回兼容 `CaptureControl`（含 `stop()` 方法）的对象。
+    """
+    global _RUNTIME_BORDER_UNSUPPORTED, _RUNTIME_CURSOR_UNSUPPORTED, _RUNTIME_WGC_UNSUPPORTED
+
+    with _LOCK:
+        wgc_blocked = _RUNTIME_WGC_UNSUPPORTED
+
+    if capture_cls is None and not wgc_blocked:
+        try:
+            from windows_capture import WindowsCapture as _WindowsCapture
+
+            capture_cls = _WindowsCapture
+        except Exception:
+            capture_cls = None
+
+    last_exc: Exception | None = None
+    if capture_cls is not None and not wgc_blocked:
+        for opts in _effective_option_cascade(build):
+            try:
+                cap = capture_cls(window_hwnd=hwnd, **opts)
+                cap.event(on_frame_arrived)
+                cap.event(on_closed)
+                return cap.start_free_threaded()
+            except Exception as exc:
+                last_exc = exc
+                if is_wgc_option_error(exc):
+                    with _LOCK:
+                        if opts.get("draw_border") is not None:
+                            _RUNTIME_BORDER_UNSUPPORTED = True
+                        elif opts.get("cursor_capture") is not None:
+                            _RUNTIME_CURSOR_UNSUPPORTED = True
+                    continue
+                # 非参数能力错误（如 Win10 1809 完全无 WGC），跳出尝试 GDI
+                break
+
+    if allow_gdi_fallback:
+        probe_fn = gdi_grab_fn or capture_window_gdi
+        sample = probe_fn(int(hwnd))
+        if sample is not None and getattr(sample, "size", 0) > 0:
+            if last_exc is not None and not is_wgc_option_error(last_exc):
+                with _LOCK:
+                    _RUNTIME_WGC_UNSUPPORTED = True
+            return _GdiPollingControl(
+                int(hwnd),
+                on_frame_arrived,
+                on_closed,
+                fps=gdi_fps,
+                grab_fn=probe_fn,
+            )
+
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("无法启动窗口抓屏会话（WGC 与 GDI 均不可用）")

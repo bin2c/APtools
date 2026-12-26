@@ -16,7 +16,7 @@ import {
 import { autoTaskBridge, DEFAULT_AUTO_TASK_STATUS, type AutoTaskStatus } from "@/services/autoTaskBridge";
 import { gachaBridge } from "@/services/gachaBridge";
 import { kiboBridge } from "@/services/kiboBridge";
-import { DEFAULT_VERSION_SCHEDULE, staminaBridge } from "@/services/staminaBridge";
+import { staminaBridge } from "@/services/staminaBridge";
 import { loadKiboCatalog } from "@/services/wikiData";
 import { useAppStore, type AutoTaskSectionId } from "@/stores/useAppStore";
 import type { NavModuleId } from "@/types/app";
@@ -53,24 +53,27 @@ export function HomeDashboardView() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [versionSchedule, setVersionSchedule] = useState<VersionScheduleData>(
-    DEFAULT_VERSION_SCHEDULE,
+    () => staminaBridge.loadVersionSchedule(),
   );
   const [catalog, setCatalog] = useState<KiboCatalogItem[]>([]);
   const [kiboProgress, setKiboProgress] = useState<KiboProgressEntry[]>([]);
   const [gachaSummary, setGachaSummary] = useState<GachaOverviewAnalysis | null>(null);
   const [autoTask, setAutoTask] = useState<AutoTaskStatus>(DEFAULT_AUTO_TASK_STATUS);
 
-  const loadDashboardData = useCallback(async () => {
+  const loadDashboardData = useCallback(async (fetchEventsOnline = false) => {
     setRefreshing(true);
     try {
-      const [catalogRes, kiboRes, gachaAccounts, taskStatus] = await Promise.all([
+      const [catalogRes, kiboRes, gachaAccounts, taskStatus, liveSchedule] = await Promise.all([
         loadKiboCatalog().catch(() => null),
         kiboBridge.listProgress().catch(() => [] as KiboProgressEntry[]),
         gachaBridge.listAccounts().catch(() => []),
         autoTaskBridge.getStatus().catch(() => DEFAULT_AUTO_TASK_STATUS),
+        fetchEventsOnline
+          ? staminaBridge.fetchLiveVersionSchedule().catch(() => null)
+          : Promise.resolve(null),
       ]);
 
-      setVersionSchedule(staminaBridge.loadVersionSchedule());
+      setVersionSchedule(liveSchedule ?? staminaBridge.loadVersionSchedule());
       if (catalogRes?.items) setCatalog(catalogRes.items);
       setKiboProgress(kiboRes);
       setAutoTask(taskStatus);
@@ -88,8 +91,14 @@ export function HomeDashboardView() {
   }, [activeUid]);
 
   useEffect(() => {
-    void loadDashboardData();
+    void loadDashboardData(false);
   }, [loadDashboardData, activeUid]);
+
+  useEffect(() => {
+    return staminaBridge.subscribeVersionScheduleUpdated((updated) => {
+      setVersionSchedule(updated);
+    });
+  }, []);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
@@ -111,11 +120,17 @@ export function HomeDashboardView() {
 
   const ongoingEvents = useMemo(
     () =>
-      versionSchedule.events.filter((ev) => {
-        const start = parseIsoMs(ev.startIso);
-        const end = parseIsoMs(ev.endIso);
-        return (!Number.isFinite(start) || nowMs >= start) && (!Number.isFinite(end) || nowMs <= end);
-      }),
+      versionSchedule.events
+        .filter((ev) => {
+          const start = parseIsoMs(ev.startIso);
+          const end = parseIsoMs(ev.endIso);
+          return (!Number.isFinite(start) || nowMs >= start) && (!Number.isFinite(end) || nowMs <= end);
+        })
+        .sort((a, b) => {
+          const ea = parseIsoMs(a.endIso);
+          const eb = parseIsoMs(b.endIso);
+          return (Number.isFinite(ea) ? ea : Infinity) - (Number.isFinite(eb) ? eb : Infinity);
+        }),
     [versionSchedule.events, nowMs],
   );
 
@@ -175,7 +190,7 @@ export function HomeDashboardView() {
         <button
           type="button"
           disabled={refreshing}
-          onClick={() => void loadDashboardData()}
+          onClick={() => void loadDashboardData(true)}
           className="h-8.5 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
@@ -323,8 +338,8 @@ export function HomeDashboardView() {
                 {ongoingEvents.length === 0 ? (
                   <div className="text-[13.5px] text-[var(--text-muted)] py-4">暂无活动</div>
                 ) : (
-                  <div className="divide-y divide-[var(--border-subtle)]">
-                    {ongoingEvents.slice(0, 5).map((ev) => {
+                  <div className="divide-y divide-[var(--border-subtle)] max-h-[260px] overflow-y-auto pr-1">
+                    {ongoingEvents.map((ev) => {
                       const endMs = parseIsoMs(ev.endIso);
                       return (
                         <div key={ev.id} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2">

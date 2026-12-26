@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from ..core.config_schema import default_store
+from .star_feedback import StarFalsePositiveGuard
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -41,11 +42,13 @@ class StarDetection:
 class StarcolorMarker:
     """Multi-scale purple-body + gold-rim colour mask correlation detector."""
 
-    def __init__(self, source_bgra: np.ndarray, *, icon_heights=None, sample_points: int = 96, hsv: dict | None = None):
+    def __init__(self, source_bgra: np.ndarray, *, icon_heights=None, sample_points: int = 96, hsv: dict | None = None,
+                 feedback_guard: StarFalsePositiveGuard | None = None):
         if source_bgra is None or source_bgra.ndim != 3 or source_bgra.shape[2] < 4:
             raise ValueError("星彩模板需要带透明通道的 RGBA PNG")
         heights = tuple(icon_heights or (10, 14, 18, 24, 30, 36, 44, 54, 67, 75))
         self.sample_points = int(sample_points)
+        self.feedback_guard = feedback_guard if feedback_guard is not None else StarFalsePositiveGuard()
         hsv = hsv or {}
         self.lavender_low = tuple(hsv.get("lavender_low", (104, 36, 110)))
         self.lavender_high = tuple(hsv.get("lavender_high", (155, 255, 255)))
@@ -84,7 +87,7 @@ class StarcolorMarker:
             gold = (round(scaled_width * 0.57), round(size * 0.84))
             self.templates.append((size, scaled_width, lavender, gold, ys, xs, colors))
 
-    def verify_patch(self, frame_bgr: np.ndarray, x0: int, y0: int, w: int, h: int) -> bool:
+    def verify_patch(self, frame_bgr: np.ndarray, x0: int, y0: int, w: int, h: int, *, strict: bool = False) -> bool:
         """Verify matched box has real 2D starcolor icon luminance structure & edge sharpness.
 
         Color-only normalized correlation erases contrast and edge sharpness, allowing soft
@@ -101,23 +104,32 @@ class StarcolorMarker:
         patch = frame_bgr[y0_c:y1_c, x0_c:x1_c]
         if patch.shape[0] < 6 or patch.shape[1] < 6:
             return False
+        min_v = 45.0 if strict else self.min_v_span
+        min_ncc = 0.48 if strict else self.min_gray_ncc
+        min_grad = 120.0 if strict else self.min_grad_p90
         p_canon = cv2.resize(patch, (self._canon_w, self._canon_h), interpolation=cv2.INTER_LINEAR)
         p_gray = cv2.cvtColor(p_canon, cv2.COLOR_BGR2GRAY).astype(np.float32)
         vals = p_gray[self._canon_alpha]
         v_span = float(np.percentile(vals, 95) - np.percentile(vals, 15))
-        if v_span < self.min_v_span:
+        if v_span < min_v:
             return False
         pg = vals - float(vals.mean())
         pg_norm = float(np.linalg.norm(pg))
         if pg_norm <= 1e-5:
             return False
         gray_ncc = float(np.dot(self._canon_gray_unit, pg) / pg_norm)
-        if gray_ncc < self.min_gray_ncc:
+        if gray_ncc < min_ncc:
             return False
         gx = cv2.Sobel(p_gray, cv2.CV_32F, 1, 0, ksize=3)
         gy = cv2.Sobel(p_gray, cv2.CV_32F, 0, 1, ksize=3)
         grad_p90 = float(np.percentile(np.hypot(gx, gy)[2:-2, 2:-2], 90))
-        return grad_p90 >= self.min_grad_p90
+        if grad_p90 < min_grad:
+            return False
+        if self.feedback_guard is not None:
+            neg_hit, _rule_id = self.feedback_guard.matches_negative_patch(patch, pos_gray_ncc=gray_ncc)
+            if neg_hit:
+                return False
+        return True
 
     def best(
         self,
@@ -126,6 +138,7 @@ class StarcolorMarker:
         max_candidates_per_scale: int = 8192,
         budget_ms: float = 220.0,
         verify_threshold: float = 0.78,
+        strict: bool = False,
     ):
         """Return ``(score, cx, cy)`` in the supplied frame or ``None``."""
         if frame_bgr is None or frame_bgr.size == 0 or not self.templates:
@@ -179,7 +192,7 @@ class StarcolorMarker:
                     if any(abs(x0 - cx0) <= 3 and abs(y0 - cy0) <= 3 for cx0, cy0 in checked_centers):
                         continue
                     checked_centers.append((x0, y0))
-                    if self.verify_patch(frame_bgr, x0, y0, w, h):
+                    if self.verify_patch(frame_bgr, x0, y0, w, h, strict=strict):
                         best = (sc, float(x0) + w / 2, float(y0) + h / 2)
                         break
                     if len(checked_centers) >= 12:
@@ -269,6 +282,7 @@ class StarService:
         marker: StarcolorMarker | None = None,
         marker_path: Path | str | None = None,
         clock: Callable[[], float] = time.monotonic,
+        feedback_guard: StarFalsePositiveGuard | None = None,
     ):
         cfg = config or default_store().load("star")
         self.cfg = cfg
@@ -285,6 +299,7 @@ class StarService:
         self.party_roi = tuple(cfg.get("party_roi", [0.0, 0.70, 0.26, 1.0]))
         self._marker = marker
         self._marker_path = marker_path or cfg.get("marker_path")
+        self.feedback_guard = feedback_guard if feedback_guard is not None else StarFalsePositiveGuard()
         self._lock = threading.RLock()
         self._previous: tuple[float, float, float] | None = None
         self._streak = 0
@@ -300,6 +315,8 @@ class StarService:
     def _ensure_marker(self) -> StarcolorMarker:
         if self._marker is None:
             self._marker = load_marker(self._marker_path, self.cfg)
+            if self.feedback_guard is not None:
+                self._marker.feedback_guard = self.feedback_guard
         return self._marker
 
     @property
@@ -352,7 +369,15 @@ class StarService:
             self._previous = None
             self._streak = 0
 
-    def scan(self, frame: np.ndarray, *, ts: float | None = None, seq: int | None = None, frame_ts: float | None = None) -> StarDetection:
+    def scan(
+        self,
+        frame: np.ndarray,
+        *,
+        ts: float | None = None,
+        seq: int | None = None,
+        frame_ts: float | None = None,
+        pose: tuple[str, float, float] | None = None,
+    ) -> StarDetection:
         """Scan one shared frame; returns trigger decision and end-to-end latency."""
         started = time.perf_counter()
         now = self.clock() if ts is None else float(ts)
@@ -366,8 +391,13 @@ class StarService:
             scan = frame
         sh, sw = scan.shape[:2]
         marker = self._ensure_marker()
+        reinforced_map = False
+        if self.feedback_guard is not None and pose is not None:
+            reinforced_map, _ = self.feedback_guard.is_reinforced_zone(
+                region=str(pose[0] or ""), map_x=pose[1], map_y=pose[2],
+            )
         try:
-            hit = marker.best(scan, budget_ms=self.detect_budget_ms)
+            hit = marker.best(scan, budget_ms=self.detect_budget_ms, strict=reinforced_map)
         except TypeError:
             hit = marker.best(scan)
         detect_done = time.perf_counter()
@@ -380,15 +410,33 @@ class StarService:
             triggered = False
             reason: str | None = None
             candidate_ok = True
+            reinforced = reinforced_map
+            eff_threshold = self.threshold
+            eff_confirm = self.confirm_frames
             if hit is not None and hit[0] >= self.threshold:
                 score, cx, cy = hit
                 full_x_review, full_y_review = cx * fw / sw, cy * fh / sh
-                candidate_ok, reject_reason = self._review_candidate(frame, full_x_review, full_y_review)
+                if self.feedback_guard is not None:
+                    screen_reinforced, _ = self.feedback_guard.is_reinforced_zone(
+                        nx=full_x_review / max(1.0, fw),
+                        ny=full_y_review / max(1.0, fh),
+                    )
+                    if screen_reinforced:
+                        reinforced = True
+                if reinforced:
+                    eff_threshold = max(self.threshold + 0.05, 0.90)
+                    eff_confirm = max(self.confirm_frames, 3)
+                    if score < eff_threshold:
+                        candidate_ok = False
+                        reason = "reinforced_zone_below_threshold"
+                if candidate_ok:
+                    candidate_ok, reject_reason = self._review_candidate(frame, full_x_review, full_y_review)
+                    if not candidate_ok:
+                        reason = reject_reason
                 if not candidate_ok:
                     self._previous = None
                     self._streak = 0
-                    reason = reject_reason
-            if hit is not None and hit[0] >= self.threshold and candidate_ok:
+            if hit is not None and hit[0] >= eff_threshold and candidate_ok:
                 score, cx, cy = hit
                 close = False
                 if self._previous is not None:
@@ -396,10 +444,10 @@ class StarService:
                     dy = cy - self._previous[2]
                     close = (dx * dx + dy * dy) ** 0.5 <= self.confirm_distance
                 self._streak = self._streak + 1 if close else 1
-                if score >= self.immediate:
+                if not reinforced and score >= self.immediate:
                     triggered, reason = True, "immediate"
-                elif self._streak >= self.confirm_frames:
-                    triggered, reason = True, "two_frame"
+                elif self._streak >= eff_confirm:
+                    triggered, reason = True, ("reinforced_confirm" if reinforced else "two_frame")
                 self._previous = (score, cx, cy)
             else:
                 self._previous = None

@@ -74,7 +74,9 @@ def _preset_actions(data: dict[str, Any], key: str, legs: tuple[RouteLeg, ...], 
                 verify="scene" if stationary else "timer", original_indices=tuple(int(v) for v in item.get("original_indices", [])),
             ))
         return out
-    # Backward-compatible presets: lift maps original sample index -> seconds (all recorded lifts are upward).
+    # Backward-compatible presets without round005_actions manifest (e.g. ap46_0010 火岩卫):
+    # lift maps original sample index -> seconds (all recorded lifts are upward).
+    # Moving lifts have no scene asset and MUST use verify="timer" (never critical verify="scene").
     land = int(data.get("land") or 0)
     points = data.get("points") or []
     actions: list[RouteAction] = []
@@ -86,11 +88,12 @@ def _preset_actions(data: dict[str, Any], key: str, legs: tuple[RouteLeg, ...], 
         prev_pt = points[max(0, index - 1)]
         cur_pt = points[index]
         planar = _dist(tuple(prev_pt), tuple(cur_pt)) / max(1e-6, map_transform(region).scale)
+        is_hover = planar < 0.45
         actions.append(RouteAction(
             action_id=f"{key}:v{version}:leg{leg.index}:sample_{index}_{index}:up:climb",
             kind="climb", direction="up",
             duration=float(duration), leg=leg.index, sample_start=index, sample_end=index, arc_s=_point_arc(leg, local),
-            mode="hover" if planar < 0.45 else "move", key="SPACE", required=True, verify="scene",
+            mode="hover" if is_hover else "move", key="SPACE", required=is_hover, verify="timer",
             original_indices=(index,),
         ))
     return actions

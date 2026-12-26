@@ -332,6 +332,8 @@ def save_shiny_evidence_crop(
     now: datetime | None = None,
     crop_size: int = 780,
     max_output_size: int = 420,
+    map_x: float | None = None,
+    map_y: float | None = None,
 ) -> dict[str, Any] | None:
     """Save a wider (3x range) local evidence crop around the detected shiny marker inside <snapshot_dir>/<game_day>/."""
     if frame_bgr is None or not hasattr(frame_bgr, "shape") or getattr(frame_bgr, "size", 0) == 0:
@@ -374,6 +376,31 @@ def save_shiny_evidence_crop(
     if target is None:
         target = day_dir / f"{day}_{region}_{local_when.strftime('%H%M%S')}_{local_when.microsecond}_evidence.png"
     image.save(target, format="PNG", optimize=True)
+    # Also persist a clean un-ringed 64x64 target patch + normalized screen/map metadata
+    # so marking this snapshot as a false positive gives the reinforcement guard exact data.
+    try:
+        import json as _json
+        p_half = 32
+        px0 = max(0, min(w - 2 * p_half, center_x - p_half))
+        py0 = max(0, min(h - 2 * p_half, center_y - p_half))
+        px1 = min(w, px0 + 2 * p_half)
+        py1 = min(h, py0 + 2 * p_half)
+        raw_patch = Image.fromarray(arr[py0:py1, px0:px1, ::-1].copy(), mode="RGB")
+        raw_patch.save(target.with_suffix(".raw.png"), format="PNG", optimize=True)
+        meta = {
+            "cx": center_x,
+            "cy": center_y,
+            "frameW": w,
+            "frameH": h,
+            "nx": round(center_x / max(1.0, float(w)), 4),
+            "ny": round(center_y / max(1.0, float(h)), 4),
+            "region": region,
+            "mapX": float(map_x) if map_x is not None and math.isfinite(float(map_x)) else None,
+            "mapY": float(map_y) if map_y is not None and math.isfinite(float(map_y)) else None,
+        }
+        target.with_suffix(".meta.json").write_text(_json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
     label = f"{route_name} · 星彩证据截图" if route_name else "星彩证据截图"
     return {
         "filePath": str(target),

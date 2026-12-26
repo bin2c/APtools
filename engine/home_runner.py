@@ -228,41 +228,37 @@ def focus_key(hwnd: int, vk: int) -> None:
 
 # ── 抓屏 ────────────────────────────────────────────────────────────────
 def grab(hwnd: int) -> np.ndarray | None:
-    from windows_capture import WindowsCapture
-    from wgc_compat import wgc_capture_options
+    from wgc_compat import capture_window_gdi, crop_client_area, start_wgc_capture
 
     frames: list[np.ndarray] = []
     done = threading.Event()
-    capture = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
 
-    @capture.event
     def on_frame_arrived(frame, control):
         frames.append(frame.frame_buffer[:, :, :3].copy())
         done.set()
         control.stop()
 
-    @capture.event
     def on_closed():
         done.set()
 
-    control = capture.start_free_threaded()
-    done.wait(5.0)
     try:
-        control.stop()
+        control = start_wgc_capture(
+            hwnd,
+            on_frame_arrived=on_frame_arrived,
+            on_closed=on_closed,
+            allow_gdi_fallback=True,
+        )
+        done.wait(5.0)
+        try:
+            control.stop()
+        except Exception:
+            pass
     except Exception:
-        pass
+        return capture_window_gdi(hwnd)
     if not frames:
-        return None
-    image = frames[0]
-    width, height = client_size(hwnd)
-    if width and height and image.shape[1::-1] != (width, height):
-        # WGC 给的是整窗（含边框），按客户区裁掉左上角
-        bounds = wt.RECT()
-        status = ct.windll.dwmapi.DwmGetWindowAttribute(
-            wt.HWND(hwnd), 9, ct.byref(bounds), ct.sizeof(bounds))
-        if status == 0 and bounds.left <= image.shape[1] - width and bounds.top <= image.shape[0] - height:
-            image = image[bounds.top:bounds.top + height, bounds.left:bounds.left + width]
-    return image
+        return capture_window_gdi(hwnd)
+    cropped = crop_client_area(hwnd, frames[0])
+    return cropped if cropped is not None else frames[0]
 
 
 # ── 模板 ────────────────────────────────────────────────────────────────

@@ -110,7 +110,7 @@ export const QUEUE_MODULES: QueueModuleMeta[] = [
   {
     id: "silver",
     label: "刷奇波技能",
-    description: "日渡尘影三人队伍刷技能次数",
+    description: "日渡尘影·塑流圆影 III 刷技能次数",
     navTarget: "silver",
   },
 ];
@@ -384,7 +384,7 @@ export function describeQueueItemSummary(item: TaskQueueItem): string {
     }
     if (item.moduleId === "silver") {
       const casts = Math.max(1, Number(p?.silverCasts || 25));
-      return `日渡尘影 · 每只 ${casts} 次`;
+      return `塑流圆影 III · 每只 ${casts} 次`;
     }
   } catch {
     // fallback below

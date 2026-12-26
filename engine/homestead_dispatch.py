@@ -9,10 +9,12 @@ import cv2
 import numpy as np
 
 from game_view import GameView
-from homestead_plan import PIONEER, PIONEER_PRIORITY, SLOTS, JOBS, Pet, normalize_job, plan, Shortlist
+from homestead_plan import PIONEER, PIONEER_PRIORITY, SLOTS, JOBS, Pet, normalize_job, plan, Shortlist, skill_level
 
+FILTER_BOXES = [(x, y) for x in (950, 1610) for y in (514, 600, 686, 773, 858)
+                if (x, y) != (1610, 858)]
 FILTER = {"伐木": (950, 600), "元素": (1610, 600), "耕作": (950, 686),
-          "浇水": (1610, 686), "采矿": (950, 773), "照料": (1610, 773)}
+          "浇水": (1610, 686), "采矿": (950, 773), "照料": (1610, 773), "锻造": (950, 858)}
 COLUMNS = (142, 334, 527, 720)
 STEP = 196.4
 FIRST_Y = 270
@@ -52,14 +54,13 @@ def minus_buttons(frame):
 
 
 def filter_state(f):
-    boxes = [(x, y) for x in (950, 1610) for y in (514, 600, 686, 773, 858)
-             if (x, y) != (1610, 858)]
-    if f[391:456, 920:1780].mean() < 202 or f[75:174, 995:1190].mean() > 134:
+    boxes = FILTER_BOXES
+    if f[391:456, 920:1780].mean() < 180 or f[75:174, 995:1190].mean() > 165:
         return None
     values = [f[y-14:y+14, x-28:x+28].mean() for x,y in boxes]
-    if sum(value > 205 for value in values) < 5:
+    if sum(value > 185 for value in values) < 5:
         return None
-    return {pt for pt, value in zip(boxes, values) if value < 135}
+    return {pt for pt, value in zip(boxes, values) if value < 150}
 
 
 class Reader:
@@ -77,7 +78,20 @@ class Reader:
         return batch_texts(self.rec, f, boxes)
 
     def title(self, f):
-        return self.texts(f, [(117,39,151,47)])[0]
+        known = ("家园中枢", "建筑管理", "劳作管理", "奇波管理")
+        got = (self.texts(f, [(117, 39, 151, 47)])[0] or "").replace(" ", "").strip()
+        if any(k in got for k in known):
+            for k in known:
+                if k in got:
+                    return k
+            return got
+        # 浅底白字（如「建筑管理」/「劳作管理」）在 rec-only 阈值 0.88 下易返回空，回退到左上角全检
+        top_lines = self.lines(f, (40, 20, 360, 90))
+        joined = "".join(line["text"].replace(" ", "") for line in top_lines if line.get("score", 0) >= 0.55)
+        for k in known:
+            if k in joined:
+                return k
+        return got or joined
 
     def lines(self, f, box):
         """OCR one region and return lines with frame-global coordinates."""
@@ -119,7 +133,9 @@ class Reader:
             boxes.extend((left-pad,365,2297-left+pad,28) for pad in (3,6,9))
         title,*readings=self.texts(f,boxes)
         if "劳作管理" not in title:
-            return None
+            fallback_title = self.title(f)
+            if "劳作管理" not in fallback_title:
+                return None
         votes=[]
         capacities=[]
         for raw in readings:
@@ -140,24 +156,322 @@ class Reader:
                 if capacities.count(cap)>=2 and cap>=ones and not any(a!=ones for a,_ in votes):
                     return ones,cap
         if not votes:
-            return None
+            return self._count_from_lines(f)
         best=max(votes,key=votes.count)
         if votes.count(best)>=2 and votes.count(best)*2>len(votes):
             return best
+        return self._count_from_lines(f)
+
+    def _count_from_lines(self, f):
+        """det+rec 兜底读取「XX/32」：解决 17/32、11/32、0/32 等在 rec-only 0.88 阈值下返回 None 导致撤回中断。"""
+        for box in ((2140, 345, 190, 65), (2100, 330, 260, 95)):
+            raw_lines = [ln for ln in self.lines(f, box) if ln.get("score", 0) >= 0.45]
+            joined = "".join(ln["text"].replace(" ", "").replace("／", "/") for ln in raw_lines)
+            for txt in [*(ln["text"].replace(" ", "").replace("／", "/") for ln in raw_lines), joined]:
+                m = re.search(r"(\d{1,2})\s*/\s*(\d{1,2})", txt)
+                if not m:
+                    continue
+                a, b = int(m.group(1)), int(m.group(2))
+                if b >= 1 and 0 <= a <= b:
+                    return a, b
         return None
 
+    @staticmethod
+    def _clean_pet_name(raw: str) -> str:
+        name = re.sub(r"[^一-鿿]", "", str(raw or ""))
+        for pfx in ("星彩", "异色", "闪光", "异化"):
+            if name.startswith(pfx) and len(name) > len(pfx):
+                name = name[len(pfx):]
+                break
+        return name
+
+    def _resolve_catalog_name(self, raw_names: list[str], wanted: str) -> tuple[str, str]:
+        """返回 (标准奇波名, 体型)；支持去星彩前缀、叠字折叠及新版本未收录奇波兜底。"""
+        valid_wanted = {a["name"] for a in self.catalog if wanted in a["scores"]}
+        all_names = {a["name"] for a in self.catalog}
+        cleaned_list = [self._clean_pet_name(v) for v in raw_names if self._clean_pet_name(v)]
+        for cand in cleaned_list:
+            if cand in valid_wanted:
+                sizes = {a["size"] for a in self.catalog if a["name"] == cand}
+                return cand, sizes.pop() if len(sizes) == 1 else "未知"
+        for cand in cleaned_list:
+            collapsed = [n for n in valid_wanted if re.sub(r"(.)\1", r"\1", n) == cand]
+            if len(collapsed) == 1:
+                hit = collapsed[0]
+                sizes = {a["size"] for a in self.catalog if a["name"] == hit}
+                return hit, sizes.pop() if len(sizes) == 1 else "未知"
+            if "驮驮龙" in valid_wanted and cand in {"驶龙", "驶驮龙", "驶驶龙"}:
+                return "驮驮龙", "大型"
+            # 1 字 OCR 误识容错（>=3 字）
+            if len(cand) >= 3:
+                fuzzy = [n for n in valid_wanted if len(n) == len(cand) and sum(a != b for a, b in zip(n, cand)) == 1]
+                if len(fuzzy) == 1:
+                    hit = fuzzy[0]
+                    sizes = {a["size"] for a in self.catalog if a["name"] == hit}
+                    return hit, sizes.pop() if len(sizes) == 1 else "未知"
+        for cand in cleaned_list:
+            if cand in all_names:
+                sizes = {a["size"] for a in self.catalog if a["name"] == cand}
+                return cand, sizes.pop() if len(sizes) == 1 else "未知"
+        # OCR 截断（如「雷冠牦」只读出「雷冠」）：唯一前缀/包含匹配
+        for cand in sorted(cleaned_list, key=len, reverse=True):
+            if len(cand) < 2:
+                continue
+            partial = [n for n in valid_wanted if n.startswith(cand) or cand in n]
+            if len(partial) == 1:
+                hit = partial[0]
+                sizes = {a["size"] for a in self.catalog if a["name"] == hit}
+                return hit, sizes.pop() if len(sizes) == 1 else "未知"
+        # 新版本未收录进静态表的奇波也直接放行，不丢弃
+        for cand in cleaned_list:
+            if 2 <= len(cand) <= 6:
+                return cand, "未知"
+        return "", "未知"
+
+    def _detail_from_lines(self, f, wanted):
+        """整块详情面板 det+rec 兜底：避免固定裁剪框或 0.88 阈值导致整页记 0 只。"""
+        lines = [ln for ln in self.lines(f, (940, 260, 760, 920)) if ln.get("score", 0) >= 0.50]
+        if not lines:
+            self.last_detail_miss = "detail_panel_empty"
+            return None
+        lines.sort(key=lambda ln: (ln["y"], ln["x"]))
+
+        # 1. 顶部区域识别奇波名字与等级（y < 430）
+        header_lines = [ln for ln in lines if ln["y"] < 430]
+        level_val = None
+        name_cands: list[str] = []
+        for ln in header_lines:
+            txt = ln["text"].replace(" ", "")
+            m_lv = re.search(r"(?:Lv\.?|LV\.?|等级)\s*(\d{1,3})", txt)
+            if m_lv:
+                level_val = int(m_lv.group(1))
+                rem = re.sub(r"(?:Lv\.?|LV\.?|等级)\s*\d{1,3}", "", txt)
+                if rem:
+                    name_cands.append(rem)
+                continue
+            if re.fullmatch(r"\d{1,3}", txt) and ln["x"] >= 1450:
+                level_val = int(txt)
+                continue
+            cleaned = self._clean_pet_name(txt)
+            if cleaned and cleaned not in ("劳作管理", "详情", "属性", "奇波管理"):
+                name_cands.append(cleaned)
+        if level_val is None:
+            # 放宽到全详情区找 Lv.XX
+            for ln in lines:
+                m_lv = re.search(r"(?:Lv\.?|LV\.?)\s*(\d{1,3})", ln["text"].replace(" ", ""))
+                if m_lv:
+                    level_val = int(m_lv.group(1))
+                    break
+        name, size = self._resolve_catalog_name(name_cands, wanted)
+        if not name:
+            self.last_detail_miss = f"name_miss:{name_cands[:3]}"
+            return None
+        if level_val is None:
+            level_val = 1
+
+        # 2. 识别工种行及其评分（1..100）；新版标签为「工种·采矿」
+        job_rows: list[tuple[float, str]] = []
+        for ln in lines:
+            if ln["y"] < 410:
+                continue
+            jn = self._job_label(ln["text"])
+            if jn and ln["x"] < 1420:
+                job_rows.append((ln["y"], jn))
+        job_rows.sort(key=lambda item: item[0])
+
+        scores: dict[str, int] = {}
+        for jy, job_name in job_rows:
+            best_score = None
+            best_dist = 999.0
+            for ln in lines:
+                if ln["x"] < 1420 or abs(ln["y"] - jy) > 38:
+                    continue
+                m_sc = re.search(r"\b(\d{1,3})\b", ln["text"].replace(" ", ""))
+                if not m_sc:
+                    continue
+                val = int(m_sc.group(1))
+                if 1 <= val <= 100 and abs(ln["y"] - jy) < best_dist:
+                    best_dist = abs(ln["y"] - jy)
+                    best_score = val
+            if best_score is not None:
+                scores[job_name] = best_score
+
+        if wanted not in scores:
+            self.last_detail_miss = f"no_wanted({wanted}):jobs={scores},raw={[l['text'] for l in lines[:8]]}"
+            return None
+
+        # 3. 识别每个工种下方的天赋技能与数值
+        talents = self._parse_talents_from_lines(lines, job_rows, wanted)
+
+        self.last_detail_miss = ""
+        return Pet(name, level_val, scores, talents, size)
+
+    KNOWN_JOBS = {"采矿", "照料", "伐木", "采伐", "耕作", "种植", "浇水", "元素", "孵化", "牧场", "投食点", "燃火", "手工", "锻造"}
+
+    @classmethod
+    def _job_label(cls, raw: str) -> str:
+        """「工种·采矿」/「今工种·锻造」/「、工种·锻造」/「采矿」→ 标准工种名；非工种行返回空串。"""
+        txt = re.sub(r"[^一-鿿]", "", str(raw or ""))
+        if "工种" in txt:
+            txt = txt.split("工种", 1)[1]
+        if txt in cls.KNOWN_JOBS:
+            return normalize_job(txt)
+        # 左侧工种图标偶尔被 OCR 连带识成 1 个汉字，且「工种」可能残字（如「种锻造」）
+        if 2 <= len(txt) <= 5:
+            for kj in sorted(cls.KNOWN_JOBS, key=len, reverse=True):
+                if txt.endswith(kj):
+                    return normalize_job(kj)
+        return ""
+
+    @staticmethod
+    def _infer_talent_from_text(job_name: str, seg_text: str, raw_title: str = "") -> tuple[str, float] | None:
+        """从天赋标题+说明文本稳健解析 (技能名, 数值)，支持标题 1 字误识时的说明词兜底。"""
+        text = (seg_text or "").replace(" ", "").replace("特猎", "狩猎")
+        title_clean = re.sub(r"[^一-鿿]", "", (raw_title or "").replace("特猎", "狩猎"))
+        known_talents = (
+            "促进孵化", "狩猎先锋", "狩猎直觉", "种植先锋", "采伐先锋",
+            "采伐直觉", "浇水先锋", "采矿先锋", "采矿直觉", "元素先锋", "小胃口的好帮手",
+        )
+        title = ""
+        for cand in (title_clean, text):
+            for kt in known_talents:
+                if kt in cand:
+                    title = kt
+                    break
+            if title:
+                break
+        if not title:
+            m_elem = re.search(r"([一-鿿]{1,2}元素能手)", title_clean + text)
+            if m_elem:
+                title = m_elem.group(1)
+        if not title and ("小胃口" in text or "饱食" in text or "食物消耗" in text):
+            title = "小胃口的好帮手"
+        if not title:
+            has_interval = ("间隔" in text) or ("缩短" in text and "孵化" not in text)
+            has_bonus = ("额外" in text) or ("产出" in text) or ("概率" in text)
+            if job_name == "采矿":
+                if has_interval:
+                    title = "采矿先锋"
+                elif has_bonus:
+                    title = "采矿直觉"
+            elif job_name == "伐木":
+                if has_interval:
+                    title = "采伐先锋"
+                elif has_bonus:
+                    title = "采伐直觉"
+            elif job_name == "浇水":
+                if has_interval:
+                    title = "浇水先锋"
+            elif job_name == "耕作":
+                if has_interval:
+                    title = "种植先锋"
+            elif job_name == "照料":
+                if "孵化" in text and ("秒" in text or "缩短" in text):
+                    title = "促进孵化"
+                elif ("投食" in text or "狩猎" in text) and has_interval:
+                    title = "狩猎先锋"
+                elif ("投食" in text or "狩猎" in text) and has_bonus:
+                    title = "狩猎直觉"
+            elif job_name == "元素":
+                if "能手" in text or ("祭场" in text and has_bonus):
+                    title = "元素能手"
+                elif "石炉" in text or "加工" in text:
+                    title = "元素先锋"
+        if not title:
+            return None
+
+        if title == "促进孵化":
+            seconds = re.search(r"(900|1350|1800)\s*秒", text)
+            if seconds:
+                return title, float(seconds.group(1))
+        pct = re.search(r"(\d{1,2}(?:\.\d+)?)\s*[%％]", text)
+        if not pct:
+            pct = re.search(r"(?:缩短|提升|增加|降低|减少|[-－—一+＋])\s*(\d{1,2}(?:\.\d+)?)", text)
+        amount = float(pct.group(1)) if pct else 0.0
+        if title == "促进孵化":
+            return title, amount if amount > 0 else 0.0
+        # 游戏内非孵化天赋档位恒为 3%/5%/10%，超过 10.5% 必为误抓（如基础效率或残字），绝不污染 Top-K 剪枝
+        return title, amount if 0 < amount <= 10.5 else 0.0
+
+    @staticmethod
+    def _is_talent_box_line(ln: dict) -> bool:
+        """基础工种效率行左对齐在 x≈1020~1040（照料3行/耕作元素2行/采矿1行）；天赋卡片因左侧图标缩进至 x≥1110。"""
+        if float(ln.get("x", 0)) < 1110.0:
+            return False
+        txt = str(ln.get("text", ""))
+        if ("效率提升" in txt or "时间缩短" in txt) and "派驻" not in txt:
+            return False
+        return True
+
+    def _parse_talents_from_lines(self, lines: list[dict], job_rows: list[tuple[float, str]], wanted: str) -> dict[str, tuple[str, float]]:
+        talents: dict[str, tuple[str, float]] = {}
+        if job_rows:
+            for idx_j, (jy, job_name) in enumerate(job_rows):
+                next_y = job_rows[idx_j + 1][0] if idx_j + 1 < len(job_rows) else 1200.0
+                seg_lines = [ln for ln in lines if jy + 22 < ln["y"] < next_y - 8 and self._is_talent_box_line(ln)]
+                if not seg_lines:
+                    continue
+                seg_text = "".join(ln["text"].replace(" ", "") for ln in seg_lines)
+                parsed = self._infer_talent_from_text(job_name, seg_text)
+                if parsed is not None:
+                    talents[job_name] = parsed
+            return talents
+
+        # 若工种标题行本身在 det 中漏检（如深底低对比），直接从天赋框区域为目标工种提取天赋
+        body_text = "".join(
+            ln["text"].replace(" ", "") for ln in lines
+            if ln["y"] >= 450 and self._is_talent_box_line(ln)
+        )
+        parsed = self._infer_talent_from_text(wanted, body_text)
+        if parsed is not None:
+            talents[wanted] = parsed
+        return talents
+
+    def _rescue_talents(self, f, wanted: str, known_scores: dict[str, int]) -> dict[str, tuple[str, float]]:
+        """当 _detail_fast 已读出名字与评分但漏读天赋时，直接扫天赋区域补齐，不因重读名字/分数失败而丢弃。"""
+        lines = [ln for ln in self.lines(f, (940, 400, 760, 780)) if ln.get("score", 0) >= 0.48]
+        if not lines:
+            return {}
+        lines.sort(key=lambda ln: (ln["y"], ln["x"]))
+        job_rows: list[tuple[float, str]] = []
+        for ln in lines:
+            jn = self._job_label(ln["text"])
+            if jn and ln["x"] < 1420:
+                job_rows.append((ln["y"], jn))
+        job_rows.sort(key=lambda item: item[0])
+        # 若只有单个工种或找不到对应工种行，则允许整段兜底提取 wanted 的天赋
+        if job_rows and not any(jn == wanted for _, jn in job_rows) and len(known_scores) == 1:
+            job_rows = []
+        return self._parse_talents_from_lines(lines, job_rows, wanted)
+
     def detail(self, f, wanted):
-        dark = (f[450:1130,1020:1600].mean(2) < 146).mean(1) > .72
+        self.last_detail_miss = ""
+        pet = self._detail_fast(f, wanted)
+        if pet is None:
+            return self._detail_from_lines(f, wanted)
+        # 快速框读到了名字和分数，但漏读或读出 0% 的天赋时，直接补救天赋区域
+        if wanted not in pet.talents or float(pet.talents[wanted][1] or 0) <= 0:
+            rescued = self._rescue_talents(f, wanted, pet.scores)
+            if wanted in rescued and float(rescued[wanted][1] or 0) > 0:
+                merged_talents = dict(pet.talents)
+                merged_talents.update(rescued)
+                return Pet(pet.name, pet.level, pet.scores, merged_talents, pet.size)
+        return pet
+
+    def _detail_fast(self, f, wanted):
+        dark = (f[450:1130,1020:1600].mean(2) < 155).mean(1) > .65
         idx = np.where(dark)[0]
+        if not idx.size:
+            return None
         rows = [int(np.mean(g))+450 for g in np.split(idx, np.where(np.diff(idx)>1)[0]+1)
-                if 28 <= len(g) <= 53]
+                if 26 <= len(g) <= 58]
         if not rows or len(rows)>3:
             return None
         boxes = [(1200,333,260,51), (1535,338,89,42)]
         for y in rows:
             boxes.extend([(1145,y-20,64,40), (1538,y-20,56,40), (1535,y-21,62,42)])
         name, lv, *parts = self.texts(f, boxes)
-        name = re.sub(r"[^一-鿿]", "", name)
+        name = self._clean_pet_name(name)
         level = re.search(r"\d{1,3}", lv)
         scores = {}
         talents = {}
@@ -165,17 +479,10 @@ class Reader:
             return None
         if not any(a["name"] == name and wanted in a["scores"] for a in self.catalog):
             names = self.texts(f, [(1203,334,w,48) for w in (154,193,225)])
-            valid = {a["name"] for a in self.catalog if wanted in a["scores"]}
-            matches = {re.sub(r"[^一-鿿]", "", v) for v in names} & valid
-            if not matches and name:
-                # OCR sometimes collapses adjacent repeated characters, e.g. 驮驮龙.
-                matches={n for n in valid if re.sub(r"(.)\1",r"\1",n)==name}
-            if not matches and "驮驮龙" in valid and name in {"驶龙","驶驮龙","驶驶龙"}:
-                if any("驮龙" in v for v in names):
-                    matches={"驮驮龙"}
-            if len(matches) != 1:
+            resolved, _sz = self._resolve_catalog_name([name, *names], wanted)
+            if not resolved:
                 return None
-            name = matches.pop()
+            name = resolved
         for i,y in enumerate(rows):
             job, score, check = parts[3*i:3*i+3]
             job = normalize_job(job)
@@ -206,12 +513,10 @@ class Reader:
             if title.startswith("小胃口"):
                 title="小胃口的好帮手"
             desc=(line+extra).replace(" ","")
-            if job=="照料":
-                title=title.replace("特猎","狩猎")
-                if "投食" in desc and "间隔" in desc:
-                    title="狩猎先锋"
-                elif "孵化时间" in desc and "秒" in desc:
-                    title="促进孵化"
+            parsed = self._infer_talent_from_text(job, title + desc, raw_title=title)
+            if parsed is not None:
+                talents[job] = parsed
+                continue
             if title!="小胃口的好帮手" and not re.fullmatch(r"[一-鿿]{4,6}",title):
                 continue
             pct=re.search(r"(\d{1,2}(?:\.\d+)?)[%％]",desc)
@@ -222,11 +527,9 @@ class Reader:
             talents[job]=(title,amount if title=="促进孵化" or 0<amount<=50 else 0)
         if wanted not in scores:
             return None
-        candidates = [a for a in self.catalog if a["name"]==name and scores.keys()<=a["scores"].keys()]
-        if not candidates:
-            return None
+        candidates = [a for a in self.catalog if a["name"] == name]
         sizes = {row["size"] for row in candidates}
-        return Pet(name, int(level[0]), scores, talents, sizes.pop() if len(sizes)==1 else "未知")
+        return Pet(name, int(level[0]), scores, talents, sizes.pop() if len(sizes) == 1 else "未知")
 
 
 def shifted(old, new):
@@ -355,8 +658,34 @@ class Session:
             finally:
                 mouse(4)
 
+    def _dismiss_blocking_popup(self, f):
+        """凌晨 4 点月卡/领奖弹窗遮挡劳作管理页时自动多点关闭，避免报 CountUnconfirmed 中断。"""
+        from automation.perception.popup_guard import dismiss_daily_popups
+        first = [f]
+        def _grab():
+            if first[0] is not None:
+                img = first[0]
+                first[0] = None
+                return img
+            return self.frame(.25)
+        res = dismiss_daily_popups(
+            grab_frame=_grab,
+            click_norm=lambda nx, ny: self.input(int(round(nx * 2560)), int(round(ny * 1440))),
+            clock=time.monotonic,
+            sleep=lambda s: self.stop.wait(s),
+            stop_check=self.stop.is_set,
+            report=lambda msg, _d: self.report("RUNNING", 1, msg),
+            ocr=self.reader.engine,
+        )
+        return self.frame(.45) if res.dismissed else None
+
     def verify(self,f):
         count=self.reader.count(f)
+        if count is None:
+            recovered = self._dismiss_blocking_popup(f)
+            if recovered is not None:
+                f = recovered
+                count = self.reader.count(f)
         if count is None:
             current=self.reader.title(f) or "未识别"
             raise CountUnconfirmed(
@@ -391,6 +720,17 @@ class Session:
 
     def enter(self):
         f=self.frame(.5)
+        # 若用户启动时已在「劳作管理」页，直接核对人数继续
+        if self.reader.count(f) is not None:
+            self.expected=self.verify(f)
+            if self.expected[1]<len(self.slots):
+                raise RuntimeError(f"小屋总容量不足 {len(self.slots)}")
+            return f
+        # 若停在「建筑管理」页，先点右上角返回「家园中枢」
+        if "建筑管理" in (self.reader.title(f) or ""):
+            self.report("RUNNING",0,"当前在建筑管理，先返回家园中枢")
+            self.input(2490,60)
+            f=self.frame(1.5)
         def find_entry(img):
             hit=self.reader.find_text(img,"奇波管理",(2100,1180,460,260))
             if hit is None:
@@ -497,20 +837,97 @@ class Session:
             scrolls=turns=unchanged=0
             self.report("RUNNING",1,f"撤回原派驻，剩余 {self.expected[0]}/{capacity}")
 
+    def _is_filter_open(self, f) -> bool:
+        st = filter_state(f)
+        if st is None:
+            return False
+        if "筛选" in (self.reader.texts(f, [(295, 330, 195, 62)])[0] or ""):
+            return True
+        if self.reader.find_text(f, "筛选", (200, 260, 420, 180)) is not None:
+            return True
+        if self.reader.find_text(f, "重置", (1300, 1080, 420, 160)) is not None:
+            return True
+        return False
+
     def select(self,job):
-        self.verify(self.frame())
-        self.input(777,1363)
-        f=self.frame(.45)
-        if filter_state(f) is None or "筛选" not in self.reader.texts(f,[(295,330,195,62)])[0]:
-            raise RuntimeError("未进入工种筛选")
-        self.input(1512,1165)
-        if filter_state(self.frame(.3))!=set():
-            raise RuntimeError("筛选未重置")
-        self.input(*FILTER[job])
-        if filter_state(self.frame(.3))!={FILTER[job]}:
-            raise RuntimeError("工种选择校验失败："+job)
-        self.input(1910,1168)
-        f=self.frame(.6)
+        cur_f = self.frame()
+        if not self._is_filter_open(cur_f):
+            self.verify(cur_f)
+        # 1. 打开工种筛选弹窗（最多重试 3 次，每次轮询等待动画稳定，避免偶发未响应）
+        f = cur_f
+        opened = self._is_filter_open(f)
+        for attempt in range(3):
+            if opened:
+                break
+            btn_pt = (777, 1363)
+            if attempt >= 1:
+                hit = self.reader.find_text(f, "筛选", (620, 1290, 320, 140))
+                if hit is not None:
+                    btn_pt = (int(hit["x"] + hit["w"] / 2), int(hit["y"] + hit["h"] / 2))
+            self.input(*btn_pt)
+            for wait_s in (0.45, 0.30, 0.30, 0.30):
+                f = self.frame(wait_s)
+                if self._is_filter_open(f):
+                    opened = True
+                    break
+        if not opened:
+            raise RuntimeError("未进入工种筛选（已重试 3 次，请确认当前在劳作管理且筛选按钮未被遮挡）")
+
+        # 2. 仅当当前已有勾选项时点击重置（最多重试 2 次）
+        if filter_state(f) != set():
+            reset_ok = False
+            for _ in range(2):
+                self.input(1512, 1165)
+                for wait_s in (0.30, 0.25, 0.25):
+                    f = self.frame(wait_s)
+                    if filter_state(f) == set():
+                        reset_ok = True
+                        break
+                if reset_ok:
+                    break
+            if not reset_ok:
+                raise RuntimeError("筛选未重置")
+
+        # 3. 勾选目标工种（支持 OCR 自动定位对应勾选框并吸附到 9 个标准框坐标，避免新工种如「锻造」坐标错位）
+        picked_ok = False
+        target_pt = FILTER.get(job)
+        # 对锻造或未命中固定坐标的工种，优先 OCR 查找文字并吸附到最近的勾选框
+        if target_pt is None or job == "锻造":
+            hit = self.reader.find_text(f, job, (780, 450, 1120, 490), min_score=0.50)
+            if hit is not None:
+                hx = float(hit["x"]) + float(hit["w"]) * 0.5
+                hy = float(hit["y"]) + float(hit["h"]) * 0.5
+                target_pt = min(FILTER_BOXES, key=lambda pt: abs(pt[0] - hx) * 0.6 + abs(pt[1] - hy))
+        if target_pt is None:
+            raise RuntimeError("未找到筛选工种：" + job)
+        for attempt in range(3):
+            click_pt = target_pt
+            expected_pt = target_pt
+            if attempt >= 1:
+                hit = self.reader.find_text(f, job, (780, 450, 1120, 490), min_score=0.48)
+                if hit is not None:
+                    hx = float(hit["x"]) + float(hit["w"]) * 0.5
+                    hy = float(hit["y"]) + float(hit["h"]) * 0.5
+                    expected_pt = min(FILTER_BOXES, key=lambda pt: abs(pt[0] - hx) * 0.6 + abs(pt[1] - hy))
+                    click_pt = expected_pt if attempt == 1 else (int(round(hx)), int(round(hy)))
+            self.input(*click_pt)
+            for wait_s in (0.30, 0.25, 0.25):
+                f = self.frame(wait_s)
+                if filter_state(f) == {expected_pt}:
+                    picked_ok = True
+                    break
+            if picked_ok:
+                break
+        if not picked_ok:
+            raise RuntimeError("工种选择校验失败：" + job)
+
+        # 4. 点击确认并等待弹窗关闭回到劳作管理
+        self.input(1910, 1168)
+        f = self.frame(.55)
+        for _ in range(6):
+            if filter_state(f) is None and self.reader.count(f) is not None:
+                break
+            f = self.frame(.25)
         self.verify(f)
         # Re-selecting a filter can restore its previous scroll position.
         # Keep the cursor inside the grid until the game consumes the wheel.
@@ -618,26 +1035,60 @@ class Session:
                 pet=second
         return pet,f
 
-    def scan(self,job,data=None,resume=()):
+    def _record_miss(self,job,row,x,y,f):
+        """把漏识原因与前几张现场帧写入诊断，便于定位「累计记录 0 只」。"""
+        reason=getattr(self.reader,"last_detail_miss","") or "fast_and_lines_none"
+        sink=getattr(self,"miss_log",None)
+        if sink is None:
+            return
+        per_job=[m for m in sink if m.get("job")==job]
+        if len(per_job)>=40:
+            return
+        item={"job":job,"row":row,"x":x,"y":y,"reason":str(reason)[:400]}
+        shot_dir=getattr(self,"miss_dir",None)
+        if shot_dir is not None and len(per_job)<4 and f is not None:
+            try:
+                shot_dir.mkdir(parents=True,exist_ok=True)
+                p=shot_dir/f"{job}_r{row}_x{x}.jpg"
+                cv2.imencode(".jpg",f,[cv2.IMWRITE_JPEG_QUALITY,88])[1].tofile(str(p))
+                item["frame"]=str(p)
+            except Exception as exc:
+                item["frame_error"]=str(exc)
+        sink.append(item)
+        persist=getattr(self,"persist",None)
+        if persist is not None and len(per_job)<6:
+            persist()
+
+    def scan(self,job,data=None,resume=(),on_progress=None):
         cached={(r["row"],r["x"]):r for r in resume}
         shortlist = Shortlist(data,job,self.slots) if data else None
         results=[]
         misses=0
         for page,offset,row in self.pages(job):
             while (y:=round(FIRST_Y+row*STEP-offset))<=LAST_Y:
+                row_items = []
                 for x in COLUMNS:
                     if (row,x) in cached:
-                        results.append(cached[row,x])
+                        rec = cached[row, x]
+                        results.append(rec)
+                        if shortlist is not None and rec.get("pet") is not None:
+                            shortlist.add(rec["pet"])
                         continue
                     pet,f=self.hover(job,x,y)
                     if not pet:
-                        # A missed earlier card invalidates the sorted-score bound.
-                        shortlist = None
+                        # 空格或单张漏识不再销毁 Top-K 剪枝堆栈，避免被迫全表扫完
                         misses+=1
+                        self._record_miss(job,row,x,y,f)
+                        if misses == 1 and not results and getattr(self.reader, "last_detail_miss", ""):
+                            self.report("RUNNING", 2, f"{job} · 详情首卡未识别（{self.reader.last_detail_miss}）")
                         continue
                     results.append(dict(pet=pet,row=row,x=x))
+                    sk, sv = pet.talents.get(job, ("", 0))
+                    row_items.append(f"{pet.name}{pet.scores.get(job, 0)}({_skill_display(sk, float(sv or 0))})")
                     if shortlist is not None:
                         if shortlist.add(pet):
+                            if on_progress is not None:
+                                on_progress(results)
                             if not hasattr(self,"bounds"):
                                 self.bounds={}
                             for role in shortlist.roles:
@@ -646,18 +1097,27 @@ class Session:
                             if shortlist.best:
                                 floor=shortlist.best[-1]-1000000
                                 limit=self.bounds[job,shortlist.roles[0]]-1000000
-                                if job in PIONEER and floor>=PIONEER_PRIORITY:
-                                    floor-=PIONEER_PRIORITY
-                                    limit-=PIONEER_PRIORITY
-                                note=f" · 入选下限 {floor:.4f} ≥ 后排上限 {limit:.4f}"
+                                note=f" · 栈底效率 {floor:.3f}× ≥ 剩余最高可能 {limit:.3f}×"
                             self.report("RUNNING",2,
-                                f"{job} · 已读 {len(results)} 只，{len(shortlist.roles)} 个岗位已满足，跳过后续{note}")
+                                f"{job} · 已扫 {len(results)} 只，{len(shortlist.roles)} 个最优名额已锁满，跳过后续{note}")
                             return results,misses
                         if shortlist.fallback:
                             self.report("RUNNING",2,f"{job} · {shortlist.fallback}，继续完整扫描")
                             shortlist = None
+                if on_progress is not None and results:
+                    on_progress(results)
+                if row_items:
+                    stack_note = ""
+                    if shortlist is not None:
+                        if shortlist.best and len(shortlist.best) >= len(shortlist.roles):
+                            fl = shortlist.best[-1] - 1000000
+                            cl = shortlist.ceiling[shortlist.roles[0], shortlist.previous] - 1000000
+                            stack_note = f" | Top-{len(shortlist.roles)} 栈底 {fl:.3f}× / 当前上限 {cl:.3f}×"
+                        elif shortlist.candidates and shortlist.previous is not None:
+                            stack_note = f" | 需 {len(shortlist.roles)} 名额，当前已扫 {len(shortlist.candidates)} 只（当前分 {shortlist.previous}，满额即自动锁定跳过）"
+                    self.report("RUNNING", 2, f"{job} · 第 {row+1} 行：{'、'.join(row_items)}{stack_note}")
                 row+=1
-            self.report("RUNNING",2,f"{job} · 第 {page+1} 屏，扫描至第 {row} 行，已记录 {len(results)} 只")
+            self.report("RUNNING",2,f"{job} · 第 {page+1} 屏完成，已扫至第 {row} 行，累计记录 {len(results)} 只")
         return results,misses
 
     def apply(self,job,targets):
@@ -759,73 +1219,318 @@ def run(hwnd,catalog,diag,stop,report,preview,fast=True):
     reader=Reader(data)
     diag.mkdir(exist_ok=True,parents=True)
     path=diag/("homestead-"+str(time.time_ns())+".json")
-    log={"fast":fast,"preview":preview,"records":{},"plan":[]}
+    log={"fast":fast,"preview":preview,"records":{},"plan":[],"events":[],"misses":[]}
     def save():
         path.write_text(json.dumps(log,ensure_ascii=False,indent=2,default=asdict),encoding="utf8")
+    _raw_report=report
+    def report(state,step,msg="",*a,**k):
+        # 任务日志只在前端内存里，同步留一份到诊断 JSON，事后可复盘。
+        log["events"].append(f"{time.strftime('%H:%M:%S')} {state} {msg}")
+        if len(log["events"])>600:
+            del log["events"][:100]
+        return _raw_report(state,step,msg,*a,**k)
     save()
     USER32.SetForegroundWindow(hwnd)
-    with ContinuousWindowCapture(hwnd) as cap:
-        s=Session(hwnd,cap,reader,stop,report)
-        s.audit=log.setdefault("station_checks",[])
-        s.trace=log.setdefault("station_events",[])
-        s.persist=save
-        prepare(s,preview,log,save)
-        from homestead_buildings import place
-        places=log["buildings"]
-        jobs=[j for j in JOBS if any(job==j for job,_ in s.slots)]
-        misses=0
-        for job in jobs:
-            records,skipped=s.scan(job,data if fast else None)
-            misses+=skipped
-            log["records"][job]=records
-            save()
-        while getattr(s,"bounds",None):
-            needed=plan(data,log["records"],s.slots,s.bounds)
-            if not needed:
-                break
-            for job in sorted(needed):
-                report("RUNNING",2,f"{job} · 跨工种冲突影响最优分配，从上次停止处补扫")
-                records,_=s.scan(job,resume=log["records"][job])
-                log["records"][job]=records
-                s.bounds={key:v for key,v in s.bounds.items() if key[0]!=job}
-                save()
-        chosen=plan(data,log["records"],s.slots)
-        care=[r for r in chosen if r["job"]=="照料"]
-        if care:
-            log["care"]={role:[r["pet"].name if r["pet"] else None
-                                for r in care if r["role"]==role]
-                         for role in ("牧场","投食点","孵化")}
-            report("RUNNING",3,"照料选人 · "+" · ".join(
-                f"{role} {sum(bool(v) for v in names)}/{len(names)}"
-                for role,names in log["care"].items() if names))
-        log["plan"]=chosen
-        save()
-        for item in chosen:
-            report("RUNNING",3,summary(item))
-        ready=[r for r in chosen if r["pet"]]
-        if not preview:
+    try:
+        with ContinuousWindowCapture(hwnd) as cap:
+            s=Session(hwnd,cap,reader,stop,report)
+            s.audit=log.setdefault("station_checks",[])
+            s.trace=log.setdefault("station_events",[])
+            s.persist=save
+            s.miss_log=log["misses"]
+            s.miss_dir=diag/(path.stem+"_miss")
+            prepare(s,preview,log,save)
+            from homestead_buildings import place
+            places=log["buildings"]
+            jobs=[j for j in JOBS if any(job==j for job,_ in s.slots)]
+            misses=0
             for job in jobs:
-                targets=[r for r in ready if r["job"]==job]
-                if targets:
-                    s.apply(job,targets)
-            s.verify(s.frame())
-            if ready:
-                try:
-                    for role in place(s,places,ready):
-                        log["precise"].append(role)
-                        save()
-                except RuntimeError as exc:
-                    log["station_error"]=str(exc)
+                def _persist_job(partial, _j=job):
+                    log["records"][_j] = partial
                     save()
-                    raise
-        result="预览完成，未改派驻" if preview else "精确派驻完成"
-        from collections import Counter
-        missing=Counter(r["role"] for r in chosen if not r["pet"])
-        if not preview:
-            missing+=Counter(r["role"] for r in ready)-Counter(log["precise"])
-            result=f"已入屋 {len(ready)} 只 · 精确派驻 {len(log['precise'])} 只"
-        absent="、".join(missing.elements())
-        if absent:
-            result+=f" · 缺 {absent}"
-        report("DONE" if not absent else "ERROR",4,
-               f"{result} · {len(chosen)-sum(missing.values())}/{len(chosen)} · 空格或未识别 {misses} · 记录 {path.name}")
+                records,skipped=s.scan(job,data if fast else None,on_progress=_persist_job)
+                misses+=skipped
+                log["records"][job]=records
+                save()
+            while getattr(s,"bounds",None):
+                needed=plan(data,log["records"],s.slots,s.bounds)
+                if not needed:
+                    break
+                for job in sorted(needed):
+                    report("RUNNING",2,f"{job} · 跨工种冲突影响最优分配，从上次停止处补扫")
+                    records,_=s.scan(job,resume=log["records"][job])
+                    log["records"][job]=records
+                    s.bounds={key:v for key,v in s.bounds.items() if key[0]!=job}
+                    save()
+            chosen=plan(data,log["records"],s.slots)
+            care=[r for r in chosen if r["job"]=="照料"]
+            if care:
+                log["care"]={role:[r["pet"].name if r["pet"] else None
+                                    for r in care if r["role"]==role]
+                             for role in ("牧场","投食点","孵化")}
+                report("RUNNING",3,"照料选人 · "+" · ".join(
+                    f"{role} {sum(bool(v) for v in names)}/{len(names)}"
+                    for role,names in log["care"].items() if names))
+            log["plan"]=chosen
+            save()
+            for item in chosen:
+                report("RUNNING",3,summary(item))
+            ready=[r for r in chosen if r["pet"]]
+            if not preview:
+                for job in jobs:
+                    targets=[r for r in ready if r["job"]==job]
+                    if targets:
+                        s.apply(job,targets)
+                s.verify(s.frame())
+                if ready:
+                    try:
+                        for role in place(s,places,ready):
+                            log["precise"].append(role)
+                            save()
+                    except RuntimeError as exc:
+                        log["station_error"]=str(exc)
+                        save()
+                        raise
+            result="已选出最优方案（尚未改动当前派驻）" if preview else "精确派驻完成"
+            from collections import Counter
+            missing=Counter(r["role"] for r in chosen if not r["pet"])
+            if not preview:
+                missing+=Counter(r["role"] for r in ready)-Counter(log["precise"])
+                result=f"已入屋 {len(ready)} 只 · 精确派驻 {len(log['precise'])} 只"
+            absent="、".join(missing.elements())
+            if absent:
+                result+=f" · 缺 {absent}"
+            _write_latest_plan(diag, chosen, s.slots, places, fast=fast, applied=not preview, diag_file=path.name)
+            if preview:
+                report(
+                    "DONE",
+                    4,
+                    f"已选出 {len(ready)}/{len(chosen)} 只最优奇波（未改动当前派驻），请核对清单后决定是否一键派入"
+                    + (f" · 缺 {absent}" if absent else ""),
+                )
+            else:
+                report(
+                    "DONE" if not absent else "ERROR",
+                    4,
+                    f"{result} · {len(chosen)-sum(missing.values())}/{len(chosen)} · 空格或未识别 {misses} · 记录 {path.name}",
+                )
+    except Exception as exc:
+        log["error"]=str(exc)
+        save()
+        raise
+
+
+def _skill_display(skill: str, pct: float) -> str:
+    if not skill:
+        return "无专属技能"
+    lv = skill_level(skill, pct)
+    prefix = f"{lv}级 · " if lv > 0 else ""
+    if skill == "促进孵化" and pct > 50:
+        return f"{prefix}{skill} -{pct:g}秒"
+    if pct:
+        return f"{prefix}{skill} {pct:g}%"
+    return f"{prefix}{skill}"
+
+
+def _write_latest_plan(diag, chosen, slots, places, *, fast: bool, applied: bool, diag_file: str) -> None:
+    from datetime import datetime
+
+    items = []
+    for idx, item in enumerate(chosen, start=1):
+        pet = item.get("pet")
+        job = str(item.get("job") or "")
+        role = str(item.get("role") or job)
+        label = job if role == job else f"{job}·{role}"
+        if pet is None:
+            items.append({
+                "index": idx,
+                "job": job,
+                "role": role,
+                "label": label,
+                "missing": True,
+                "name": "",
+                "level": 0,
+                "score": 0,
+                "skillName": "",
+                "skillValue": 0,
+                "skillText": "缺符合条件的个体",
+                "rate": 0.0,
+                "size": "",
+            })
+            continue
+        skill, pct = pet.talents.get(job, ("", 0))
+        score_val = int(pet.scores.get(job, 0))
+        items.append({
+            "index": idx,
+            "job": job,
+            "role": role,
+            "label": label,
+            "missing": False,
+            "name": pet.name,
+            "level": int(pet.level),
+            "score": score_val,
+            "skillName": skill,
+            "skillValue": float(pct or 0),
+            "skillText": _skill_display(skill, float(pct or 0)),
+            "rate": round(float(item.get("rate") or 0.0), 3),
+            "size": str(pet.size or ""),
+            "scores": {str(k): int(v) for k, v in pet.scores.items()},
+            "talents": {str(k): [str(v[0]), float(v[1])] for k, v in pet.talents.items()},
+        })
+
+    payload = {
+        "generatedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "fast": bool(fast),
+        "applied": bool(applied),
+        "totalSlots": len(chosen),
+        "selectedCount": sum(1 for x in items if not x["missing"]),
+        "diagFile": diag_file,
+        "slots": slots,
+        "buildings": places,
+        "items": items,
+    }
+    latest_path = diag / "homestead_latest_plan.json"
+    latest_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _match_saved_target(pet: Pet, job: str, targets: list[dict]) -> dict | None:
+    """优先按 (品种, 等级, 评分, 技能) 精确匹配已选奇波；其次放宽到 (品种, 等级, 评分)。"""
+    p_score = int(pet.scores.get(job, 0))
+    p_skill, p_val = pet.talents.get(job, ("", 0))
+    for t in targets:
+        if (
+            pet.name == t["name"]
+            and int(pet.level) == int(t["level"])
+            and p_score == int(t["score"])
+            and str(p_skill) == str(t.get("skillName") or "")
+            and abs(float(p_val or 0) - float(t.get("skillValue") or 0)) < 0.01
+        ):
+            return t
+    for t in targets:
+        if pet.name == t["name"] and int(pet.level) == int(t["level"]) and p_score == int(t["score"]):
+            return t
+    return None
+
+
+def _apply_targets_by_scan(s: Session, job: str, targets: list[dict]) -> list[dict]:
+    """清空小屋后按工种扫描列表，直接定位并派入用户已确认的奇波清单。"""
+    pending = list(targets)
+    applied_records: list[dict] = []
+    for _page, offset, row in s.pages(job):
+        while (y := round(FIRST_Y + row * STEP - offset)) <= LAST_Y:
+            for x in COLUMNS:
+                if not pending:
+                    return applied_records
+                pet, f = s.hover(job, x, y)
+                if not pet:
+                    continue
+                matched = _match_saved_target(pet, job, pending)
+                if matched is None:
+                    continue
+                s.verify(f)
+                # 若该奇波已被勾选（左上角有减号），跳过避免误撤回
+                badge = f[y - 87 : y - 39, x - 102 : x - 53]
+                gray = cv2.cvtColor(badge, cv2.COLOR_BGR2GRAY)
+                already_used = False
+                for line in range(10, gray.shape[0] - 10):
+                    if (
+                        gray[line, 16:32].mean() < 105
+                        and gray[line - 8, 16:32].mean() > 210
+                        and gray[line + 8, 16:32].mean() > 210
+                    ):
+                        already_used = True
+                        break
+                if already_used:
+                    continue
+                s.input(x, y)
+                s.transition(1)
+                pending.remove(matched)
+                rec = {"job": job, "role": matched["role"], "pet": pet, "rate": matched.get("rate", 0.0)}
+                applied_records.append(rec)
+                s.report("RUNNING", 3, f"已派入 {s.expected[0]} · {summary(rec)}")
+            row += 1
+        if not pending:
+            return applied_records
+    return applied_records
+
+
+def apply_saved(hwnd, catalog, diag, stop, report):
+    """按用户已确认的 homestead_latest_plan.json 执行一键派入：
+    进入劳作管理 -> 全部撤回原有奇波至 0/N -> 按工种将已选最优奇波全部加入右侧劳作管理手册 -> 结束。
+    """
+    from resource_updater import ContinuousWindowCapture, USER32, _proc_name, GAME_EXES
+
+    if not hwnd or _proc_name(hwnd) not in GAME_EXES:
+        raise RuntimeError("请先绑定蓝色星原游戏窗口")
+    latest_path = diag / "homestead_latest_plan.json"
+    if not latest_path.is_file():
+        raise RuntimeError("还没有已选出的派驻方案，请先点击「扫描并选出最优奇波」")
+    saved = json.loads(latest_path.read_text(encoding="utf-8-sig"))
+    items = [it for it in (saved.get("items") or []) if not it.get("missing") and it.get("name")]
+    if not items:
+        raise RuntimeError("已选方案里没有可派入的奇波，请先重新扫描选出")
+
+    cv2.setNumThreads(2)
+    data = json.loads(catalog.read_text(encoding="utf-8-sig"))
+    report("PREFLIGHT", 0, f"读取已选方案（共 {len(items)} 只），准备清空原派驻并全部派入劳作管理手册")
+    reader = Reader(data)
+    diag.mkdir(exist_ok=True, parents=True)
+    path = diag / ("homestead-apply-" + str(time.time_ns()) + ".json")
+    log = {"mode": "apply_saved", "source": saved.get("diagFile"), "applied": [], "events": []}
+
+    def save():
+        path.write_text(json.dumps(log, ensure_ascii=False, indent=2, default=asdict), encoding="utf8")
+
+    _raw_report = report
+    def report(state, step, msg="", *a, **k):
+        log["events"].append(f"{time.strftime('%H:%M:%S')} {state} {msg}")
+        if len(log["events"]) > 600:
+            del log["events"][:100]
+        return _raw_report(state, step, msg, *a, **k)
+
+    save()
+    USER32.SetForegroundWindow(hwnd)
+    try:
+        with ContinuousWindowCapture(hwnd) as cap:
+            s = Session(hwnd, cap, reader, stop, report)
+            s.slots = []
+            s.persist = save
+            f = s.enter()
+            log["initial"] = s.expected
+            save()
+            try:
+                count = clear_verified(s, f)
+            except RuntimeError as exc:
+                log.update(last_count=s.expected, withdraw_error=str(exc))
+                save()
+                raise
+            if count[0] != 0:
+                raise RuntimeError(f"劳作管理手册未完全清空（当前 {count[0]}/{count[1]}），停止派入")
+            log["cleared"] = count
+            save()
+            report("RUNNING", 1, f"已全部撤回清空 0/{count[1]}，开始将 {len(items)} 只最优奇波加入劳作管理手册")
+
+            jobs = [j for j in JOBS if any(it["job"] == j for it in items)]
+            ready: list[dict] = []
+            for job in jobs:
+                targets = [it for it in items if it["job"] == job]
+                report("RUNNING", 2, f"{job} · 正在查找并加入已选的 {len(targets)} 只奇波")
+                got = _apply_targets_by_scan(s, job, targets)
+                ready.extend(got)
+                log["applied"].extend(got)
+                save()
+            final_count = s.verify(s.frame())
+            log["final_count"] = final_count
+            save()
+
+            saved["applied"] = True
+            latest_path.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+            not_found = len(items) - len(ready)
+            msg = f"一键派入完成：已全部撤回并派入 {len(ready)}/{len(items)} 只最优奇波至劳作管理手册（当前 {final_count[0]}/{final_count[1]}）"
+            if not_found > 0:
+                msg += f"（有 {not_found} 只未在列表复找到，建议重新选出）"
+            report("DONE" if not_found == 0 else "ERROR", 4, msg)
+    except Exception as exc:
+        log["error"] = str(exc)
+        save()
+        raise

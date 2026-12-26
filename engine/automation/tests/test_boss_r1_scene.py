@@ -159,6 +159,228 @@ def test_thundercloud_hover_recheck(clock, case, expected):
     assert (progress.pending_event is None) == (case in ("settled", "near"))
 
 
+def test_thundercloud_preserves_full_8s_hover_climb_and_skips_overshot_micro_taps(clock):
+    """Regression for 雷雷云 height_action_failed:
+    1) Overshooting a non-critical 0.2s moving timer micro-tap must not abort the preset.
+    2) The calibrated 8.0s hover cliff climb must hold SPACE for the full 8.0s (not capped at 5.5s).
+    """
+    target = boss.BossTargetCatalog().resolve("雷雷云")
+    data, key = boss.load_preset_for(target)
+    plan = boss.from_preset(data, key=key, region=target.region)
+    progress = RouteProgress(plan)
+    backend = FakeBackend()
+    flight = FlightController(
+        plan, backend=backend, clock=clock, lap=progress.lap, preset_recheck=True,
+        scene_verifier=SimpleNamespace(available=True, verify=lambda *_a, **_kw: ("verified", "scene_verified", "")),
+    )
+
+    # 1. Flying past non-critical micro-taps #0..#4 (arc_s 11.56..15.76) skips them cleanly without failure
+    progress.s = 16.0
+    flight.tick(clock(), SimpleNamespace(seq=1), progress, seq=1)
+    assert not flight.failures(), f"overshot non-critical micro-taps must not fail: {flight.failures()}"
+    for rec in flight.records[:4]:
+        assert rec.status == "skipped"
+
+    # 2. The critical 8.0s hover climb (#5) MUST NOT be truncated to 5.5s by max_spiral_climb_sec
+    hover_rec = flight.records[-1]
+    assert hover_rec.mode == "hover" and hover_rec.duration == 8.0
+    progress.set_global_edge(10)
+    progress.pending_event = hover_rec.base_action_ids[0]
+    flight.tick(clock(), SimpleNamespace(seq=2), progress, seq=2)
+    assert hover_rec.duration == 8.0, f"calibrated hover climb duration was truncated to {hover_rec.duration}s"
+    assert hover_rec.status == "executing"
+
+    # At 6.0s (> 5.5s), SPACE must STILL be held (not finished early!)
+    clock.advance(6.0)
+    flight.tick(clock(), SimpleNamespace(seq=3), progress, seq=3)
+    assert hover_rec.status == "executing"
+    assert not backend.keyguard.empty
+
+    # At 8.05s, full calibrated climb completes cleanly
+    clock.advance(2.05)
+    flight.tick(clock(), SimpleNamespace(seq=4), progress, seq=4)
+    assert hover_rec.status == "verified"
+    assert backend.keyguard.empty
+
+
+def test_thundercloud_completed_8s_climb_continues_despite_vertical_offset_pitch_mismatch(clock):
+    """Regression for real log boss-ui-1798217465486:
+    After holding SPACE for the full calibrated 8.0s hover climb right on the route,
+    a camera-pitch vertical_offset=-85.567 scene mismatch must NOT abort the approach.
+    """
+    target = boss.BossTargetCatalog().resolve("雷雷云")
+    data, key = boss.load_preset_for(target)
+    plan = boss.from_preset(data, key=key, region=target.region)
+    progress = RouteProgress(plan)
+    backend = FakeBackend()
+    calls = [0]
+
+    def verify(rec, before=None, after=None):
+        calls[0] += 1
+        if calls[0] <= 2:
+            return "insufficient_evidence", "insufficient_landmarks:not_enough_ratio_matches", "live_scene_not_matchable"
+        return "failed", "altitude_mismatch", "vertical_offset=-85.567"
+
+    flight = FlightController(
+        plan,
+        backend=backend,
+        clock=clock,
+        preset_recheck=True,
+        accept_timed_preset_mismatch=True,
+        scene_verifier=SimpleNamespace(available=True, verify=verify),
+    )
+    hover_rec = next(r for r in flight.records if r.mode == "hover")
+    for earlier in flight.records:
+        if earlier is hover_rec:
+            break
+        earlier.status = "verified"
+        for base in earlier.base_action_ids:
+            progress.resolve_action(base)
+
+    progress.set_global_edge(10)
+    progress.pending_event = hover_rec.base_action_ids[0]
+    world = (-309.20257, 82.14614)
+
+    def tick(seq, dt):
+        clock.advance(dt)
+        progress.update(world, clock(), frame_seq=seq)
+        flight.tick(clock(), SimpleNamespace(seq=seq), progress, seq=seq)
+
+    tick(1, 0.0)
+    tick(2, 8.0)   # full 8.0s SPACE hold finishes -> recheck #1 insufficient_landmarks
+    tick(3, 0.45)  # recheck #2 insufficient_landmarks
+    tick(4, 0.45)  # recheck #3 returns vertical_offset=-85.567 -> accepted as timed_climb_near_route!
+
+    assert not flight.failures()
+    assert hover_rec.status == "executed_unverified"
+    assert hover_rec.evidence == "timed_climb_near_route"
+    assert "vertical_offset=-85.567" in hover_rec.reason
+    assert progress.pending_event is None
+    assert backend.keyguard.empty
+
+
+def test_thundercloud_completed_8s_climb_allows_flying_mount_braking_coast(clock):
+    """Regression for real log boss-ui-1798220080764:
+    Flying mount braking inertia during the 8.0s hover climb carries the player ~6.5m west along
+    the route corridor toward pt[47..48]; timed_climb_near_route must still accept and continue.
+    """
+    target = boss.BossTargetCatalog().resolve("雷雷云")
+    data, key = boss.load_preset_for(target)
+    plan = boss.from_preset(data, key=key, region=target.region)
+    progress = RouteProgress(plan)
+    backend = FakeBackend()
+
+    flight = FlightController(
+        plan,
+        backend=backend,
+        clock=clock,
+        preset_recheck=True,
+        accept_timed_preset_mismatch=True,
+        scene_verifier=SimpleNamespace(
+            available=True,
+            verify=lambda rec, before=None, after=None: (
+                "insufficient_evidence",
+                "insufficient_landmarks:not_enough_ratio_matches",
+                "live_scene_not_matchable",
+            ),
+        ),
+    )
+    hover_rec = next(r for r in flight.records if r.mode == "hover")
+    for earlier in flight.records:
+        if earlier is hover_rec:
+            break
+        earlier.status = "verified"
+        for base in earlier.base_action_ids:
+            progress.resolve_action(base)
+
+    progress.set_global_edge(46)
+    progress.pending_event = hover_rec.base_action_ids[0]
+    # Player coasted ~6.6m west from pt[45]=(-308.9, 83.9) toward pt[48]=(-316.5, 86.2) during hover braking
+    coasted_world = (-315.4, 85.2)
+
+    def tick(seq, dt):
+        clock.advance(dt)
+        progress.update(coasted_world, clock(), frame_seq=seq)
+        flight.tick(clock(), SimpleNamespace(seq=seq), progress, seq=seq)
+
+    tick(1, 0.0)
+    tick(2, 8.0)
+    tick(3, 0.45)
+    tick(4, 0.45)
+
+    assert not flight.failures()
+    assert hover_rec.status == "executed_unverified"
+    assert hover_rec.evidence == "timed_climb_near_route"
+    assert progress.pending_event is None
+    assert backend.keyguard.empty
+
+
+def test_thundercloud_hover_completion_advances_past_jitter_cluster(clock):
+    """Regression for real log boss-ui-1798225396063:
+    After the 8.0s hover climb (samples 10..45) finishes while local_edge was inside the
+    stationary noise cluster (e.g. edge 21, len=0.000), progress MUST advance past sample 45
+    so the mount locks onto edge 46 heading west toward 雷雷云 instead of orbiting edge 21.
+    """
+    target = boss.BossTargetCatalog().resolve("雷雷云")
+    data, key = boss.load_preset_for(target)
+    plan = boss.from_preset(data, key=key, region=target.region)
+    progress = RouteProgress(plan)
+    backend = FakeBackend()
+    flight = FlightController(
+        plan,
+        backend=backend,
+        clock=clock,
+        preset_recheck=True,
+        accept_timed_preset_mismatch=True,
+        scene_verifier=SimpleNamespace(
+            available=True,
+            verify=lambda rec, before=None, after=None: (
+                "insufficient_evidence",
+                "insufficient_landmarks:too_few_inliers",
+                "live_scene_not_matchable",
+            ),
+        ),
+    )
+    hover_rec = next(r for r in flight.records if r.mode == "hover")
+    for earlier in flight.records:
+        if earlier is hover_rec:
+            break
+        earlier.status = "verified"
+        for base in earlier.base_action_ids:
+            progress.resolve_action(base)
+
+    # Exact state from boss-ui-1798225396063: stuck on zero-length edge 21 inside hover cluster 10..45
+    progress.set_global_edge(21)
+    progress.pending_event = hover_rec.base_action_ids[0]
+    world_after_climb = (-312.3759530069033, 85.13842546055292)
+
+    def tick(seq, dt):
+        clock.advance(dt)
+        progress.update(world_after_climb, clock(), requested_motion=True, frame_seq=seq)
+        flight.tick(clock(), SimpleNamespace(seq=seq), progress, seq=seq)
+
+    tick(1, 0.0)
+    tick(2, 8.0)
+    tick(3, 0.45)
+    tick(4, 0.45)
+
+    assert not flight.failures()
+    assert progress.pending_event is None
+    assert progress.local_edge >= 45, f"hover completion failed to skip jitter cluster: edge={progress.local_edge}"
+
+    # Next frame after hover finishes MUST project cleanly onto edge 46 heading west toward the boss
+    clock.advance(0.1)
+    res = progress.update(world_after_climb, clock(), requested_motion=True, frame_seq=5)
+    assert res.edge == 46
+    assert res.cross_track < 0.6
+    la = progress.lookahead_world(4.2)
+    assert la[0] < world_after_climb[0] - 2.0, f"lookahead aimed backwards ({la}) instead of west toward boss"
+    assert not progress.stalled()
+
+
+
+
+
 @pytest.mark.parametrize("auto_loot", [True, False])
 def test_boss_real_config_lock_cast_and_loot(clock, auto_loot):
     from threading import Event

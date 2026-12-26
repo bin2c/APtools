@@ -299,13 +299,15 @@ def _star_hook(hub, star, interrupts, clock, notify, *, locator=None, route_ref=
             return
         if star is None:
             return
+        ref = route_ref or {}
+        pose = resolve_star_pose(ctx, locator, ref.get("region", ""))
         try:
+            detection = star.scan(frame.image, ts=clock(), seq=frame.seq, frame_ts=frame.ts, pose=pose)
+        except TypeError:
             detection = star.scan(frame.image, ts=clock(), seq=frame.seq, frame_ts=frame.ts)
         except Exception:
             return
         if detection.triggered and interrupts.triggering_now() is None:
-            ref = route_ref or {}
-            pose = resolve_star_pose(ctx, locator, ref.get("region", ""))
             peaks = list(getattr(detection, "peaks", ()) or ()) or [(detection.score or 0.0, detection.full_x, detection.full_y)]
             for slot_i, (p_score, px, py) in enumerate(peaks, 1):
                 rid = ref.get("id", "") if slot_i == 1 else f"shiny:{slot_i}:{ref.get('id', '')}"
@@ -868,8 +870,8 @@ def main(argv: list[str] | None = None) -> int:
                     if stop_event.is_set() or interrupts.triggering_now() is not None:
                         continue
                     hfsm = getattr(task, "hfsm", None)
-                    cur_state = getattr(hfsm, "current_state", None)
-                    if cur_state and cur_state not in active_states:
+                    cur_state = getattr(hfsm, "current_state", None) or getattr(hfsm, "current", None)
+                    if cur_state not in active_states:
                         continue
                     try:
                         backend.tap_key(slots[idx])

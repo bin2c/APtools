@@ -174,7 +174,7 @@ def launch(*, verify_once=False):
                         if progress.migrated:
                             record("已沿用旧版施放进度，从 F 开始补查全评分候选")
                         progress.save()
-                record("等待游戏窗口 · 请切回汐变圜影 III")
+                record("等待游戏窗口 · 请切回塑流圆影 III")
                 if verify_once:
                     focus_single_game()
                 game_window = wait_for_game(timeout=None, cancelled=cancelled)

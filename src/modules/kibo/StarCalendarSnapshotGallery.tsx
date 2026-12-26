@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderCog, FolderOpen, Images, Maximize2, RefreshCw, RotateCcw, X } from "lucide-react";
+import { FolderCog, FolderOpen, Images, Maximize2, RefreshCw, RotateCcw, ShieldAlert, X } from "lucide-react";
 import { starSnapshotBridge } from "@/services/starSnapshotBridge";
 import { useAppStore } from "@/stores/useAppStore";
 import type { StarCalendarSnapshot, StarSnapshotDirInfo } from "@/types/app";
@@ -37,6 +37,8 @@ export function StarCalendarSnapshotGallery({
   const [dirInfo, setDirInfo] = useState<StarSnapshotDirInfo | null>(null);
   const [pickingDir, setPickingDir] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<"all" | StarSnapshotSourceKind>("all");
+  const [fpCount, setFpCount] = useState<number>(0);
+  const [reportingId, setReportingId] = useState<number | null>(null);
 
   const counts = useMemo(() => {
     let route = 0;
@@ -57,6 +59,9 @@ export function StarCalendarSnapshotGallery({
   useEffect(() => {
     void starSnapshotBridge.getStarSnapshotDir().then((info) => {
       if (info) setDirInfo(info);
+    }).catch(() => {});
+    void starSnapshotBridge.getFalsePositiveSummary().then((summary) => {
+      setFpCount(summary.count);
     }).catch(() => {});
   }, []);
 
@@ -135,6 +140,37 @@ export function StarCalendarSnapshotGallery({
     }
   };
 
+  const handleReportFalsePositive = async (snap: StarCalendarSnapshot) => {
+    setReportingId(snap.id);
+    try {
+      const res = await starSnapshotBridge.reportFalsePositive(snap.id);
+      setFpCount(res.ruleCount);
+      if (modal?.id === snap.id) setModal(null);
+      const scopes = [
+        "同类画面特征",
+        res.reinforcedMapZone ? "该地图区域" : null,
+        res.reinforcedScreenZone ? "该屏幕位置" : null,
+      ].filter(Boolean).join(" + ");
+      notify(`已标记误报并强化识别（${scopes}，已学习 ${res.ruleCount} 条规则）`);
+      onRefresh();
+    } catch (err) {
+      notify(`标记误报失败：${String(err)}`);
+    } finally {
+      setReportingId(null);
+    }
+  };
+
+  const handleClearFalsePositives = async () => {
+    if (!window.confirm("清空全部已学习的误报强化规则？")) return;
+    try {
+      await starSnapshotBridge.clearFalsePositives();
+      setFpCount(0);
+      notify("已清空误报强化规则");
+    } catch (err) {
+      notify(`清空失败：${String(err)}`);
+    }
+  };
+
   return (
     <div className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel)] shadow-[var(--shadow-card)] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -146,6 +182,20 @@ export function StarCalendarSnapshotGallery({
           <span className="text-[12px] text-[var(--text-muted)]">
             {snapshots.length > 0 ? `共 ${snapshots.length} 张` : "暂无"}
           </span>
+          {fpCount > 0 && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--warning)]/40 bg-[var(--warning-soft)] text-[11px] font-semibold text-[var(--warning)]">
+              <ShieldAlert size={11} />
+              已强化 {fpCount} 条误报
+              <button
+                type="button"
+                onClick={() => void handleClearFalsePositives()}
+                className="ml-0.5 underline opacity-80 hover:opacity-100 cursor-pointer"
+                title="清空已学习的误报规则"
+              >
+                清空
+              </button>
+            </span>
+          )}
           {snapshots.length > 0 && (
             <div className="ml-1 inline-flex items-center gap-1">
               {(
@@ -227,15 +277,18 @@ export function StarCalendarSnapshotGallery({
             const url = dataUrls[snap.id];
             const meta = formatStarSnapshotNote(snap.routeName);
             const isShiny = meta.kind === "shiny";
+            const isReporting = reportingId === snap.id;
             return (
-              <button
+              <div
                 key={snap.id}
-                type="button"
-                onClick={() => url && setModal(snap)}
-                title="点击放大查看"
-                className="group w-[224px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-left hover:border-[var(--star-border)] transition-colors cursor-pointer"
+                className="group w-[224px] shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] overflow-hidden text-left hover:border-[var(--star-border)] transition-colors flex flex-col"
               >
-                <div className="relative w-full h-[118px] bg-[#101622] flex items-center justify-center overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => url && setModal(snap)}
+                  title="点击放大查看"
+                  className="relative w-full h-[118px] bg-[#101622] flex items-center justify-center overflow-hidden cursor-pointer"
+                >
                   {url ? (
                     <img src={url} alt={`${regionLabel(snap.region)} 星彩地图快照`} className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform" />
                   ) : (
@@ -261,16 +314,28 @@ export function StarCalendarSnapshotGallery({
                       <Maximize2 size={13} />
                     </span>
                   )}
-                </div>
-                <div className="px-2.5 py-2">
-                  <div className="text-[12px] font-medium text-[var(--text-primary)] truncate" title={meta.note}>
-                    {meta.note}
+                </button>
+                <div className="px-2.5 py-2 flex items-end justify-between gap-1.5">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-medium text-[var(--text-primary)] truncate" title={meta.note}>
+                      {meta.note}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular">
+                      {displayTime(snap.createdAt)}
+                    </div>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular">
-                    保存时间：{displayTime(snap.createdAt)}
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isReporting}
+                    onClick={() => void handleReportFalsePositive(snap)}
+                    title="标记为误报：删除此条记录并加入负样本强化该区域与同类画面识别"
+                    className="shrink-0 h-6.5 px-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger-soft,rgba(239,68,68,0.08))] text-[11px] font-semibold text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    <ShieldAlert size={11} />
+                    {isReporting ? "处理中" : "误报"}
+                  </button>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -290,8 +355,19 @@ export function StarCalendarSnapshotGallery({
               alt={`${regionLabel(modal.region)} 星彩地图快照`}
               className="max-w-[92vw] max-h-[82vh] rounded-xl shadow-2xl border border-white/20 object-contain"
             />
-            <div className="text-[12.5px] text-[#E2E8F0] bg-black/55 px-3 py-1 rounded-full">
-              {modal.gameDay} · {formatStarSnapshotNote(modal.routeName).note} · {regionLabel(modal.region)} · 发现 {modal.markerCount} 处星彩 · 保存于 {displayTime(modal.createdAt)}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="text-[12.5px] text-[#E2E8F0] bg-black/55 px-3 py-1 rounded-full">
+                {modal.gameDay} · {formatStarSnapshotNote(modal.routeName).note} · {regionLabel(modal.region)} · 发现 {modal.markerCount} 处星彩 · 保存于 {displayTime(modal.createdAt)}
+              </div>
+              <button
+                type="button"
+                disabled={reportingId === modal.id}
+                onClick={() => void handleReportFalsePositive(modal)}
+                className="h-8 px-3.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 shadow-lg cursor-pointer disabled:opacity-50"
+              >
+                <ShieldAlert size={14} />
+                {reportingId === modal.id ? "正在强化..." : "标记误报并强化识别"}
+              </button>
             </div>
             <button
               type="button"

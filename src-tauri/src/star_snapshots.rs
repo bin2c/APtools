@@ -6,6 +6,7 @@ use crate::AppState;
 use base64::Engine as _;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 fn default_snapshot_root(state: &AppState) -> PathBuf {
@@ -106,6 +107,23 @@ pub fn restore_star_map_markers(
         .map_err(|e| e.to_string())?;
     let _ = app.emit("star-map-markers-updated", serde_json::json!({ "restored": restored }));
     Ok(restored)
+}
+
+#[tauri::command]
+pub fn get_star_auto_record(state: State<'_, AppState>) -> bool {
+    state.star_auto_record.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+pub fn set_star_auto_record(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    state.db.set_star_auto_record(enabled).map_err(|e| e.to_string())?;
+    state.star_auto_record.store(enabled, Ordering::Relaxed);
+    let _ = app.emit("star-auto-record-changed", serde_json::json!({ "enabled": enabled }));
+    Ok(enabled)
 }
 
 #[tauri::command]
@@ -211,6 +229,209 @@ pub fn open_star_snapshots_dir(state: State<'_, AppState>) -> Result<String, Str
     Ok(dir.to_string_lossy().to_string())
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarFalsePositiveRule {
+    pub id: String,
+    pub created_at: String,
+    pub game_day: String,
+    pub region: String,
+    pub map_x: Option<f64>,
+    pub map_y: Option<f64>,
+    pub nx: Option<f64>,
+    pub ny: Option<f64>,
+    pub patch_file: String,
+    pub source_file: String,
+    pub route_name: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StarFalsePositiveStore {
+    pub version: u32,
+    pub rules: Vec<StarFalsePositiveRule>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarFalsePositiveSummary {
+    pub count: usize,
+    pub regions: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StarFalsePositiveReportResult {
+    pub rule_count: usize,
+    pub removed_snapshot_id: i64,
+    pub game_day: String,
+    pub region: String,
+    pub reinforced_map_zone: bool,
+    pub reinforced_screen_zone: bool,
+}
+
+fn false_positive_root(state: &AppState) -> PathBuf {
+    state.data_dir.join("star_false_positives")
+}
+
+fn load_false_positive_store(root: &Path) -> StarFalsePositiveStore {
+    let idx = root.join("index.json");
+    if let Ok(raw) = std::fs::read_to_string(&idx) {
+        let trimmed = raw.trim_start_matches('\u{feff}');
+        if let Ok(store) = serde_json::from_str::<StarFalsePositiveStore>(trimmed) {
+            return store;
+        }
+    }
+    StarFalsePositiveStore { version: 1, rules: Vec::new() }
+}
+
+fn save_false_positive_store(root: &Path, store: &StarFalsePositiveStore) -> Result<(), String> {
+    std::fs::create_dir_all(root).map_err(|e| format!("创建误报强化目录失败: {e}"))?;
+    let body = serde_json::to_string_pretty(store).map_err(|e| format!("序列化误报规则失败: {e}"))?;
+    std::fs::write(root.join("index.json"), body.as_bytes())
+        .map_err(|e| format!("写入误报强化规则失败: {e}"))
+}
+
+#[tauri::command]
+pub fn get_star_false_positive_summary(
+    state: State<'_, AppState>,
+) -> Result<StarFalsePositiveSummary, String> {
+    let store = load_false_positive_store(&false_positive_root(&state));
+    let mut regions: Vec<String> = store
+        .rules
+        .iter()
+        .map(|r| r.region.clone())
+        .filter(|r| !r.is_empty())
+        .collect();
+    regions.sort();
+    regions.dedup();
+    Ok(StarFalsePositiveSummary { count: store.rules.len(), regions })
+}
+
+#[tauri::command]
+pub fn clear_star_false_positives(state: State<'_, AppState>) -> Result<u32, String> {
+    let root = false_positive_root(&state);
+    let store = load_false_positive_store(&root);
+    let prev = store.rules.len() as u32;
+    let patches_dir = root.join("patches");
+    if patches_dir.is_dir() {
+        let _ = std::fs::remove_dir_all(&patches_dir);
+    }
+    save_false_positive_store(&root, &StarFalsePositiveStore { version: 1, rules: Vec::new() })?;
+    Ok(prev)
+}
+
+#[tauri::command]
+pub fn report_star_false_positive(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    snapshot_id: i64,
+) -> Result<StarFalsePositiveReportResult, String> {
+    let uid = state.db.get_active_uid();
+    let deleted = state
+        .db
+        .delete_star_calendar_snapshot_and_linked_for_uid(&uid, snapshot_id)
+        .map_err(|e| format!("删除误报快照失败: {e}"))?;
+    let Some((snap, db_map_pos, new_day_count)) = deleted else {
+        return Err("未找到对应的星彩快照记录".into());
+    };
+
+    let fp_root = false_positive_root(&state);
+    let patches_dir = fp_root.join("patches");
+    std::fs::create_dir_all(&patches_dir).map_err(|e| format!("创建负样本目录失败: {e}"))?;
+
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let rule_id = format!("fp_{}_{}", snap.id, now_ms);
+
+    // Resolve snapshot path safely and inspect optional companion .meta.json & .raw.png
+    let primary = snapshot_root(&state);
+    let fallback = default_snapshot_root(&state);
+    let canonical = resolve_snapshot_path(&primary, &snap.file_path)
+        .or_else(|_| resolve_snapshot_path(&fallback, &snap.file_path))
+        .ok();
+
+    let mut map_x = db_map_pos.map(|p| p.0);
+    let mut map_y = db_map_pos.map(|p| p.1);
+    let mut nx: Option<f64> = None;
+    let mut ny: Option<f64> = None;
+    let mut patch_rel = String::new();
+    let mut source_name = Path::new(&snap.file_path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
+
+    if let Some(ref src_path) = canonical {
+        if let Some(name) = src_path.file_name().and_then(|s| s.to_str()) {
+            source_name = name.to_string();
+        }
+        let meta_path = src_path.with_extension("meta.json");
+        if let Ok(meta_text) = std::fs::read_to_string(&meta_path) {
+            if let Ok(v) = serde_json::from_str::<Value>(meta_text.trim_start_matches('\u{feff}')) {
+                nx = number_field(&v, "nx");
+                ny = number_field(&v, "ny");
+                if map_x.is_none() {
+                    map_x = number_field(&v, "mapX");
+                }
+                if map_y.is_none() {
+                    map_y = number_field(&v, "mapY");
+                }
+            }
+        }
+        let raw_patch_src = src_path.with_extension("raw.png");
+        let copy_src = if raw_patch_src.is_file() { &raw_patch_src } else { src_path };
+        let dst_name = format!("{rule_id}.png");
+        let dst_path = patches_dir.join(&dst_name);
+        if std::fs::copy(copy_src, &dst_path).is_ok() {
+            patch_rel = format!("patches/{dst_name}");
+        }
+    }
+
+    let mut store = load_false_positive_store(&fp_root);
+    store.version = 1;
+    store.rules.push(StarFalsePositiveRule {
+        id: rule_id,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        game_day: snap.game_day.clone(),
+        region: snap.region.clone(),
+        map_x,
+        map_y,
+        nx,
+        ny,
+        patch_file: patch_rel,
+        source_file: source_name,
+        route_name: snap.route_name.clone(),
+    });
+    // Keep up to 200 most recent rules so scanning stays instant
+    if store.rules.len() > 200 {
+        let drop_n = store.rules.len() - 200;
+        store.rules.drain(0..drop_n);
+    }
+    save_false_positive_store(&fp_root, &store)?;
+
+    let today = current_game_day_bjt();
+    if snap.game_day == today {
+        if let Ok(mut mon) = state.star_monitor.lock() {
+            mon.today_count = new_day_count;
+        }
+        let _ = app.emit("star-monitor-count-updated", new_day_count);
+    }
+    let _ = app.emit("star-calendar-snapshots-updated", serde_json::json!({ "removedId": snapshot_id }));
+    let _ = app.emit("star-map-markers-updated", serde_json::json!({ "removedEvidence": snap.file_path }));
+
+    Ok(StarFalsePositiveReportResult {
+        rule_count: store.rules.len(),
+        removed_snapshot_id: snapshot_id,
+        game_day: snap.game_day,
+        region: snap.region,
+        reinforced_map_zone: map_x.is_some() && map_y.is_some(),
+        reinforced_screen_zone: nx.is_some() && ny.is_some(),
+    })
+}
+
 pub fn start_record_expiry_timer(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last_game_day = String::new();
@@ -239,6 +460,9 @@ pub fn start_record_expiry_timer(app: AppHandle) {
 }
 
 pub(crate) fn handle_shiny_alert(app: &AppHandle, state: &AppState, message: &Value) {
+    if !state.star_auto_record.load(Ordering::Relaxed) {
+        return;
+    }
     let region = string_field(message, "region");
     let (Some(x), Some(y)) = (number_field(message, "mapX"), number_field(message, "mapY")) else {
         return;
@@ -447,6 +671,96 @@ mod tests {
         assert_eq!(db.list_star_map_markers_for_uid("default", Some("2026-12-19")).unwrap().len(), 1);
         assert_eq!(db.clear_star_map_markers_for_uid("default", Some("2026-12-18")).unwrap(), 3);
         assert_eq!(db.list_star_map_markers_for_uid("default", None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn egg_markers_dedup_flyby_and_same_day_revisit_while_keeping_multi_egg_slots() {
+        let db = Database::open_in_memory().expect("open db");
+        // First egg spotted while flying past at t=0s
+        let first = db
+            .insert_star_map_marker_for_uid(
+                "default", "xysg", 3419.0, 5555.8, 0.936, "egg:monitor", "特殊奇波监控", "2026-12-25T05:52:46Z",
+            )
+            .unwrap();
+        assert!(first.is_some());
+        // Same egg spotted 5s and 10s later (~182u and ~301u away) -> MUST be deduped!
+        let second_flyby = db
+            .insert_star_map_marker_for_uid(
+                "default", "xysg", 3472.4, 5381.6, 0.953, "egg:monitor", "特殊奇波监控", "2026-12-25T05:52:51Z",
+            )
+            .unwrap();
+        assert!(second_flyby.is_none());
+        let third_flyby = db
+            .insert_star_map_marker_for_uid(
+                "default", "xysg", 3558.1, 5287.5, 0.888, "egg:monitor", "特殊奇波监控", "2026-12-25T05:52:56Z",
+            )
+            .unwrap();
+        assert!(third_flyby.is_none());
+        // Revisiting the same egg nest 40 minutes later (~60u away) -> MUST also be deduped!
+        let revisit = db
+            .insert_star_map_marker_for_uid(
+                "default", "xysg", 3460.0, 5520.0, 0.91, "egg:hzr_xysg_part1", "新芽山谷", "2026-12-25T06:32:46Z",
+            )
+            .unwrap();
+        assert!(revisit.is_none());
+        // Genuinely simultaneous second egg on screen uses egg:2: slot -> MUST be kept!
+        let second_slot = db
+            .insert_star_map_marker_for_uid(
+                "default", "xysg", 3419.0, 5555.8, 0.90, "egg:2:monitor", "特殊奇波监控", "2026-12-25T05:52:46Z",
+            )
+            .unwrap();
+        assert!(second_slot.is_some());
+        assert_eq!(db.list_star_map_markers_for_uid("default", Some("2026-12-25")).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn star_monitor_detects_nearby_same_day_star_already_found_by_route_scan() {
+        let db = Database::open_in_memory().expect("open db");
+        // Auto-route discovered a star (even in shiny:2: slot) earlier today
+        db.insert_star_map_marker_for_uid(
+            "default",
+            "xysg",
+            4074.0,
+            2508.0,
+            0.929,
+            "shiny:2:hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3",
+            "新芽山谷 · 全部 3 条子路线",
+            "2026-12-25T05:21:51Z",
+        )
+        .unwrap()
+        .expect("route star");
+
+        // Later, star monitor spots the same star from 330u away -> must recognize as same star
+        assert!(
+            db.has_nearby_star_marker_for_uid("default", "xysg", 4053.9, 2178.5, "2026-12-25", 450.0)
+                .unwrap()
+        );
+        // Far away in the same region -> NOT duplicate
+        assert!(
+            !db.has_nearby_star_marker_for_uid("default", "xysg", 1200.0, 6500.0, "2026-12-25", 450.0)
+                .unwrap()
+        );
+        // Different region -> NOT duplicate
+        assert!(
+            !db.has_nearby_star_marker_for_uid("default", "fls", 4053.9, 2178.5, "2026-12-25", 450.0)
+                .unwrap()
+        );
+        // Egg marker at same spot must NOT suppress a real star detection
+        db.insert_star_map_marker_for_uid(
+            "default",
+            "xysg",
+            1200.0,
+            6500.0,
+            0.91,
+            "egg:monitor",
+            "特殊奇波监控",
+            "2026-12-25T05:30:00Z",
+        )
+        .unwrap();
+        assert!(
+            !db.has_nearby_star_marker_for_uid("default", "xysg", 1200.0, 6500.0, "2026-12-25", 450.0)
+                .unwrap()
+        );
     }
 
     #[test]

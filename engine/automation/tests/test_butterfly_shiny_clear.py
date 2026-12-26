@@ -404,3 +404,103 @@ def test_shiny_combat_stays_fighting_on_wild_hp_bar_and_ult_cutscene():
     assert engine.step(frame, now[0], locked=False) == "killed"
 
 
+def test_butterfly_escape_teleport_rewind_never_deadlocks_at_segment0_end(clock):
+    """Reproduces the 2-hour spinning deadlock at wp 2 after escape teleport from segment 4 -> segment 0."""
+    from engine.automation.core.navigator import Pose
+    from engine.automation.tasks.auto_route import AutoRouteTask
+
+    routes_path = Path(__file__).resolve().parents[1] / "config" / "routes.json"
+    data = json.loads(routes_path.read_text(encoding="utf-8"))
+    raw = next(r for r in data["routes"] if r["id"] == "xysg_butterfly_shiny")
+    route = Route.from_dict(raw)
+
+    task = AutoRouteTask(
+        hub=StubHub(clock),
+        locator=FakeLocator(lambda *_a: None),
+        backend=FakeBackend(),
+        route=route,
+        checkpoints=None,
+        clock=clock,
+        sleep=clock.sleep,
+        control_v2=True,
+    )
+    task.navigator.set_route(route)
+    ctx = RouteContext()
+    offsets = route.segment_offsets()
+
+    # Segments 0..3 already completed in round 0, then stalled on segment 4
+    for seg_idx in (0, 1, 2, 3):
+        ctx.completed_action_keys.add((0, seg_idx))
+    task.navigator.progress.set_global_edge(offsets[4][0])
+    task.navigator.index = offsets[4][0]
+
+    # Escape teleport lands back at start beacon (segment 0 start) and rewinds progress
+    start_wp = route.segments[0].waypoints[0]
+    task.navigator.notify_relocated(Pose(start_wp.x, start_wp.y, 0.0, clock(), 1.0))
+    assert task.navigator.progress.leg_pos == 0
+    task.v2.rewind_completed_actions(ctx, task.navigator.progress.leg_pos)
+    assert (0, 0) not in ctx.completed_action_keys
+
+    # Walking into segment 0 endpoint (wp 2) at normal walking speed triggers scan_and_fight immediately
+    clock.advance(1.0)
+    wp1 = route.segments[0].waypoints[1]
+    wp2 = route.segments[0].waypoints[2]
+    task.navigator.progress.update(
+        task.navigator.progress.canvas_to_world((wp1.x, wp1.y)), clock(), requested_motion=True, active=True, frame_seq=2
+    )
+    clock.advance(1.0)
+    task.navigator.progress.update(
+        task.navigator.progress.canvas_to_world((wp2.x, wp2.y)), clock(), requested_motion=True, active=True, frame_seq=3
+    )
+    task.navigator._v2_speed = 5.0
+    task.navigator._v2_last_forward = True
+    ctx.pose = Pose(wp2.x, wp2.y, 172.0, clock(), 1.0)
+    assert task.v2.reached_segment_end(ctx) == 0
+
+    # Defense-in-depth: even if (0, 0) were somehow still marked completed, auto-advance to segment 1
+    ctx.completed_action_keys.add((0, 0))
+    ctx.pending_segment_action = None
+    assert task.v2.reached_segment_end(ctx) is None
+    assert task.navigator.progress.leg_pos == 1
+    assert task.navigator.index == offsets[1][0]
+
+
+def test_auto_shiny_never_triggers_unverified_color_only_kibo_badge_bypass(clock):
+    """Ensure AutoShinyTask relies exclusively on StarService (2D template + verify_patch + 2-frame)
+    and never fires false positives from the unverified single-frame color-only badge heuristic."""
+    hub = StubHub(clock)
+    backend = FakeBackend()
+    interrupts = InterruptManager(clock=clock)
+
+    class RejectingMarker:
+        def best(self, _frame, **_kw):
+            return None
+
+    star = StarService(default_store().load("star"), marker=RejectingMarker(), clock=clock)
+    seg = RouteSegment(index=0, mode="walk", action="scan_and_fight",
+                       waypoints=[Waypoint(0.0, 0.0), Waypoint(50.0, 0.0)], scan_dirs=4)
+    route = Route("xysg_butterfly_shiny", "蝶族清图", "xysg", list(seg.waypoints),
+                  loop=True, segments=[seg], start_teleport_id="1001004")
+
+    task = AutoShinyTask(
+        hub=hub,
+        locator=FakeLocator(lambda _c, _ts: Fix(0.0, 0.0, 0.0)),
+        backend=backend,
+        route=route,
+        star=star,
+        interrupts=interrupts,
+        clock=clock,
+        sleep=clock.sleep,
+        mode="clear",
+        control_v2=True,
+    )
+    # Even if EncounterVision.detect_shiny_kibo_badge claims a hit (like lavender flower + fire wing),
+    # _scan_star_frame must NOT trigger SHINY_FOUND.
+    task.encounter.detect_shiny_kibo_badge = lambda _img: (True, (42.0, 668.0))
+    frame = SimpleNamespace(seq=1, ts=clock(), image=np.full((720, 1280, 3), 80, dtype=np.uint8))
+    assert task._scan_star_frame(frame) is False
+    assert interrupts.triggering_now() is None
+
+
+
+

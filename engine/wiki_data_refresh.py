@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import gzip
 from hashlib import sha256
+import html as html_lib
 import json
 from pathlib import Path
 import re
@@ -22,6 +23,7 @@ SCOPES = {
     "kibo": ("pet",),
     "mount": ("pet",),
     "map": ("map",),
+    "events": ("events",),
 }
 MOUNT_MODE_NAMES = ("陆行", "飞行", "游泳")
 SIZE_NORMALIZE = {"小": "小型", "中": "中型", "大": "大型", "超大": "超大型"}
@@ -603,6 +605,113 @@ def sync_map_registry(out: Path, today: str) -> dict:
     }
 
 
+def _strip_html(raw: str) -> str:
+    text = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+    text = re.sub(r"<[^>]+>", "", text)
+    return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()
+
+
+def _normalize_event_iso(raw: str, *, is_end: bool = False) -> str:
+    val = raw.strip()
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})", val)
+    if m:
+        return f"{m.group(1)}T{m.group(2)}"
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})$", val)
+    if m:
+        return f"{m.group(1)}T{'03:59' if is_end else '00:00'}"
+    return ""
+
+
+def parse_events_page(page: str, today: str = "") -> dict:
+    """Parse structured timed events & version metadata from promilia.wiki/events."""
+    ver_num = "1.0"
+    ver_name = "1.0 公测版本"
+    m_ver = re.search(r"国服\s*(\d+\.\d+)\s*(公测|版本)", page)
+    if m_ver:
+        ver_num = m_ver.group(1)
+        ver_name = f"{ver_num} {'公测版本' if m_ver.group(2) == '公测' else '版本'}"
+    else:
+        m_vol = re.search(r"VOL\.\s*(?:<!--.*?-->)?\s*(\d+\.\d+)", page)
+        if m_vol:
+            ver_num = m_vol.group(1)
+            ver_name = f"{ver_num} 版本"
+
+    events: list[dict] = []
+    seen_ids: set[str] = set()
+    for sec_m in re.finditer(r"<section[^>]*>(.*?)</section>", page, re.S):
+        sec = sec_m.group(1)
+        h2_m = re.search(r"<h2[^>]*>(.*?)</h2>", sec, re.S)
+        h2 = _strip_html(h2_m.group(1)) if h2_m else ""
+        if "观测" in h2:
+            tag = "卡池"
+        elif "限时玩法" in h2 or "版本" in h2:
+            tag = "版本活动"
+        else:
+            tag = "限时活动"
+        for art_m in re.finditer(r'<article[^>]*id="([^"]+)"[^>]*>(.*?)</article>', sec, re.S):
+            aid, body = art_m.group(1).strip(), art_m.group(2)
+            if not aid or aid in seen_ids:
+                continue
+            st_m = re.search(r'data-status="([^"]+)"', body)
+            status = st_m.group(1) if st_m else ""
+            if status in ("permanent", "teaser", "undated"):
+                continue
+            t_m = re.search(r"<h3[^>]*>(.*?)</h3>", body, re.S)
+            name = _strip_html(t_m.group(1)) if t_m else ""
+            if not name:
+                continue
+            times = re.findall(r'<time[^>]*dateTime="([^"]+)"', body)
+            if len(times) < 2:
+                continue
+            start_iso = _normalize_event_iso(times[0], is_end=False)
+            end_iso = _normalize_event_iso(times[1], is_end=True)
+            if not start_iso or not end_iso:
+                continue
+            seen_ids.add(aid)
+            events.append({
+                "id": f"promilia-{aid}",
+                "name": name,
+                "tag": tag,
+                "startIso": start_iso,
+                "endIso": end_iso,
+                "sourceLabel": "星原档案室 · 官方公告",
+            })
+
+    if not events:
+        raise ValueError("未从星原档案室解析到有效活动列表")
+
+    events.sort(key=lambda e: (e["endIso"], e["startIso"], e["name"]))
+
+    # Infer version start/end from version/banner events
+    version_events = [e for e in events if e["tag"] in ("版本活动", "卡池")]
+    pool = version_events or events
+    current_start = min(e["startIso"] for e in pool)
+    current_end = max(e["endIso"] for e in pool)
+    try:
+        major, minor = (int(p) for p in ver_num.split(".")[:2])
+        next_ver_name = f"{major}.{minor + 1} 版本"
+    except ValueError:
+        next_ver_name = "下一版本"
+    next_start = f"{current_end[:10]}T10:00" if len(current_end) >= 10 else ""
+
+    return {
+        "currentVersionName": ver_name,
+        "currentVersionStartIso": current_start,
+        "currentVersionEndIso": current_end,
+        "nextVersionName": next_ver_name,
+        "nextVersionStartIso": next_start,
+        "events": events,
+        "fetchedAt": today or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def sync_game_events(out: Path, today: str) -> dict:
+    page = read_url(f"{ARCHIVE}/events", limit=4_000_000).decode("utf-8", "replace")
+    schedule = parse_events_page(page, today=today)
+    write_json(out / "events.json", schedule)
+    return schedule
+
+
 def run(
     scope: str,
     out: Path,
@@ -616,6 +725,8 @@ def run(
     today = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if scope == "map":
         return sync_map_registry(out, today)
+    if scope == "events":
+        return sync_game_events(out, today)
     previous = local_json(out / f"{scope}.json")
     data = {**previous.get("sections", {})}
     warnings = []

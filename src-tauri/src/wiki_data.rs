@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use tauri::{http, AppHandle, Manager, State};
 
 static REFRESH: Mutex<()> = Mutex::new(());
+static EVENTS_REFRESH: Mutex<()> = Mutex::new(());
 const SCOPES: [&str; 5] = ["character", "equipment", "kibo", "mount", "map"];
 
 fn directory(state: &AppState) -> PathBuf {
@@ -41,7 +42,58 @@ pub fn get_wiki_data(state: State<'_, AppState>) -> Value {
     if let Some(mounts) = load_json(&dir.join("mounts.json")) {
         data.insert("mounts".into(), mounts);
     }
+    if let Some(events) = load_json(&dir.join("events.json")) {
+        data.insert("events".into(), events);
+    }
     Value::Object(data)
+}
+
+#[tauri::command]
+pub async fn refresh_game_events(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let out_dir = directory(&state);
+        let _guard = match EVENTS_REFRESH.try_lock() {
+            Ok(g) => g,
+            Err(_) => {
+                if let Some(cached) = load_json(&out_dir.join("events.json")) {
+                    return Ok(cached);
+                }
+                return Err("活动提醒正在更新中".into());
+            }
+        };
+        let script = crate::runtime_paths::resolve_engine_file(Some(&app), "wiki_data_refresh.py")?;
+        let python = crate::runtime_paths::resolve_python_exe(Some(&app));
+        let mut command = Command::new(&python);
+        command
+            .arg(script)
+            .arg("--scope")
+            .arg("events")
+            .arg("--out")
+            .arg(&out_dir)
+            .env("PYTHONIOENCODING", "utf-8")
+            .env("PYTHONUTF8", "1");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let output = command.output().map_err(|err| {
+            crate::runtime_paths::format_python_spawn_error("启动活动提醒同步", &python, err)
+        })?;
+        if !output.status.success() {
+            let error = String::from_utf8_lossy(&output.stderr);
+            let reason = error
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or("活动提醒获取失败");
+            return Err(reason.to_string());
+        }
+        serde_json::from_slice(&output.stdout).map_err(|err| format!("活动数据格式错误：{err}"))
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 #[tauri::command]

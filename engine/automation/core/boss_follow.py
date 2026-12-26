@@ -14,6 +14,7 @@ from .anchor_catalog import default_anchor_catalog
 from .boss_io import held_apply, release_held, wait_for_focus
 from .contracts import map_transform
 from .flight_control import FlightController
+from .flight_safety import FlightClearanceGuard, filter_flight_camera, upcoming_curve_deg
 from .frame_guard import DEFAULT_MAX_AGE_SEC, validate_frame
 from .route_progress import RouteProgress
 from .scene_verify import build_scene_verifier
@@ -22,6 +23,7 @@ from .teleport_v2 import TeleportController
 from ..perception.combat_hud import CombatHud
 from ..perception.heading import HeadingEstimator, detect_camera_fan
 from ..perception.nav_vision import DistanceMarkerReader
+from ..perception.popup_guard import try_dismiss_popup_on_bus
 
 
 def _fix_quality(fix: Any) -> float | None:
@@ -90,8 +92,14 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
     try:
         if target.calibration == "pending_two_point":
             report("正在校验两点接近方案（非完整蝶族清图）", {"calibration": "pending_two_point", "target": target.name})
+        verify_daily_count = bool(task_cfg.get("boss", {}).get("verify_daily_count", False)) if isinstance(task_cfg, dict) else False
         report(f"准备前往起始信标 {anchor_choice}", {"target": target.name, "branch": "preset" if target.preset_key else "challenge"})
-        outcome = teleport.teleport(region, choice=anchor_choice, default_id=anchor_choice, boss_name=target.name)
+        outcome = teleport.teleport(
+            region,
+            choice=anchor_choice,
+            default_id=anchor_choice,
+            boss_name=target.name if verify_daily_count else None,
+        )
         if outcome.ok and getattr(outcome, "reason", "") == "daily_limit_reached":
             return True, outcome.reason
         if not outcome.ok:
@@ -114,9 +122,13 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
             if event == "altitude_start" and fields.get("mode") == "hover":
                 report(f"按路线原地升降 {fields['duration']:.1f} 秒", {"action": fields["action_id"]})
             if event == "altitude_done" and fields.get("evidence") == "timed_climb_near_route":
-                report("爬升计时完成，画面未核实高度，当前位置靠近路线，继续跟随", {"heightVerified": False})
+                if str(fields.get("reason", "")).startswith("scene_mismatch_fallback:"):
+                    report("爬升计时完成，画面视角与参考图有偏差，按校准路线继续前往目标", {"heightVerified": False, "reason": fields.get("reason")})
+                else:
+                    report("爬升计时完成，画面未核实高度，当前位置靠近路线，继续跟随", {"heightVerified": False})
 
         flight = FlightController(plan, backend=backend, clock=clock, lap=progress.lap, preset_recheck=True,
+                                  accept_timed_preset_mismatch=True,
                                   config=round_cfg, scene_verifier=build_scene_verifier(nav_cfg),
                                   horizontal_release=lambda: release_held(backend, held, ("W", "SHIFT", "S", "A", "D")),
                                   on_event=flight_event)
@@ -185,6 +197,9 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
             drive_since = None
             assisted_at = -math.inf
             steering_retries = 0
+            camera_suppress_until = -math.inf
+            clearance = FlightClearanceGuard()
+            last_popup_check = -math.inf
             while clock() < leg_deadline and not stop_event.is_set() and not session.cancelled:
                 paused_sec = wait_for_focus(
                     backend,
@@ -205,6 +220,7 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
                         lost_since += paused_sec
                     if drive_since is not None:
                         drive_since += paused_sec
+                    clearance.shift_time(paused_sec)
                     continue
                 frame = bus.wait_next(last_seq, 0.06)
                 if frame is None:
@@ -240,12 +256,30 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
                     continue
                 quality = _fix_quality(fix) if fix is not None else None
                 if fix is None or str(fix.region) != region or quality is None:
-                    release_held(backend, held, ("W", "SHIFT", "S", "A", "D"))
+                    release_held(backend, held, ("W", "SHIFT", "S", "A", "D", "SPACE"))
                     flight.pause("locator_lost")
                     if lost_since is None:
                         lost_since = now
                         steering.reset(keep_gain=True, reason="locator_lost")
                         heading_est.reset("locator_lost")
+                    if now - lost_since >= 0.9 and now - last_popup_check >= 1.5:
+                        last_popup_check = now
+                        pop = try_dismiss_popup_on_bus(
+                            bus=bus, backend=backend, clock=clock, sleep=sleep,
+                            stop_check=lambda: bool(stop_event.is_set() or session.cancelled),
+                            report=report,
+                            release_fn=lambda: (release_held(backend, held), flight.pause("daily_popup")),
+                            initial_image=frame.image,
+                        )
+                        if pop.dismissed:
+                            leg_deadline += pop.elapsed_sec
+                            last_t += pop.elapsed_sec
+                            if getattr(progress, "_progress_at", None) is not None:
+                                progress._progress_at += pop.elapsed_sec
+                            clearance.shift_time(pop.elapsed_sec)
+                            lost_since = None
+                            last_seq = max(last_seq, int(getattr(bus, "last_seq", last_seq)))
+                            continue
                     if now - lost_since >= float(nav_cfg.get("locator", {}).get("lock_loss_timeout_sec", 3.0)):
                         return False, "locator_lost"
                     continue
@@ -272,15 +306,46 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
                     failed = flight.failures()[-1]
                     return False, ("height_unverified" if failed.status == "insufficient_evidence"
                                    else "height_action_failed")
+                # Universal OK-AP style 2-stage flight obstacle clearance before giving up with no_progress.
+                if leg.mode == "fly" and not session.paused and not stop_event.is_set() and not session.cancelled:
+                    busy_vert = (progress.pending_event is not None) or (flight._active is not None)
+                    maneuver = clearance.observe(
+                        now=now,
+                        edge=progress.local_edge,
+                        stalled_sec=progress.stalled_sec,
+                        speed=speed,
+                        cross_track=progress.cross_track,
+                        driving_forward=last_forward,
+                        busy_vertical=busy_vert,
+                    )
+                    if maneuver is not None:
+                        stage_name, mkeys = maneuver
+                        if stage_name == "cliff_backoff_reverse" and progress.stalled_sec >= 3.2:
+                            progress._progress_at = now
+                            progress.stalled_sec = 0.0
+                            report("前方遇岩壁/障碍，正在后退拉高越障", {"edge": progress.local_edge, "stage": stage_name})
+                        elif stage_name == "obstacle_lift" and progress.stalled_sec >= 1.2:
+                            report("飞行受阻，正在短按拉高越过障碍", {"edge": progress.local_edge, "stage": stage_name})
+                        held_apply(backend, held, "SHIFT", False)
+                        held_apply(backend, held, "W", "W" in mkeys)
+                        held_apply(backend, held, "S", "S" in mkeys)
+                        held_apply(backend, held, "SPACE", "SPACE" in mkeys)
+                        last_good_frame = frame.ts
+                        continue
+                    elif "SPACE" in held and flight._held_key != "SPACE":
+                        held_apply(backend, held, "SPACE", False)
                 if progress.stalled():
                     release_held(backend, held)
                     flight.pause("no_progress")
+                    clearance.reset()
                     steering.reset(keep_gain=True, reason="no_progress")
                     heading_est.reset("no_progress")
                     report("路线推进受阻，核对当前位置和方向", {"segment": leg.index, "edge": progress.local_edge,
                            "s": progress.s, "cross": progress.cross_track, "point": world, "attempt": rejoin_attempts})
                     drive_since = None
-                    if rejoin_attempts >= 2 or progress.rejoin(world, max_cross=2.5, window_before=0.0, window_after=8.0,
+                    rejoin_cross = 5.0 if leg.mode == "fly" else 2.5
+                    rejoin_after = 12.0 if leg.mode == "fly" else 8.0
+                    if rejoin_attempts >= 2 or progress.rejoin(world, max_cross=rejoin_cross, window_before=0.0, window_after=rejoin_after,
                                                                  allow_leg_change=False) is None:
                         return False, "no_progress"
                     rejoin_attempts += 1
@@ -308,7 +373,19 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
                 pose_canvas = progress.project_to_canvas(world)
                 bearing = math.degrees(math.atan2(target_canvas[1] - pose_canvas[1],
                                                   target_canvas[0] - pose_canvas[0])) % 360.0
-                camera_deg, camera_quality, camera_edges = camera_evidence(frame, locator)
+                raw_cam_deg, raw_cam_q, raw_cam_edges = camera_evidence(frame, locator)
+                prev_course = getattr(heading_est, "_course", None)
+                camera_deg, camera_quality, camera_edges = filter_flight_camera(
+                    now=now,
+                    suppress_until=camera_suppress_until,
+                    camera_deg=raw_cam_deg,
+                    camera_quality=raw_cam_q,
+                    camera_edges=raw_cam_edges,
+                    body_deg=fix.heading,
+                    course_deg=prev_course,
+                    speed=speed,
+                    mode=leg.mode,
+                )
                 est = heading_est.update(frame.seq, now, body_deg=fix.heading, camera_deg=camera_deg,
                                          camera_quality=camera_quality, camera_edges_supported=camera_edges,
                                          point_world=world, pose_quality=quality)
@@ -322,13 +399,20 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
                     flight.pause("stale_frame")
                     continue
                 last_good_frame = frame.ts
-                if decision.reason == "steering_calibration_failed" and steering_retries < 3:
+                if decision.reason == "steering_calibration_failed" and steering_retries < 4:
                     release_held(backend, held)
                     steering.reset(keep_gain=False, reason="stationary_recalibrate")
                     heading_est.reset("stationary_recalibrate")
                     steering_retries += 1
                     drive_since = None
-                    report(f"转向没有响应，已松键并重新测量视角（第 {steering_retries}/3 次）", {"edge": progress.local_edge})
+                    if est.source == "camera" and fix.heading is not None:
+                        # Static bright minimap terrain/roads can freeze detect_camera_fan on a false angle
+                        # (e.g. 环影猴 edge 69 locked at 8°); temporarily fall back to minimap arrow / course.
+                        camera_suppress_until = now + 4.5
+                        report(f"小地图视角扇区疑似受地形干扰，改用箭头方向恢复前进（第 {steering_retries}/4 次）",
+                               {"edge": progress.local_edge, "cameraSuppressedSec": 4.5})
+                    else:
+                        report(f"转向没有响应，已松键并重新测量视角（第 {steering_retries}/4 次）", {"edge": progress.local_edge})
                     continue
                 if decision.dx:
                     try:
@@ -337,8 +421,32 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
                         backend.emergency_stop()
                         return False, "input_failed"
                 held_apply(backend, held, str(nav_cfg["follow"].get("forward_key", "W")), bool(decision.forward and not session.paused))
-                # Avoid sprinting right after teleport before movement confirms true heading.
-                allow_sprint = (leg.mode == "fly") or (progress.s >= 2.5)
+                # Avoid sprinting right after teleport before movement confirms true heading,
+                # and avoid flight boost when approaching a hover climb, off-track, or landing.
+                near_hover = (
+                    leg.mode == "fly"
+                    and any(
+                        a.mode == "hover" and a.action_id not in progress.resolved
+                        and 0.0 <= (progress._global_start() + a.arc_s - progress.s) <= 18.0
+                        for a in progress.actions_for_leg()
+                    )
+                )
+                near_end = leg.mode == "fly" and progress.leg_remaining_s <= 18.0
+                sharp_ahead = (
+                    leg.mode == "fly"
+                    and (abs(decision.error_deg or 0.0) > 20.0 or upcoming_curve_deg(progress, 15.0) >= 35.0)
+                )
+                allow_sprint = (
+                    (
+                        leg.mode == "fly"
+                        and not near_hover
+                        and not near_end
+                        and not sharp_ahead
+                        and progress.cross_track <= 2.5
+                        and progress.stalled_sec <= 0.3
+                    )
+                    or (leg.mode != "fly" and progress.s >= 2.5)
+                )
                 held_apply(backend, held, str(nav_cfg["follow"].get("sprint_key", "SHIFT")), bool(decision.forward and not decision.probe and allow_sprint and not session.paused))
                 held_apply(backend, held, "S", bool(decision.brake and not session.paused))
                 last_forward = bool(decision.forward and not session.paused)
@@ -387,7 +495,7 @@ def follow_plan(*, plan: Any, target: Any, bus: Any, backend: Any, locator: Any,
         return True, "ok"
     finally:
         try:
-            release_held(backend, held, ("W", "SHIFT", "S", "A", "D"))
+            release_held(backend, held, ("W", "SHIFT", "S", "A", "D", "SPACE"))
         except Exception:
             pass
         if flight is not None:
@@ -421,20 +529,30 @@ def _approach_body(*, target: Any, teleport: TeleportController, bus: Any, backe
     anchor = (default_anchor_catalog().lookup(target.region, target.anchor_id)
               if target.region and target.anchor_id else None)
     direct = anchor is not None and anchor.category == "mythical_boss"
+    verify_daily_count = bool(task_cfg.get("boss", {}).get("verify_daily_count", False)) if isinstance(task_cfg, dict) else False
     if direct:
         report(f"按传送点 ID 前往 {anchor.name}", {"target": target.name, "anchor": anchor.local_id})
         teleport.last_remaining_challenges = None
         teleport.last_daily_limit = None
-        outcome = teleport.teleport(target.region, choice=anchor.local_id, boss_name=target.name)
+        outcome = teleport.teleport(
+            target.region,
+            choice=anchor.local_id,
+            boss_name=target.name if verify_daily_count else None,
+        )
     else:
-        outcome = track_and_teleport_named(teleport, target.name, region_hint=target.region)
+        outcome = track_and_teleport_named(
+            teleport,
+            target.name,
+            region_hint=target.region,
+            skip_if_zero=verify_daily_count,
+        )
     if not outcome.ok:
         report(f"追踪目标未完成：{outcome.reason}", {"reason": outcome.reason, "stage": outcome.stage})
         return False, outcome.reason
-    if outcome.reason == "daily_limit_reached":
+    if verify_daily_count and outcome.reason == "daily_limit_reached":
         report("今日剩余挑战次数已为 0，跳过该 Boss", {"target": target.name, "remaining": 0})
         return True, "daily_limit_reached"
-    if direct and teleport.last_remaining_challenges == 0:
+    if direct and verify_daily_count and teleport.last_remaining_challenges == 0:
         return True, "daily_limit_reached"
     if direct and locator is None:
         return False, "locator_unavailable"
@@ -523,6 +641,19 @@ def _approach_body(*, target: Any, teleport: TeleportController, bus: Any, backe
             release_held(backend, held)
             if missing_since is None:
                 missing_since = now
+            if now - missing_since >= 1.2:
+                pop = try_dismiss_popup_on_bus(
+                    bus=bus, backend=backend, clock=clock, sleep=sleep,
+                    stop_check=lambda: bool(stop_event.is_set() or session.cancelled),
+                    report=report, release_fn=lambda: release_held(backend, held),
+                    ocr=ocr, initial_image=frame.image,
+                )
+                if pop.dismissed:
+                    started += pop.elapsed_sec
+                    progress_at += pop.elapsed_sec
+                    missing_since = None
+                    last_seq = max(last_seq, int(getattr(bus, "last_seq", last_seq)))
+                    continue
             if now - missing_since >= 4.0:
                 report("未能确认目标距离标记，已停止移动", {"reason": "target_marker_missing", "nextStep": "请确认目标仍在追踪范围内"})
                 return False, "locator_lost" if direct else "target_marker_missing"
@@ -548,3 +679,225 @@ def _approach_body(*, target: Any, teleport: TeleportController, bus: Any, backe
             return True, "ok"
     release_held(backend, held)
     return False, "approach_timeout"
+
+
+def recenter_to_boss_spot(
+    *,
+    region: str | None,
+    spot_world: tuple[float, float] | None,
+    bus: Any,
+    backend: Any,
+    locator: Any,
+    session: Any,
+    stop_event: Any,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+    report: Callable[[str, dict], None],
+    nav_cfg: dict,
+    max_sec: float = 14.0,
+    arrive_tol: float = 3.0,
+    max_walk_dist: float = 50.0,
+) -> tuple[str, float | None]:
+    """Walk back to the Boss observation/spawn coordinate between respawn rounds.
+
+    Prevents combat dodges/lunges/ultimates from drifting the player out of lock-on range
+    across multi-round in-place Boss farming. Works universally for all preset & tracked Bosses.
+    Returns (status, final_dist_or_none) where status is one of:
+    'already_close' | 'recentered' | 'too_far' | 'stalled' | 'timeout' | 'locator_unavailable' | 'stopped'.
+    """
+    if (
+        not region
+        or spot_world is None
+        or locator is None
+        or bus is None
+        or not hasattr(locator, "locate")
+        or not hasattr(bus, "wait_next")
+    ):
+        return "locator_unavailable", None
+    round_cfg = nav_cfg.get("round005", {}) if isinstance(nav_cfg, dict) else {}
+    max_age = float(round_cfg.get("frame_max_age_sec", DEFAULT_MAX_AGE_SEC))
+    tf = map_transform(region)
+    goal_canvas = tf.world_to_canvas(float(spot_world[0]), float(spot_world[1]))
+    heading_est = HeadingEstimator(region)
+    steering = SteeringController(round_cfg.get("steering", {}))
+    held: set[str] = set()
+    _WALK_DIRS = (("W",), ("W", "D"), ("D",), ("S", "D"), ("S",), ("S", "A"), ("A",), ("W", "A"))
+
+    def _read_pose(wait_sec: float = 0.8) -> tuple[Any, Any, tuple[float, float], float] | None:
+        deadline = clock() + wait_sec
+        last_seq = int(getattr(bus, "last_seq", 0))
+        while clock() < deadline and not stop_event.is_set() and not session.cancelled:
+            frame = bus.wait_next(last_seq, 0.08)
+            if frame is None:
+                continue
+            last_seq = max(last_seq, int(getattr(frame, "seq", last_seq)))
+            ok, _ = validate_frame(frame, clock(), max_age_sec=max_age)
+            if not ok:
+                continue
+            fix = locator.locate(frame.image, ts=frame.ts)
+            if fix is None or str(getattr(fix, "region", "")) != region:
+                continue
+            q = _fix_quality(fix)
+            if q is None:
+                continue
+            world = tf.canvas_to_world(float(fix.x), float(fix.y))
+            return frame, fix, world, q
+        return None
+
+    try:
+        initial = _read_pose(wait_sec=0.8)
+        if initial is None:
+            return "locator_unavailable", None
+        _f0, _fix0, start_world, _q0 = initial
+        start_dist = math.hypot(spot_world[0] - start_world[0], spot_world[1] - start_world[1])
+        if start_dist <= arrive_tol:
+            return "already_close", round(start_dist, 2)
+        if start_dist > max_walk_dist:
+            report(
+                f"战后偏离首领点位过远（{start_dist:.1f}m > {max_walk_dist:.0f}m），下轮将重新传送归位",
+                {"recenter": "too_far", "distance": round(start_dist, 2)},
+            )
+            return "too_far", round(start_dist, 2)
+
+        report(
+            f"战后偏移 {start_dist:.1f}m，正在走回首领点位防走歪…",
+            {"recenter": "start", "distance": round(start_dist, 2)},
+        )
+        last_seq = int(getattr(bus, "last_seq", 0))
+        started = clock()
+        deadline = started + max_sec
+        best_dist = start_dist
+        progress_at = started
+        jumped_once = False
+        camera_suppress_until = -math.inf
+        last_dist = start_dist
+        last_world = start_world
+        last_t = started
+        speed = 0.0
+
+        while clock() < deadline and not stop_event.is_set() and not session.cancelled:
+            paused_sec = wait_for_focus(
+                backend,
+                stop_event=stop_event,
+                session=session,
+                clock=clock,
+                sleep=sleep,
+                release_fn=lambda: release_held(backend, held),
+            )
+            if paused_sec > 0.0:
+                deadline += paused_sec
+                progress_at += paused_sec
+                last_t += paused_sec
+                continue
+            frame = bus.wait_next(last_seq, 0.08)
+            if frame is None:
+                release_held(backend, held)
+                continue
+            last_seq = max(last_seq, int(getattr(frame, "seq", last_seq)))
+            ok, _ = validate_frame(frame, clock(), max_age_sec=max_age)
+            if not ok:
+                release_held(backend, held)
+                continue
+            if _is_loading(frame.image, nav_cfg, getattr(bus, "hud", None)):
+                release_held(backend, held)
+                continue
+            fix = locator.locate(frame.image, ts=frame.ts)
+            now = clock()
+            if fix is None or str(getattr(fix, "region", "")) != region:
+                release_held(backend, held)
+                continue
+            q = _fix_quality(fix)
+            if q is None:
+                release_held(backend, held)
+                continue
+            session.touch()
+            world = tf.canvas_to_world(float(fix.x), float(fix.y))
+            dt = max(1e-3, now - last_t)
+            inst = math.hypot(world[0] - last_world[0], world[1] - last_world[1]) / dt
+            if inst < 40.0:
+                speed = 0.5 * speed + 0.5 * inst
+            last_world, last_t = world, now
+            dist = math.hypot(spot_world[0] - world[0], spot_world[1] - world[1])
+            last_dist = dist
+            if dist <= arrive_tol:
+                release_held(backend, held)
+                report(
+                    f"已走回首领点位（{start_dist:.1f}m → {dist:.1f}m），等待刷新",
+                    {"recenter": "arrived", "startDist": round(start_dist, 2), "endDist": round(dist, 2)},
+                )
+                return "recentered", round(dist, 2)
+            if dist <= best_dist - 0.6:
+                best_dist = dist
+                progress_at = now
+                jumped_once = False
+            stalled_for = now - progress_at
+            if stalled_for >= 2.6 and not jumped_once:
+                jumped_once = True
+                try:
+                    backend.tap_key("SPACE", hold=0.08)
+                except Exception:
+                    pass
+            elif stalled_for >= 4.8:
+                release_held(backend, held)
+                report(
+                    f"走回首领点位遇阻（剩余 {dist:.1f}m），原地继续等待刷新",
+                    {"recenter": "stalled", "distance": round(dist, 2)},
+                )
+                return "stalled", round(dist, 2)
+
+            bearing = math.degrees(math.atan2(goal_canvas[1] - fix.y, goal_canvas[0] - fix.x)) % 360.0
+            raw_cam_deg, raw_cam_q, raw_cam_edges = camera_evidence(frame, locator)
+            cam_deg, cam_q, cam_edges = filter_flight_camera(
+                now=now,
+                suppress_until=camera_suppress_until,
+                camera_deg=raw_cam_deg,
+                camera_quality=raw_cam_q,
+                camera_edges=raw_cam_edges,
+                body_deg=fix.heading,
+                course_deg=getattr(heading_est, "_course", None),
+                speed=speed,
+                mode="walk",
+            )
+            est = heading_est.update(
+                frame.seq, now, body_deg=fix.heading, camera_deg=cam_deg,
+                camera_quality=cam_q, camera_edges_supported=cam_edges,
+                point_world=world, pose_quality=q,
+            )
+            decision = steering.decide(
+                seq=frame.seq, target_deg=bearing, heading_deg=est.heading_deg, now=now,
+                mode="walk", moving=speed > 0.5, wanted_forward=True, speed=speed,
+                pose_quality=q, source=est.source,
+            )
+            if decision.reason == "steering_calibration_failed":
+                release_held(backend, held)
+                if est.source == "camera" and fix.heading is not None:
+                    camera_suppress_until = now + 4.0
+                steering.reset(keep_gain=False, reason="recenter_recalibrate")
+                heading_est.reset("recenter_recalibrate")
+                continue
+            if decision.dx:
+                try:
+                    backend.move_rel(decision.dx, 0)
+                except Exception:
+                    pass
+            # If stationary on foot and camera fan is available, translate smoothly with camera-relative WASD
+            if not decision.forward and cam_deg is not None and cam_q >= 0.25:
+                rel = (bearing - float(cam_deg) + 180.0) % 360.0 - 180.0
+                sector = int(round(rel / 45.0)) % 8
+                wanted_keys = set(_WALK_DIRS[sector])
+                for k in ("W", "A", "S", "D"):
+                    held_apply(backend, held, k, k in wanted_keys and not session.paused)
+                held_apply(backend, held, "SHIFT", False)
+            else:
+                for k in ("A", "S", "D"):
+                    held_apply(backend, held, k, False)
+                fwd = bool(decision.forward and not session.paused)
+                held_apply(backend, held, "W", fwd)
+                sprint = bool(fwd and dist > 10.0 and abs(decision.error_deg or 0.0) <= 25.0)
+                held_apply(backend, held, "SHIFT", sprint)
+        release_held(backend, held)
+        if stop_event.is_set() or session.cancelled:
+            return "stopped", round(last_dist, 2)
+        return "timeout", round(last_dist, 2)
+    finally:
+        release_held(backend, held, ("W", "A", "S", "D", "SHIFT", "SPACE"))

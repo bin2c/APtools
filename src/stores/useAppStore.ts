@@ -33,7 +33,6 @@ export type AutoTaskSectionId =
   | "shiny"
   | "editor"
   | "dispatch"
-  | "capture"
   | "duel"
   | "silver"
   | "combat";
@@ -272,6 +271,22 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
           void get().checkUpdates(true);
         }, 2500);
       }
+
+      // 每次启动自动拉取一次最新首页活动提醒，不阻塞启动也不弹干扰错误
+      void staminaBridge
+        .fetchLiveVersionSchedule()
+        .then((schedule) => {
+          const now = Date.now();
+          const liveCount = schedule.events.filter((ev) => {
+            const s = Date.parse(ev.startIso.includes("+") || ev.startIso.endsWith("Z") ? ev.startIso : `${ev.startIso}:00+08:00`);
+            const e = Date.parse(ev.endIso.includes("+") || ev.endIso.endsWith("Z") ? ev.endIso : `${ev.endIso}:00+08:00`);
+            return (!Number.isFinite(s) || now >= s) && (!Number.isFinite(e) || now <= e);
+          }).length;
+          get().appendLog("system", `已自动更新活动提醒（当前进行中 ${liveCount} 项）`, "info");
+        })
+        .catch((err) => {
+          get().appendLog("system", `活动提醒自动更新跳过：${String(err)}`, "warn");
+        });
 
       // Scan launchers only when the launcher menu opens.
       get().appendLog("system", `应用已初始化，检测到 ${windows.length} 个游戏窗口`, "info");

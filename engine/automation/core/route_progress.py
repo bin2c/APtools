@@ -142,6 +142,34 @@ class RouteProgress:
                     self.pending_event = action.action_id if action.arc_s <= self._leg_metrics_arc + 1e-6 else self.pending_event
                     break
 
+    def advance_past_action(self, leg_index: int, sample_end: int) -> None:
+        """Advance local_edge/s past a completed multi-sample hover cluster (OK-AP `begin = j`).
+
+        Prevents stationary hover recording jitter (zero-length / micro edges) from trapping
+        `_advance_edges_for_candidate` and causing the mount to orbit the climb spot.
+        """
+        leg = self._leg()
+        if leg.index != leg_index or len(leg.points_world) < 2:
+            return
+        target_edge = max(0, min(len(leg.points_world) - 2, int(sample_end) - leg.start_waypoint_index))
+        if target_edge <= self.local_edge:
+            return
+        metrics = self._metrics()
+        target_arc = metrics.cumulative[target_edge]
+        base = self._global_start()
+        # Never skip past another unresolved barrier before target_arc.
+        for action in self.actions_by_leg[self.leg_pos]:
+            if action.action_id not in self.resolved and action.arc_s < target_arc - 1e-6:
+                return
+        self.local_edge = target_edge
+        self.s = max(self.s, base + target_arc)
+        self.observed_arc = max(self.observed_arc, target_arc)
+        if self._last_pose is not None:
+            _, _, cross, _ = self._project_on_edge(self._last_pose, leg, target_edge)
+            self.cross_track = cross
+        self._progress_at = self._last_ts
+        self.stalled_sec = 0.0
+
     @property
     def _leg_metrics_arc(self) -> float:
         return max(0.0, self.s - self._global_start())
@@ -203,6 +231,35 @@ class RouteProgress:
             # because the pose is not at the active edge's tail.
             next_along, next_clamped, next_cross, next_length = self._project_on_edge(point, leg, edge + 1)
             if not near and next_along < -self.edge_advance_tol:
+                # A zero-length or sub-0.25m recording-jitter edge has an arbitrary tangent
+                # direction and can trap local_edge forever when the mount is >0.85m away on
+                # the forward corridor. Peek past consecutive micro-edges within a 1.5m cluster
+                # (never crossing an unresolved barrier) to check the first real outgoing edge.
+                if next_length <= 0.25:
+                    probe = edge + 1
+                    anchor_pt = leg.points_world[edge + 1]
+                    jumped = False
+                    while probe < len(leg.points_world) - 2:
+                        probe_arc = metrics.cumulative[probe + 1]
+                        if any(
+                            a.action_id not in self.resolved
+                            and metrics.cumulative[edge] - 1e-6 <= a.arc_s <= probe_arc + 1e-6
+                            for a in self.actions_by_leg[self.leg_pos]
+                        ):
+                            break
+                        if math.dist(anchor_pt, leg.points_world[probe + 1]) > 1.5:
+                            break
+                        pa, pc, px, pl = self._project_on_edge(point, leg, probe + 1)
+                        if pl > 0.25:
+                            if pa >= -self.edge_advance_tol and px <= cross + 0.5:
+                                edge = probe + 1
+                                self.local_edge = edge
+                                along, clamped, cross, length = pa, pc, px, pl
+                                jumped = True
+                            break
+                        probe += 1
+                    if jumped:
+                        continue
                 break
             edge += 1
             self.local_edge = edge

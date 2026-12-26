@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import json
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -24,6 +26,18 @@ DB_CANDIDATES = (
     Path(os.environ.get("APPDATA", "")) / "com.aptools.desktop" / "aptools.db",
     Path(os.environ.get("APPDATA", "")) / "com.azprtools.desktop" / "azprtools.db",
 )
+
+_VARIANT_PREFIXES = ("星彩", "异色", "闪光", "异化")
+
+
+def clean_kibo_name(raw: str) -> str:
+    """清理 OCR 噪声与星彩/异色前缀，保留纯奇波本体名。"""
+    text = re.sub(r"[^一-龥A-Za-z0-9]", "", str(raw or "")).strip()
+    for pfx in _VARIANT_PREFIXES:
+        if text.startswith(pfx) and len(text) > len(pfx):
+            text = text[len(pfx):]
+            break
+    return text
 
 
 def resolve_db(explicit: str | None = None) -> Path:
@@ -39,6 +53,24 @@ def resolve_db(explicit: str | None = None) -> Path:
 
 
 def active_uid(con: sqlite3.Connection) -> str:
+    # 优先读取用户在 APtools 设置里当前激活的 UID（kv_settings.app_settings.activeUid）
+    try:
+        kv = con.execute(
+            "SELECT value_json FROM kv_settings WHERE key = 'app_settings' LIMIT 1"
+        ).fetchone()
+        if kv and kv[0]:
+            cfg = json.loads(kv[0])
+            active = str((cfg or {}).get("activeUid") or "").strip()
+            if active:
+                has_rows = con.execute(
+                    "SELECT 1 FROM kibo_progress_v4 WHERE uid = ? LIMIT 1",
+                    (active,),
+                ).fetchone()
+                if has_rows:
+                    return active
+    except Exception:
+        pass
+
     row = con.execute(
         "SELECT uid FROM kibo_progress_v4 GROUP BY uid ORDER BY COUNT(*) DESC LIMIT 1"
     ).fetchone()
@@ -47,9 +79,26 @@ def active_uid(con: sqlite3.Connection) -> str:
     return str(row[0])
 
 
+def _fuzzy_match_name(cleaned: str, known_names: list[str]) -> str | None:
+    if not cleaned:
+        return None
+    if cleaned in known_names:
+        return cleaned
+    if len(cleaned) >= 3:
+        # 容忍 1 字 OCR 误识（等长仅 1 处不同）
+        hits = [
+            cand
+            for cand in known_names
+            if len(cand) == len(cleaned) and sum(a != b for a, b in zip(cand, cleaned)) == 1
+        ]
+        if len(hits) == 1:
+            return hits[0]
+    return None
+
+
 def add_casts(names: list[str], amount: int, *, uid: str | None = None,
               db_path: str | None = None, dry_run: bool = False) -> list[dict]:
-    """按名字累加技能次数，返回每条的前后值。名字不匹配则原样跳过。"""
+    """按名字累加技能次数，返回每条的前后值。支持去前缀与单字容错。"""
     if amount <= 0:
         return []
     db = resolve_db(db_path)
@@ -58,24 +107,33 @@ def add_casts(names: list[str], amount: int, *, uid: str | None = None,
     try:
         uid = uid or active_uid(con)
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        for name in names:
+        known_rows = con.execute(
+            "SELECT DISTINCT name FROM kibo_progress_v4 WHERE uid = ?",
+            (uid,),
+        ).fetchall()
+        known_names = [str(r[0]) for r in known_rows if r and r[0]]
+
+        for raw_name in names:
+            cleaned = clean_kibo_name(raw_name)
+            matched = _fuzzy_match_name(cleaned, known_names) or cleaned
             rows = con.execute(
-                "SELECT kibo_id, skill_casts, target_casts FROM kibo_progress_v4 "
+                "SELECT kibo_id, name, skill_casts, target_casts FROM kibo_progress_v4 "
                 "WHERE uid = ? AND name = ?",
-                (uid, name),
+                (uid, matched),
             ).fetchall()
             if not rows:
-                results.append({"name": name, "found": False})
+                results.append({"name": raw_name, "found": False})
                 continue
-            for kibo_id, casts, target in rows:
-                new_value = min(int(target), int(casts) + int(amount))
+            for kibo_id, db_name, casts, target in rows:
+                goal = max(50, int(target or 50))
+                new_value = min(goal, int(casts or 0) + int(amount))
                 results.append({
-                    "name": name, "found": True, "kibo_id": kibo_id,
-                    "before": int(casts), "after": new_value, "target": int(target),
+                    "name": db_name, "found": True, "kibo_id": kibo_id,
+                    "before": int(casts or 0), "after": new_value, "target": goal,
                 })
-                if not dry_run and new_value != casts:
+                if not dry_run and new_value != int(casts or 0):
                     con.execute(
-                        "UPDATE kibo_progress_v4 SET skill_casts = ?, updated_at = ? "
+                        "UPDATE kibo_progress_v4 SET unlocked = 1, skill_casts = ?, updated_at = ? "
                         "WHERE uid = ? AND kibo_id = ?",
                         (new_value, stamp, uid, kibo_id),
                     )

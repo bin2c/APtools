@@ -102,6 +102,7 @@ class FlightController:
     def __init__(self, plan: RoutePlan, *, backend: Any = None, clock: Callable[[], float] = time.monotonic,
                  lap: int = 1, config: dict | None = None, scene_verify: Callable[[ActionRecord], tuple[str, str]] | None = None,
                  scene_verifier: Any | None = None, timer_replay: bool = False, preset_recheck: bool = False,
+                 accept_timed_preset_mismatch: bool = False,
                  on_event: Callable[[str, dict], None] | None = None,
                  horizontal_release: Callable[[], None] | None = None):
         cfg = config or {}
@@ -116,6 +117,7 @@ class FlightController:
         self.scene_verifier = scene_verifier
         self.timer_replay = timer_replay
         self.preset_recheck = preset_recheck and plan.source == "preset"
+        self.accept_timed_preset_mismatch = bool(accept_timed_preset_mismatch) and self.preset_recheck
         self.max_spiral_climb_sec = float(cfg.get("max_spiral_climb_sec", 5.5))
         self.pending_low_altitude_debt: float = 0.0
         self._rechecks = 0
@@ -273,7 +275,8 @@ class FlightController:
                    key_sent=rec.key_sent, started_at=rec.started_at, completed_at=rec.completed_at,
                    critical=rec.critical)
         progress = self._pending_progress
-        if (rec.kind == "climb" and rec.elapsed >= 1.8 and evidence != "scene_proximity"
+        if (self.plan.source != "preset" and not rec.critical and rec.mode != "hover"
+                and rec.kind == "climb" and rec.elapsed >= 1.8 and evidence != "scene_proximity"
                 and self._is_spiral_or_steep_climb(rec, progress) and progress is not None):
             # If a long spiral climb finishes by timer without a recorded descend soon after,
             # queue a gentle low-altitude CTRL tuck-down once clear of the cliff.
@@ -290,6 +293,8 @@ class FlightController:
                 progress.resolve_action(base_id)
             if progress.pending_event in rec.base_action_ids:
                 progress.pending_event = None
+            if rec.mode == "hover" and rec.sample_end > rec.sample_start and hasattr(progress, "advance_past_action"):
+                progress.advance_past_action(rec.leg, rec.sample_end)
         self._active = None
         self._last_tick = None
         self._start_observation = None
@@ -386,7 +391,9 @@ class FlightController:
             timer.start()
 
     def _start(self, rec: ActionRecord, progress: RouteProgress | None, now: float, seq: int | None) -> None:
-        if rec.kind == "climb" and self._is_spiral_or_steep_climb(rec, progress):
+        # Never truncate calibrated preset / hover / scene-verified climbs (e.g. 雷雷云 8.0s cliff hover climb).
+        if (self.plan.source != "preset" and not rec.critical and rec.mode != "hover"
+                and rec.kind == "climb" and self._is_spiral_or_steep_climb(rec, progress)):
             rec.duration = min(rec.duration, self.max_spiral_climb_sec)
         self._active = rec
         self._rechecks = 0
@@ -511,9 +518,44 @@ class FlightController:
                 i_end = min(len(leg.points_world) - 1, rec.sample_end - leg.start_waypoint_index)
                 if (leg.index == rec.leg and leg.mode == "fly" and i_start <= i_end
                         and progress.pending_event in rec.base_action_ids
-                        and min(math.dist(progress.last_pose, leg.points_world[k]) for k in range(i_start, i_end + 1)) <= 5.0
                         and rec.started_at is not None and self.clock() - rec.started_at >= rec.duration):
-                    status, evidence, reason = "executed_unverified", "timed_climb_near_route", "live_scene_not_matchable"
+                    climb_dist = min(math.dist(progress.last_pose, leg.points_world[k]) for k in range(i_start, i_end + 1))
+                    cross_val = float(getattr(progress, "cross_track", 999.0))
+                    tol = 12.0 if self.accept_timed_preset_mismatch else 5.0
+                    on_corridor = bool(self.accept_timed_preset_mismatch and cross_val <= 8.0 and climb_dist <= 20.0)
+                    if climb_dist <= tol or on_corridor:
+                        status, evidence, reason = "executed_unverified", "timed_climb_near_route", "live_scene_not_matchable"
+                    else:
+                        reason = f"live_scene_not_matchable:dist={climb_dist:.1f},cross={cross_val:.1f}"
+        if (self.accept_timed_preset_mismatch and rec.key_sent and rec.mode == "hover"
+                and rec.verify == "scene" and rec.duration >= .5
+                and (
+                    (status == "failed" and evidence == "altitude_mismatch")
+                    or (status == "insufficient_evidence" and evidence in (
+                        "scene_asset_missing", "scene_assets_unavailable", "camera_rotation_only", "unchanged_frame"
+                    ))
+                )):
+            # Real gameplay camera pitch / time-of-day / weather often shifts SIFT vertical_offset
+            # by 60~100px even after SPACE was genuinely held for the full calibrated 8.0s cliff climb.
+            # When the full timed hold finished along the flight corridor (allowing mount braking coast),
+            # continue along the preset instead of hard-aborting before reaching the Boss.
+            progress = self._pending_progress
+            if progress is not None and progress.last_pose is not None:
+                leg = progress.current_leg()
+                i_start = max(0, rec.sample_start - leg.start_waypoint_index)
+                i_end = min(len(leg.points_world) - 1, rec.sample_end - leg.start_waypoint_index)
+                if (leg.index == rec.leg and leg.mode == "fly" and i_start <= i_end
+                        and progress.pending_event in rec.base_action_ids
+                        and rec.started_at is not None and self.clock() - rec.started_at >= rec.duration):
+                    climb_dist = min(math.dist(progress.last_pose, leg.points_world[k]) for k in range(i_start, i_end + 1))
+                    cross_val = float(getattr(progress, "cross_track", 999.0))
+                    if climb_dist <= 12.0 or (cross_val <= 8.0 and climb_dist <= 20.0):
+                        orig_reason = reason or evidence
+                        status, evidence, reason = (
+                            "executed_unverified",
+                            "timed_climb_near_route",
+                            f"scene_mismatch_fallback:{orig_reason}",
+                        )
         self._finish(rec, status, evidence, reason or ("" if not rec.reason else rec.reason))
 
     def tick(self, now: float | None = None, observation: Any = None, progress: RouteProgress | None = None,
@@ -552,11 +594,12 @@ class FlightController:
                     continue
                 leg_base = progress._global_start()
                 if progress.s > leg_base + rec.arc_s + 0.6:
-                    if rec.critical or self.plan.source == "preset":
+                    if rec.critical or rec.mode == "hover":
                         rec.status = "failed"
                         rec.reason = "missed_event_not_replayed"
                     else:
-                        # Non-critical move climb/descend on auto-route: skip cleanly instead of aborting the whole route.
+                        # Non-critical moving timer micro-tap (e.g. 0.2s taps spaced <1m apart before a hover cliff climb):
+                        # skip cleanly instead of aborting the entire boss approach with height_action_failed.
                         rec.status = "skipped"
                         rec.reason = "missed_noncritical_skipped"
                         for base_id in rec.base_action_ids:

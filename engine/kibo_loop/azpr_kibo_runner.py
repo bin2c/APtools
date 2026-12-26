@@ -102,11 +102,10 @@ def run_kibo_loop(
         record(f"已核对第 {slot + 1} 槽中断前的施放", "RUNNING", 2)
 
 
-    def sync_skill_counts(progress, target: int) -> None:
-        """本批完成后，把 3 只奇波的技能次数写回图鉴（失败不影响刷取）。"""
+    def sync_skill_counts(batch_progress, actual_target: int, *, equipped_names: list[str] | None = None, equipped_items: list | None = None) -> None:
+        """本批完成后，把本批奇波的技能次数写回图鉴（失败不影响刷取）。"""
         try:
             import numpy as np
-            from PIL import Image
 
             engine_root = Path(__file__).resolve().parent.parent
             if str(engine_root) not in sys.path:
@@ -115,26 +114,54 @@ def run_kibo_loop(
             from resource_updater import BoxOcrWorker
 
             names: list[str] = []
-            ocr = BoxOcrWorker()
+            preset_names = list(equipped_names or [])
+            items = list(equipped_items if equipped_items is not None else (getattr(batch_progress, "equipped", []) or []))
+            slot_count = max(len(preset_names), len(items))
+            ocr = None
+            rapid_rec = None
             try:
-                for item in getattr(progress, "equipped", []) or []:
-                    mask = item.name.convert("L")
-                    # 掩膜是白字黑底，转成白底黑字再 OCR
-                    canvas = mask.point(lambda value: 0 if value > 128 else 255).convert("RGB")
-                    text = ocr.recognize(np.asarray(canvas)[:, :, ::-1]).get("text", "")
-                    text = text.replace(" ", "").strip()
-                    if text:
-                        names.append(text)
+                from rapidocr_onnxruntime import RapidOCR  # type: ignore
+
+                rapid_rec = getattr(RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1), "text_recognizer", None)
+            except Exception:
+                rapid_rec = None
+            try:
+                for idx in range(slot_count):
+                    known = (preset_names[idx] if idx < len(preset_names) else "").strip()
+                    if known:
+                        names.append(known)
+                        continue
+                    if idx < len(items) and getattr(items[idx], "name", None) is not None:
+                        mask = items[idx].name.convert("L")
+                        canvas = mask.point(lambda value: 0 if value > 128 else 255).convert("RGB")
+                        arr = np.pad(np.asarray(canvas)[:, :, ::-1], ((8, 8), (12, 12), (0, 0)), constant_values=255)
+                        text = ""
+                        if rapid_rec is not None:
+                            try:
+                                r_out, _ = rapid_rec([arr])
+                                if r_out:
+                                    text = skill_sync.clean_kibo_name(str(r_out[0][0] or ""))
+                            except Exception:
+                                text = ""
+                        if not text:
+                            if ocr is None:
+                                ocr = BoxOcrWorker()
+                            text = skill_sync.clean_kibo_name(ocr.recognize(arr, scale=2.5).get("text", ""))
+                        if text:
+                            names.append(text)
             finally:
-                ocr.close()
+                if ocr is not None:
+                    ocr.close()
             if not names:
                 record("技能回写：没读到奇波名字，跳过")
                 return
-            rows = skill_sync.add_casts(names, int(target))
+            db_candidate = (Path(diag_dir).resolve().parent / "aptools.db") if diag_dir is not None else None
+            db_arg = str(db_candidate) if (db_candidate and db_candidate.is_file()) else None
+            rows = skill_sync.add_casts(names, int(actual_target), db_path=db_arg)
             summary = "、".join(
                 f"{row['name']} {row['before']}->{row['after']}" for row in rows if row.get("found")
             ) or "无匹配记录"
-            record(f"技能回写 +{target}：{summary}")
+            record(f"技能回写 +{actual_target}：{summary}")
         except Exception as error:  # noqa: BLE001
             record(f"技能回写失败（不影响刷取）：{error}")
 
@@ -156,7 +183,12 @@ def run_kibo_loop(
                     report_cb,
                     limit_batches=remaining,
                     checkpoint=progress,
-                    on_batch=sync_skill_counts,
+                    on_batch=lambda bp, bt: sync_skill_counts(
+                        bp,
+                        bt,
+                        equipped_names=list(getattr(inventory, "equipped_names", []) or []),
+                        equipped_items=list(getattr(progress, "equipped", []) or []),
+                    ),
                 )
                 return
             except FocusInterrupted as error:
@@ -213,7 +245,7 @@ def run_kibo_loop(
                         progress.resolve_cast(applied=False)
                     progress.save()
 
-            record("等待游戏窗口，请切回「汐变圜影 III」", "PREFLIGHT", 0)
+            record("等待游戏窗口，请切回「塑流圆影 III」", "PREFLIGHT", 0)
             if hwnd and USER.IsWindow(hwnd):
                 game_window = hwnd
             else:

@@ -40,6 +40,38 @@ namespace APtoolsChildSession
         }
     }
 
+    internal sealed class FullscreenOverlayBar : Form
+    {
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                const int WS_EX_TOOLWINDOW = 0x00000080;
+                const int WS_EX_TOPMOST = 0x00000008;
+                var cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+                return cp;
+            }
+        }
+
+        public FullscreenOverlayBar()
+        {
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.ShowInTaskbar = false;
+            this.TopMost = true;
+            this.StartPosition = FormStartPosition.Manual;
+            this.BackColor = Color.FromArgb(16, 24, 40);
+            this.Opacity = 0.94;
+            this.Height = 38;
+            this.Padding = new Padding(12, 4, 8, 4);
+        }
+    }
+
     internal sealed class ChildSessionForm : Form
     {
         [DllImport("wtsapi32.dll", SetLastError = true)]
@@ -60,6 +92,72 @@ namespace APtoolsChildSession
         [DllImport("user32.dll")]
         private static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int X,
+            int Y,
+            int cx,
+            int cy,
+            uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetLayeredWindowAttributes(
+            IntPtr hwnd,
+            uint crKey,
+            byte bAlpha,
+            uint dwFlags);
+
+        private const int GWL_EXSTYLE = -20;
+        private const int WS_EX_TRANSPARENT = 0x00000020;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_APPWINDOW = 0x00040000;
+        private const int WS_EX_LAYERED = 0x00080000;
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const uint LWA_ALPHA = 0x00000002;
+        private const int SW_HIDE = 0;
+        private const int SW_SHOWNOACTIVATE = 4;
+        private const int SW_SHOW = 5;
+        private const int SW_RESTORE = 9;
+        private static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_FRAMECHANGED = 0x0020;
+
+        private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+        private const int WH_KEYBOARD_LL = 13;
+        private const int WM_KEYDOWN = 0x0100;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int VK_ESCAPE = 0x1B;
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
@@ -76,24 +174,38 @@ namespace APtoolsChildSession
         private readonly Label _statusLabel;
         private readonly Button _popAptoolsBtn;
         private readonly Button _cursorBtn;
+        private readonly Button _stopTasksBtn;
         private readonly Button _readonlyBtn;
         private readonly Button _pipBtn;
         private readonly Button _topmostBtn;
+        private readonly Button _backgroundBtn;
         private readonly Button _fullscreenBtn;
         private readonly Button _disconnectBtn;
-        private readonly Panel _fsBar;
+        private readonly FullscreenOverlayBar _fsBar;
+        private readonly Label _fsHintLabel;
+        private readonly Button _fsRoBtn;
         private readonly RdpAxHost _rdp;
         private readonly Timer _pollTimer;
+        private readonly NotifyIcon _trayIcon;
+        private readonly LowLevelKeyboardProc _kbHookProc;
+        private IntPtr _kbHook = IntPtr.Zero;
+        private DateTime _fsHintUntil = DateTime.MinValue;
+        private DateTime _lastActionAt = DateTime.MinValue;
 
         private bool _isPip = false;
         private bool _isTopMost = false;
         private bool _isReadOnly = false;
         private bool _isFullScreen = false;
+        private bool _isBackground = false;
         private bool _connected = false;
         private uint _childSessionId = 0;
         private string _lastError = "";
         private Rectangle _normalBounds = Rectangle.Empty;
         private FormWindowState _preFsWindowState = FormWindowState.Normal;
+        private Rectangle _preBgBounds = Rectangle.Empty;
+        private FormWindowState _preBgWindowState = FormWindowState.Normal;
+        private bool _preBgTopMost = false;
+        private bool _shownBgTip = false;
 
         public ChildSessionForm(
             int rdpWidth,
@@ -147,6 +259,9 @@ namespace APtoolsChildSession
             _fullscreenBtn = MakeBtn("全屏", 52, Color.FromArgb(30, 52, 86));
             _fullscreenBtn.Click += (s, e) => ToggleFullScreen();
 
+            _backgroundBtn = MakeBtn("切后台", 58, Color.FromArgb(42, 66, 108));
+            _backgroundBtn.Click += (s, e) => ToggleBackground();
+
             _topmostBtn = MakeBtn("置顶", 56, Color.FromArgb(30, 52, 86));
             _topmostBtn.Click += (s, e) => ToggleTopMost();
 
@@ -160,6 +275,10 @@ namespace APtoolsChildSession
             _cursorBtn.Visible = hasHelper;
             _cursorBtn.Click += (s, e) => RunManagerAction("show_cursor", _cursorBtn, "已显示");
 
+            _stopTasksBtn = MakeBtn("结束运行", 68, Color.FromArgb(180, 68, 22));
+            _stopTasksBtn.Visible = hasHelper;
+            _stopTasksBtn.Click += (s, e) => RunManagerAction("stop_tasks", _stopTasksBtn, "已停止");
+
             _popAptoolsBtn = MakeBtn("弹出APtools", 90, Color.FromArgb(15, 98, 254));
             _popAptoolsBtn.Visible = hasHelper && !string.IsNullOrEmpty(_aptoolsExe);
             _popAptoolsBtn.Click += (s, e) => RunManagerAction("pop_aptools", _popAptoolsBtn, "已弹出");
@@ -169,6 +288,11 @@ namespace APtoolsChildSession
             if (_popAptoolsBtn.Visible)
             {
                 _topBar.Controls.Add(_popAptoolsBtn);
+                _topBar.Controls.Add(MakeSpacer());
+            }
+            if (_stopTasksBtn.Visible)
+            {
+                _topBar.Controls.Add(_stopTasksBtn);
                 _topBar.Controls.Add(MakeSpacer());
             }
             if (_cursorBtn.Visible)
@@ -182,51 +306,118 @@ namespace APtoolsChildSession
             _topBar.Controls.Add(MakeSpacer());
             _topBar.Controls.Add(_topmostBtn);
             _topBar.Controls.Add(MakeSpacer());
+            _topBar.Controls.Add(_backgroundBtn);
+            _topBar.Controls.Add(MakeSpacer());
             _topBar.Controls.Add(_fullscreenBtn);
             _topBar.Controls.Add(MakeSpacer());
             _topBar.Controls.Add(_disconnectBtn);
 
-            // Fullscreen floating hover bar (appears when mouse moves to top-center in fullscreen)
-            _fsBar = new Panel
+            // System tray icon used while hidden in background (keeps RDP rendering alive)
+            var trayMenu = new ContextMenuStrip();
+            trayMenu.Items.Add("切回前台", null, (s, e) => SetBackgroundState(false));
+            trayMenu.Items.Add("小窗模式", null, (s, e) =>
             {
-                Height = 36,
-                Width = 368,
-                BackColor = Color.FromArgb(20, 30, 48),
+                SetBackgroundState(false);
+                SetPipState(true);
+            });
+            if (hasHelper)
+            {
+                trayMenu.Items.Add("结束后台任务", null, (s, e) => RunManagerAction("stop_tasks", null, ""));
+            }
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add("断开预览", null, (s, e) => SafeDisconnectAndClose());
+
+            _trayIcon = new NotifyIcon
+            {
+                Icon = SystemIcons.Application,
+                Text = "APtools 后台子会话（点击切回前台）",
+                ContextMenuStrip = trayMenu,
                 Visible = false,
-                Padding = new Padding(6, 4, 6, 4),
             };
-            var fsExitBtn = MakeBtn("退出全屏", 82, Color.FromArgb(185, 45, 55));
+            _trayIcon.MouseClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left) SetBackgroundState(false);
+            };
+            _trayIcon.DoubleClick += (s, e) => SetBackgroundState(false);
+
+            // Independent TopMost fullscreen overlay bar (never occluded by MsRdpClient9 ActiveX).
+            // Appears when cursor touches anywhere along the top screen edge; has a red '×' at top-right.
+            _fsBar = new FullscreenOverlayBar();
+            _fsHintLabel = new Label
+            {
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(148, 210, 255),
+                Text = "子会话全屏 · 按 ESC 或点右上角 × 退出全屏",
+            };
+            var fsCloseXBtn = MakeBtn("×", 40, Color.FromArgb(205, 42, 56));
+            fsCloseXBtn.Font = new Font("Microsoft YaHei UI", 12.5f, FontStyle.Bold);
+            fsCloseXBtn.Click += (s, e) => SetFullScreenState(false);
+
+            var fsExitBtn = MakeBtn("退出全屏", 76, Color.FromArgb(185, 45, 55));
             fsExitBtn.Click += (s, e) => SetFullScreenState(false);
-            var fsRoBtn = MakeBtn("只读", 56, Color.FromArgb(30, 52, 86));
-            fsRoBtn.Click += (s, e) => ToggleReadOnly();
+
+            var fsBgBtn = MakeBtn("切后台", 60, Color.FromArgb(42, 66, 108));
+            fsBgBtn.Click += (s, e) => SetBackgroundState(true);
+
+            _fsRoBtn = MakeBtn("只读", 56, Color.FromArgb(30, 52, 86));
+            _fsRoBtn.Click += (s, e) => ToggleReadOnly();
+
             var fsCurBtn = MakeBtn("显示鼠标", 78, Color.FromArgb(34, 62, 102));
+            fsCurBtn.Visible = hasHelper;
             fsCurBtn.Click += (s, e) => RunManagerAction("show_cursor", fsCurBtn, "已显示");
+
+            var fsStopBtn = MakeBtn("结束运行", 74, Color.FromArgb(180, 68, 22));
+            fsStopBtn.Visible = hasHelper;
+            fsStopBtn.Click += (s, e) => RunManagerAction("stop_tasks", fsStopBtn, "已停止");
+
             var fsPopBtn = MakeBtn("弹出APtools", 96, Color.FromArgb(15, 98, 254));
+            fsPopBtn.Visible = hasHelper && !string.IsNullOrEmpty(_aptoolsExe);
             fsPopBtn.Click += (s, e) => RunManagerAction("pop_aptools", fsPopBtn, "已弹出");
-            _fsBar.Controls.Add(fsPopBtn);
+
+            _fsBar.Controls.Add(_fsHintLabel);
+            if (fsPopBtn.Visible)
+            {
+                _fsBar.Controls.Add(fsPopBtn);
+                _fsBar.Controls.Add(MakeSpacer());
+            }
+            if (fsStopBtn.Visible)
+            {
+                _fsBar.Controls.Add(fsStopBtn);
+                _fsBar.Controls.Add(MakeSpacer());
+            }
+            if (fsCurBtn.Visible)
+            {
+                _fsBar.Controls.Add(fsCurBtn);
+                _fsBar.Controls.Add(MakeSpacer());
+            }
+            _fsBar.Controls.Add(_fsRoBtn);
             _fsBar.Controls.Add(MakeSpacer());
-            _fsBar.Controls.Add(fsCurBtn);
-            _fsBar.Controls.Add(MakeSpacer());
-            _fsBar.Controls.Add(fsRoBtn);
+            _fsBar.Controls.Add(fsBgBtn);
             _fsBar.Controls.Add(MakeSpacer());
             _fsBar.Controls.Add(fsExitBtn);
+            _fsBar.Controls.Add(MakeSpacer());
+            _fsBar.Controls.Add(fsCloseXBtn);
 
             _rdp = new RdpAxHost
             {
                 Dock = DockStyle.Fill,
             };
 
-            this.Controls.Add(_fsBar);
             this.Controls.Add(_rdp);
             this.Controls.Add(_topBar);
-            _fsBar.BringToFront();
 
-            _pollTimer = new Timer { Interval = 250 };
+            _kbHookProc = KeyboardHookCallback;
+
+            _pollTimer = new Timer { Interval = 100 };
             _pollTimer.Tick += (s, e) => OnPollTick();
 
             this.Shown += (s, e) =>
             {
                 TryApplyDarkTitlebar();
+                InstallKeyboardHook();
                 BeginConnect();
                 _pollTimer.Start();
             };
@@ -240,6 +431,22 @@ namespace APtoolsChildSession
             this.FormClosing += (s, e) =>
             {
                 _pollTimer.Stop();
+                UninstallKeyboardHook();
+                try
+                {
+                    if (_fsBar != null && !_fsBar.IsDisposed)
+                    {
+                        _fsBar.Hide();
+                        _fsBar.Dispose();
+                    }
+                }
+                catch { }
+                try
+                {
+                    _trayIcon.Visible = false;
+                    _trayIcon.Dispose();
+                }
+                catch { }
                 try
                 {
                     dynamic ocx = _rdp.Ocx;
@@ -291,16 +498,187 @@ namespace APtoolsChildSession
 
         private void UpdateCompactToolbar()
         {
-            bool narrow = this.ClientSize.Width < 600;
+            bool narrow = this.ClientSize.Width < 740;
             _fullscreenBtn.Visible = !narrow;
             _statusLabel.Visible = !narrow;
+            _popAptoolsBtn.Width = narrow ? 76 : 90;
+            _stopTasksBtn.Width = narrow ? 58 : 68;
+            _cursorBtn.Width = narrow ? 58 : 74;
+            _readonlyBtn.Width = narrow ? 42 : 52;
+            _pipBtn.Width = narrow ? 42 : 52;
+            _topmostBtn.Width = narrow ? 44 : 56;
+            _backgroundBtn.Width = narrow ? 48 : 58;
+            _disconnectBtn.Width = narrow ? 42 : 52;
+        }
+
+        private void SetBackgroundState(bool toBackground)
+        {
+            if (_isBackground == toBackground) return;
+            if (toBackground)
+            {
+                if (_isFullScreen)
+                {
+                    SetFullScreenState(false);
+                }
+                _preBgWindowState = this.WindowState;
+                if (this.WindowState == FormWindowState.Maximized || this.WindowState == FormWindowState.Minimized)
+                {
+                    this.WindowState = FormWindowState.Normal;
+                }
+                _preBgBounds = this.Bounds;
+                _preBgTopMost = _isTopMost;
+                _isBackground = true;
+
+                // Pure Win32 style swap (NEVER touch Form.ShowInTaskbar, which calls RecreateHandle()
+                // and disconnects the MsRdpClient9 ActiveX!). Keeping the window visible & non-minimized
+                // at alpha=0 + click-through + toolwindow ensures mstscax NEVER suppresses rendering.
+                this.TopMost = false;
+                try
+                {
+                    ShowWindow(this.Handle, SW_HIDE);
+                    int ex = GetWindowLong(this.Handle, GWL_EXSTYLE);
+                    ex &= ~WS_EX_APPWINDOW;
+                    ex |= WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED;
+                    SetWindowLong(this.Handle, GWL_EXSTYLE, ex);
+                    SetLayeredWindowAttributes(this.Handle, 0, 0, LWA_ALPHA);
+                    SetWindowPos(
+                        this.Handle,
+                        HWND_BOTTOM,
+                        0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                    ShowWindow(this.Handle, SW_SHOWNOACTIVATE);
+                }
+                catch { }
+
+                _trayIcon.Text = _childSessionId > 0
+                    ? string.Format("APtools 子会话 #{0}（后台运行中，点击切回前台）", _childSessionId)
+                    : "APtools 后台子会话（点击切回前台）";
+                _trayIcon.Visible = true;
+                if (!_shownBgTip)
+                {
+                    _shownBgTip = true;
+                    try
+                    {
+                        _trayIcon.ShowBalloonTip(
+                            2200,
+                            "子会话已切入后台",
+                            "游戏与自动任务继续全速运行，点击托盘图标或 APtools「切回前台」即可恢复窗口。",
+                            ToolTipIcon.Info);
+                    }
+                    catch { }
+                }
+                WriteStatus(true, "后台运行中");
+            }
+            else
+            {
+                _isBackground = false;
+                try { _trayIcon.Visible = false; } catch { }
+                try
+                {
+                    ShowWindow(this.Handle, SW_HIDE);
+                    int ex = GetWindowLong(this.Handle, GWL_EXSTYLE);
+                    ex &= ~(WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_LAYERED);
+                    ex |= WS_EX_APPWINDOW;
+                    SetWindowLong(this.Handle, GWL_EXSTYLE, ex);
+                    SetWindowPos(
+                        this.Handle,
+                        IntPtr.Zero,
+                        0, 0, 0, 0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+                    ShowWindow(this.Handle, SW_SHOW);
+                }
+                catch { }
+
+                if (_preBgBounds != Rectangle.Empty)
+                {
+                    this.Bounds = _preBgBounds;
+                }
+                if (_preBgWindowState == FormWindowState.Maximized)
+                {
+                    this.WindowState = FormWindowState.Maximized;
+                }
+                ApplyTopMostState(_preBgTopMost);
+                ShowWindow(this.Handle, SW_RESTORE);
+                SetForegroundWindow(this.Handle);
+                UpdateCompactToolbar();
+                WriteStatus(true, _connected ? "运行中" : "连接中");
+            }
+        }
+
+        private void ToggleBackground()
+        {
+            SetBackgroundState(!_isBackground);
+        }
+
+        private void InstallKeyboardHook()
+        {
+            if (_kbHook != IntPtr.Zero) return;
+            try
+            {
+                using (var proc = Process.GetCurrentProcess())
+                using (var mod = proc.MainModule)
+                {
+                    IntPtr hMod = mod != null ? GetModuleHandle(mod.ModuleName) : IntPtr.Zero;
+                    _kbHook = SetWindowsHookEx(WH_KEYBOARD_LL, _kbHookProc, hMod, 0);
+                }
+            }
+            catch { }
+        }
+
+        private void UninstallKeyboardHook()
+        {
+            if (_kbHook == IntPtr.Zero) return;
+            try { UnhookWindowsHookEx(_kbHook); } catch { }
+            _kbHook = IntPtr.Zero;
+        }
+
+        private bool IsHostForeground()
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+                uint fgPid = 0;
+                GetWindowThreadProcessId(fg, out fgPid);
+                return fgPid == (uint)Process.GetCurrentProcess().Id;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0 && _isFullScreen && !_isBackground)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
+                {
+                    int vkCode = Marshal.ReadInt32(lParam);
+                    if (vkCode == VK_ESCAPE && IsHostForeground())
+                    {
+                        try
+                        {
+                            this.BeginInvoke(new Action(() => SetFullScreenState(false)));
+                        }
+                        catch { }
+                        return (IntPtr)1;
+                    }
+                }
+            }
+            return CallNextHookEx(_kbHook, nCode, wParam, lParam);
         }
 
         private void PositionFullscreenBar()
         {
-            if (!_isFullScreen) return;
-            _fsBar.Location = new Point(Math.Max(0, (this.ClientSize.Width - _fsBar.Width) / 2), 0);
-            _fsBar.BringToFront();
+            if (!_isFullScreen || _fsBar == null || _fsBar.IsDisposed) return;
+            var scr = Screen.FromControl(this).Bounds;
+            _fsBar.Bounds = new Rectangle(scr.Left, scr.Top, scr.Width, 38);
+            if (_fsBar.Visible)
+            {
+                _fsBar.TopMost = true;
+            }
         }
 
         private void ApplyTopMostState(bool enabled)
@@ -334,6 +712,11 @@ namespace APtoolsChildSession
             _readonlyBtn.BackColor = _isReadOnly
                 ? Color.FromArgb(180, 83, 9)
                 : Color.FromArgb(30, 52, 86);
+            if (_fsRoBtn != null && !_fsRoBtn.IsDisposed)
+            {
+                _fsRoBtn.Text = _isReadOnly ? "只读中" : "只读";
+                _fsRoBtn.BackColor = _readonlyBtn.BackColor;
+            }
             WriteStatus(true, _connected ? "运行中" : "连接中");
         }
 
@@ -411,12 +794,18 @@ namespace APtoolsChildSession
                 _topBar.Visible = false;
                 this.FormBorderStyle = FormBorderStyle.None;
                 this.Bounds = scr;
+                _fsHintUntil = DateTime.UtcNow.AddSeconds(2.4);
                 PositionFullscreenBar();
-                _fsBar.Visible = false;
+                if (!_fsBar.Visible) _fsBar.Show();
+                _fsBar.TopMost = true;
             }
             else
             {
-                _fsBar.Visible = false;
+                _fsHintUntil = DateTime.MinValue;
+                if (_fsBar != null && !_fsBar.IsDisposed && _fsBar.Visible)
+                {
+                    _fsBar.Hide();
+                }
                 this.FormBorderStyle = FormBorderStyle.Sizable;
                 _topBar.Visible = true;
                 if (_normalBounds != Rectangle.Empty)
@@ -439,6 +828,12 @@ namespace APtoolsChildSession
             {
                 return;
             }
+            // Debounce rapid double-clicks so overlapping schtasks never race
+            if ((DateTime.UtcNow - _lastActionAt).TotalMilliseconds < 1100)
+            {
+                return;
+            }
+            _lastActionAt = DateTime.UtcNow;
             try
             {
                 string extra = (action == "pop_aptools" && !string.IsNullOrEmpty(_aptoolsExe))
@@ -457,18 +852,19 @@ namespace APtoolsChildSession
                 };
                 Process.Start(psi);
 
-                // If currently in read-only mode and user clicked Pop APtools or Show Cursor,
-                // keep read-only state as-is unless user wants to interact.
-                string orig = btn.Text;
-                btn.Text = feedbackLabel;
-                var reset = new Timer { Interval = 1800 };
-                reset.Tick += (s, e) =>
+                if (btn != null && !string.IsNullOrEmpty(feedbackLabel))
                 {
-                    reset.Stop();
-                    reset.Dispose();
-                    if (!this.IsDisposed) btn.Text = orig;
-                };
-                reset.Start();
+                    string orig = btn.Text;
+                    btn.Text = feedbackLabel;
+                    var reset = new Timer { Interval = 1800 };
+                    reset.Tick += (s, e) =>
+                    {
+                        reset.Stop();
+                        reset.Dispose();
+                        if (!this.IsDisposed) btn.Text = orig;
+                    };
+                    reset.Start();
+                }
             }
             catch (Exception ex)
             {
@@ -507,6 +903,8 @@ namespace APtoolsChildSession
                     adv.RedirectClipboard = true;
                     adv.AudioRedirectionMode = _audioMode;
                     adv.DisplayConnectionBar = false;
+                    try { adv.BitmapPeristence = 0; } catch { }
+                    try { adv.EnableWindowsKey = 1; } catch { }
                     try { adv.RelativeMouseMode = false; } catch { }
                 }
                 catch { }
@@ -552,27 +950,34 @@ namespace APtoolsChildSession
         {
             try
             {
-                // Fullscreen top-center hover bar detection (runs every 250ms for snappy feel)
-                if (_isFullScreen)
+                // Fullscreen top-edge hover bar (independent TopMost Form, responds anywhere along top edge)
+                if (_isFullScreen && !_isBackground && _fsBar != null && !_fsBar.IsDisposed)
                 {
                     var scr = Screen.FromControl(this).Bounds;
                     var mp = Control.MousePosition;
-                    int cx = scr.Left + scr.Width / 2;
-                    bool nearTop = mp.Y >= scr.Top && mp.Y <= scr.Top + (_fsBar.Visible ? 44 : 10);
-                    bool nearCenter = Math.Abs(mp.X - cx) <= (_fsBar.Width / 2 + 40);
-                    bool wantShow = nearTop && nearCenter;
+                    bool inScreenX = mp.X >= scr.Left && mp.X <= scr.Right;
+                    bool nearTop = inScreenX && mp.Y >= scr.Top && mp.Y <= scr.Top + (_fsBar.Visible ? 56 : 14);
+                    bool keepInitialHint = DateTime.UtcNow < _fsHintUntil;
+                    bool wantShow = (nearTop && (IsHostForeground() || _fsBar.Visible)) || keepInitialHint;
                     if (_fsBar.Visible != wantShow)
                     {
-                        PositionFullscreenBar();
-                        _fsBar.Visible = wantShow;
-                        if (wantShow) _fsBar.BringToFront();
+                        if (wantShow)
+                        {
+                            PositionFullscreenBar();
+                            _fsBar.Show();
+                            _fsBar.TopMost = true;
+                        }
+                        else
+                        {
+                            _fsBar.Hide();
+                        }
                     }
                 }
 
                 ProcessPendingCommand();
 
                 _tickCount++;
-                if (_tickCount % 2 != 0) return; // Update status & WTS every 500ms
+                if (_tickCount % 5 != 0) return; // Update status & WTS every 500ms
 
                 uint sid = 0;
                 if (WTSGetChildSessionId(out sid) && sid > 0)
@@ -606,7 +1011,7 @@ namespace APtoolsChildSession
                         : "未连接";
                 }
 
-                WriteStatus(true, _connected ? "运行中" : "连接中");
+                WriteStatus(true, _isBackground ? "后台运行中" : (_connected ? "运行中" : "连接中"));
             }
             catch { }
         }
@@ -630,21 +1035,37 @@ namespace APtoolsChildSession
             {
                 SafeDisconnectAndClose();
             }
+            else if (cmd == "background")
+            {
+                ToggleBackground();
+            }
+            else if (cmd == "background_on" || cmd == "hide")
+            {
+                SetBackgroundState(true);
+            }
+            else if (cmd == "background_off" || cmd == "show")
+            {
+                SetBackgroundState(false);
+            }
             else if (cmd == "focus")
             {
+                if (_isBackground) SetBackgroundState(false);
                 ShowWindow(this.Handle, 9); // SW_RESTORE
                 SetForegroundWindow(this.Handle);
             }
             else if (cmd == "pip")
             {
+                if (_isBackground) SetBackgroundState(false);
                 TogglePip();
             }
             else if (cmd == "pip_on")
             {
+                if (_isBackground) SetBackgroundState(false);
                 SetPipState(true);
             }
             else if (cmd == "pip_off")
             {
+                if (_isBackground) SetBackgroundState(false);
                 SetPipState(false);
             }
             else if (cmd == "topmost")
@@ -673,10 +1094,12 @@ namespace APtoolsChildSession
             }
             else if (cmd == "fullscreen")
             {
+                if (_isBackground) SetBackgroundState(false);
                 ToggleFullScreen();
             }
             else if (cmd == "fullscreen_on")
             {
+                if (_isBackground) SetBackgroundState(false);
                 SetFullScreenState(true);
             }
             else if (cmd == "fullscreen_off")
@@ -699,7 +1122,7 @@ namespace APtoolsChildSession
                 string dir = Path.GetDirectoryName(_statusFile);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 string json = string.Format(
-                    "{{\"running\":{0},\"connected\":{1},\"sessionId\":{2},\"pid\":{3},\"hwnd\":{4},\"width\":{5},\"height\":{6},\"pip\":{7},\"topmost\":{8},\"readonly\":{9},\"fullscreen\":{10},\"state\":\"{11}\",\"error\":\"{12}\",\"updatedAt\":{13}}}",
+                    "{{\"running\":{0},\"connected\":{1},\"sessionId\":{2},\"pid\":{3},\"hwnd\":{4},\"width\":{5},\"height\":{6},\"pip\":{7},\"topmost\":{8},\"readonly\":{9},\"fullscreen\":{10},\"background\":{11},\"state\":\"{12}\",\"error\":\"{13}\",\"updatedAt\":{14}}}",
                     running ? "true" : "false",
                     _connected ? "true" : "false",
                     _childSessionId,
@@ -711,10 +1134,11 @@ namespace APtoolsChildSession
                     _isTopMost ? "true" : "false",
                     _isReadOnly ? "true" : "false",
                     _isFullScreen ? "true" : "false",
+                    _isBackground ? "true" : "false",
                     Esc(stateText),
                     Esc(_lastError),
                     DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                File.WriteAllText(_statusFile, json, Encoding.UTF8);
+                File.WriteAllText(_statusFile, json, new UTF8Encoding(false));
             }
             catch { }
         }

@@ -64,9 +64,9 @@ TASK_PRESETS: dict[str, dict] = {
             {"label": "保存进度与断点", "kind": "bg_key", "vk": VK_ESCAPE},
         ],
     },
-    "homestead_capture": {"name": "抓取家园毕业奇波", "steps": ["核对目标", "星结", "确认结果"]},
     "homestead_dispatch": {"name": "一键派驻最优家园奇波", "steps": ["检查", "撤回", "扫描", "优化", "派驻"]},
-    "homestead_preview": {"name": "预览家园奇波派驻", "steps": ["检查", "保留", "扫描", "优化", "预览"]},
+    "homestead_preview": {"name": "选出最优家园奇波", "steps": ["检查", "保留", "扫描", "优化", "选出方案"]},
+    "homestead_apply": {"name": "一键派入已选家园奇波", "steps": ["核对方案", "撤回原奇波", "加入劳作手册", "完成"]},
     "kibo_duel": {
         "name": "自动奇波对决",
         "steps": [
@@ -115,31 +115,36 @@ def post_bg_key(hwnd: int, vk: int) -> None:
 
 def capture_wgc_frame(hwnd: int, timeout: float = 1.8) -> np.ndarray | None:
     try:
-        from windows_capture import WindowsCapture
-        from wgc_compat import wgc_capture_options
+        from wgc_compat import capture_window_gdi, crop_client_area, start_wgc_capture
     except ImportError:
         return None
     buf: list[np.ndarray] = []
     done = threading.Event()
-    cap = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
 
-    @cap.event
     def on_frame_arrived(frame, control):
-        buf.append(frame.frame_buffer[:, :, :3].copy())
+        raw = frame.frame_buffer[:, :, :3].copy()
+        cropped = crop_client_area(hwnd, raw)
+        buf.append(cropped if cropped is not None else raw)
         done.set()
         control.stop()
 
-    @cap.event
     def on_closed():
         done.set()
 
     try:
-        ctrl = cap.start_free_threaded()
+        ctrl = start_wgc_capture(
+            hwnd,
+            on_frame_arrived=on_frame_arrived,
+            on_closed=on_closed,
+            allow_gdi_fallback=True,
+        )
         done.wait(timeout)
         ctrl.stop()
     except Exception:
-        return None
-    return buf[0] if buf else None
+        return capture_window_gdi(hwnd)
+    if buf:
+        return buf[0]
+    return capture_window_gdi(hwnd)
 
 
 def frame_digest(frame: np.ndarray) -> str:
@@ -182,11 +187,7 @@ def main() -> None:
     boss_account = "default"
     boss_expected_signature = ""
     base_task_id = raw_task_id
-    capture_target = ""
-    if raw_task_id.startswith("homestead_capture:"):
-        base_task_id = "homestead_capture"
-        capture_target = unquote(raw_task_id.split(":", 2)[1])
-    elif raw_task_id.startswith("kibo_duel"):
+    if raw_task_id.startswith("kibo_duel"):
         base_task_id = "kibo_duel"
     elif raw_task_id.startswith("silver_farm:"):
         parts = raw_task_id.split(":")
@@ -256,7 +257,7 @@ def main() -> None:
         payload = {
             "type": "checkpoint" if checkpoint else "state",
             "fsmState": fsm_state,
-            "taskId": raw_task_id if base_task_id == "homestead_capture" else base_task_id,
+            "taskId": base_task_id,
             "taskName": task_name,
             "stepIndex": step_idx,
             "totalSteps": int(total) if total is not None else total_steps,
@@ -288,44 +289,14 @@ def main() -> None:
             report("ERROR", 0, f"自动奇波对决异常停止：{exc}")
         return
 
-    if base_task_id == "homestead_capture":
-        if not 1 <= len(capture_target) <= 24 or not all("\u3400" <= ch <= "\u9fff" for ch in capture_target):
-            report("ERROR", 0, "请先选择有地图刷新点的家园奇波")
-            return
-        if args.dry_run:
-            report("DONE", 0, "目标配置有效，演练未执行星结")
-            return
+    if base_task_id in ("homestead_dispatch", "homestead_preview", "homestead_apply"):
         try:
-            from automation.backends.input_backend import ForegroundInputBackend
-            from automation.tasks.homestead_capture import capture_one
-            from gacha_ocr_scanner import ContinuousWindowCapture
-            from kibo_codex_scanner import _bring_window_to_front
-            from resource_updater import BoxOcrWorker
-
-            if not args.hwnd or not _bring_window_to_front(args.hwnd):
-                report("SUSPENDED_CHECKPOINT", 0, "请绑定游戏窗口并靠近目标奇波")
-                return
-            backend = ForegroundInputBackend(keymap={"G": 0x47})
-            backend.set_target_hwnd(args.hwnd)
-            ocr = None
-            try:
-                ocr = BoxOcrWorker()
-                with ContinuousWindowCapture(args.hwnd, content_only=True) as cap:
-                    capture_one(target=capture_target, cap=cap, ocr=ocr, backend=backend,
-                                stop_event=stop_event, report=report)
-            finally:
-                backend.close()
-                if ocr is not None:
-                    ocr.close()
-        except Exception as exc:
-            report("ERROR", 0, f"星结已停止：{exc}")
-        return
-
-    if base_task_id in ("homestead_dispatch", "homestead_preview"):
-        try:
-            from homestead_dispatch import run
-            run(args.hwnd, Path(args.homestead_catalog), diag_dir, stop_event, report,
-                base_task_id == "homestead_preview" or args.dry_run, fast=not full_scan)
+            from homestead_dispatch import apply_saved, run
+            if base_task_id == "homestead_apply":
+                apply_saved(args.hwnd, Path(args.homestead_catalog), diag_dir, stop_event, report)
+            else:
+                run(args.hwnd, Path(args.homestead_catalog), diag_dir, stop_event, report,
+                    base_task_id == "homestead_preview" or args.dry_run, fast=not full_scan)
         except Exception as exc:
             report("ERROR", 0, f"已停止派驻：{exc}")
         return

@@ -1013,6 +1013,67 @@ impl Database {
         Ok(count as u32)
     }
 
+    /// Check whether a non-egg star-color Kibo was already discovered near `(x, y)` in the same
+    /// region & game day (by auto-route scan, shiny farm, or earlier star monitor alert).
+    pub fn has_nearby_star_marker_for_day(
+        &self,
+        region: &str,
+        x: f64,
+        y: f64,
+        game_day: &str,
+        max_dist: f64,
+    ) -> Result<bool, DbError> {
+        let uid = self.get_active_uid();
+        self.has_nearby_star_marker_for_uid(&uid, region, x, y, game_day, max_dist)
+    }
+
+    pub fn has_nearby_star_marker_for_uid(
+        &self,
+        raw_uid: &str,
+        region: &str,
+        x: f64,
+        y: f64,
+        game_day: &str,
+        max_dist: f64,
+    ) -> Result<bool, DbError> {
+        let region = region.trim();
+        if region.is_empty() || !x.is_finite() || !y.is_finite() || max_dist <= 0.0 {
+            return Ok(false);
+        }
+        let uid = normalize_uid(raw_uid);
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let mut marker_stmt = conn.prepare(
+            "SELECT x, y FROM star_map_markers
+             WHERE uid = ?1 AND region = ?2 AND game_day = ?3
+               AND route_id NOT LIKE 'egg:%'",
+        )?;
+        let marker_rows = marker_stmt.query_map(params![uid, region, game_day], |row| {
+            Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?))
+        })?;
+        for row in marker_rows {
+            let (ex, ey) = row?;
+            if ((ex - x).powi(2) + (ey - y).powi(2)).sqrt() <= max_dist {
+                return Ok(true);
+            }
+        }
+
+        let mut det_stmt = conn.prepare(
+            "SELECT pos_x, pos_y FROM star_detections
+             WHERE uid = ?1 AND region = ?2 AND game_day = ?3
+               AND pos_x IS NOT NULL AND pos_y IS NOT NULL",
+        )?;
+        let det_rows = det_stmt.query_map(params![uid, region, game_day], |row| {
+            Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?))
+        })?;
+        for row in det_rows {
+            let (ex, ey) = row?;
+            if ((ex - x).powi(2) + (ey - y).powi(2)).sqrt() <= max_dist {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn insert_star_map_marker_for_uid(
         &self,
         raw_uid: &str,
@@ -1072,12 +1133,19 @@ impl Database {
             }
             out
         };
+        let is_egg = route_id.starts_with("egg:");
+        let flyby_window_ms: i64 = if is_egg { 120_000 } else { 60_000 };
+        let flyby_dist: f64 = if is_egg { 650.0 } else { 120.0 };
+        let same_day_dist: f64 = if is_egg { 450.0 } else { 0.0 };
         for (ex, ey, at) in existing {
+            let dist = ((ex - x).powi(2) + (ey - y).powi(2)).sqrt();
+            if same_day_dist > 0.0 && dist <= same_day_dist {
+                return Ok(None);
+            }
             if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(&at) {
                 let ex_when = parsed.with_timezone(&chrono::Utc);
-                let close_in_time = (ex_when - when).num_milliseconds().abs() <= 60_000;
-                let close_in_space = ((ex - x).powi(2) + (ey - y).powi(2)).sqrt() <= 120.0;
-                if close_in_time && close_in_space {
+                let close_in_time = (ex_when - when).num_milliseconds().abs() <= flyby_window_ms;
+                if close_in_time && dist <= flyby_dist {
                     return Ok(None);
                 }
             }
@@ -1180,6 +1248,36 @@ impl Database {
             }
         }
         Ok(cleaned)
+    }
+
+    pub fn get_star_auto_record(&self) -> bool {
+        let Ok(conn) = self.conn.lock() else {
+            return true;
+        };
+        let raw: Result<String, _> = conn.query_row(
+            "SELECT value_json FROM kv_settings WHERE key = 'star_auto_record'",
+            [],
+            |row| row.get(0),
+        );
+        match raw {
+            Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("enabled").and_then(|b| b.as_bool()).or_else(|| v.as_bool()))
+                .unwrap_or(true),
+            Err(_) => true,
+        }
+    }
+
+    pub fn set_star_auto_record(&self, enabled: bool) -> Result<bool, DbError> {
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let json = serde_json::json!({ "enabled": enabled }).to_string();
+        conn.execute(
+            "INSERT INTO kv_settings (key, value_json, updated_at)
+             VALUES ('star_auto_record', ?1, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+            params![json],
+        )?;
+        Ok(enabled)
     }
 
     pub fn purge_expired_star_map_markers(&self, first_active_day: &str) -> Result<usize, DbError> {
@@ -1336,6 +1434,95 @@ impl Database {
             }
         }
         Ok(out)
+    }
+
+    /// Delete a user-reported false-positive snapshot, its linked map marker, and decrement
+    /// that game_day's star_detections count by 1 (returns linked map coordinates if available).
+    pub fn delete_star_calendar_snapshot_and_linked_for_uid(
+        &self,
+        raw_uid: &str,
+        snapshot_id: i64,
+    ) -> Result<Option<(StarCalendarSnapshot, Option<(f64, f64)>, u32)>, DbError> {
+        let uid = normalize_uid(raw_uid);
+        let conn = self.conn.lock().map_err(|_| DbError::LockPoisoned)?;
+        let snap_opt: Option<StarCalendarSnapshot> = conn
+            .query_row(
+                "SELECT id, uid, game_day, region, marker_count, file_path, route_name, created_at
+                 FROM star_calendar_snapshots
+                 WHERE uid = ?1 AND id = ?2",
+                params![uid, snapshot_id],
+                |row| {
+                    Ok(StarCalendarSnapshot {
+                        id: row.get(0)?,
+                        uid: row.get(1)?,
+                        game_day: row.get(2)?,
+                        region: row.get(3)?,
+                        marker_count: row.get::<_, i64>(4)?.max(0) as u32,
+                        file_path: Self::normalize_snapshot_file_path(&row.get::<_, String>(5)?),
+                        route_name: row.get(6)?,
+                        created_at: row.get(7)?,
+                    })
+                },
+            )
+            .optional()?;
+        let Some(snap) = snap_opt else {
+            return Ok(None);
+        };
+
+        let verbatim = format!(r"\\?\{}", snap.file_path);
+        let map_pos: Option<(f64, f64)> = conn
+            .query_row(
+                "SELECT x, y FROM star_map_markers
+                 WHERE uid = ?1 AND (evidence_path = ?2 OR evidence_path = ?3)
+                 ORDER BY id DESC LIMIT 1",
+                params![uid, snap.file_path, verbatim],
+                |row| Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?)),
+            )
+            .optional()?;
+
+        let _ = conn.execute(
+            "DELETE FROM star_calendar_snapshots WHERE uid = ?1 AND (id = ?2 OR file_path = ?3 OR file_path = ?4)",
+            params![uid, snapshot_id, snap.file_path, verbatim],
+        );
+        let _ = conn.execute(
+            "DELETE FROM star_map_markers WHERE uid = ?1 AND (evidence_path = ?2 OR evidence_path = ?3)",
+            params![uid, snap.file_path, verbatim],
+        );
+        // Decrement that game_day's star_detections by 1 (pick the nearest matching record)
+        let det_id: Option<i64> = if let Some((mx, my)) = map_pos {
+            conn.query_row(
+                "SELECT id FROM star_detections
+                 WHERE uid = ?1 AND game_day = ?2 AND region = ?3
+                 ORDER BY ((pos_x - ?4)*(pos_x - ?4) + (pos_y - ?5)*(pos_y - ?5)) ASC, id DESC
+                 LIMIT 1",
+                params![uid, snap.game_day, snap.region, mx, my],
+                |row| row.get(0),
+            )
+            .optional()?
+        } else {
+            None
+        }
+        .or_else(|| {
+            conn.query_row(
+                "SELECT id FROM star_detections
+                 WHERE uid = ?1 AND game_day = ?2
+                 ORDER BY id DESC LIMIT 1",
+                params![uid, snap.game_day],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+        });
+        if let Some(did) = det_id {
+            let _ = conn.execute("DELETE FROM star_detections WHERE id = ?1", params![did]);
+        }
+        let new_day_count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM star_detections WHERE uid = ?1 AND game_day = ?2",
+            params![uid, snap.game_day],
+            |row| row.get(0),
+        )?;
+        Ok(Some((snap, map_pos, new_day_count.max(0) as u32)))
     }
 
     pub fn list_custom_route_maps(&self) -> Result<Vec<CustomRouteMap>, DbError> {

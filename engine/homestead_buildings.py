@@ -19,6 +19,10 @@ def matches_building(label,text):
         return "投食点" in text or "投食物点" in text
     if label=="元素祭场":
         return "石炉" not in text and ("元素祭坛" in text or "元素祭场" in text)
+    if label=="林果园":
+        return "林果园" in text or "伐木" in text or "林场" in text
+    if label=="锻造台":
+        return "锻造" in text or "铁匠" in text
     return label in text
 
 
@@ -66,6 +70,21 @@ def buildings(f,reader=None):
         for col,y,role in idle_labels(f,g,reader):
             if not any(c==col and abs(py-y)<95 for c,py in found):
                 found[col,y]=(1.,role)
+        # 兜底全格 OCR：避免新版林果园等建筑图标/字色变化时被模板和 0.88 阈值漏检
+        if hasattr(reader, "lines"):
+            cols_x = (404, 868, 1332, 1796)
+            for ln in reader.lines(f, (240, 200, 1760, 1020)):
+                if ln.get("score", 0) < 0.55:
+                    continue
+                txt = ln["text"].replace(" ", "")
+                for role, token in LABEL.items():
+                    if matches_building(token, txt):
+                        cx = float(ln["x"]) + float(ln["w"]) * 0.5
+                        cy = int(round(float(ln["y"]) + float(ln["h"]) * 0.5))
+                        col = min(range(len(cols_x)), key=lambda i: abs(cols_x[i] - cx))
+                        if not any(c == col and abs(py - cy) < 110 for c, py in found):
+                            found[col, cy] = (0.95, role)
+                        break
     return sorted((y,col,r) for (col,y),(_,r) in found.items())
 
 
@@ -80,14 +99,16 @@ def shift(a,b):
 
 
 def require(s,f,title):
-    if s.reader.title(f)!=title:
-        raise RuntimeError("未识别到"+title+"，停止操作")
+    got = s.reader.title(f) or ""
+    if title not in got:
+        raise RuntimeError(f"未识别到{title}（当前界面：{got or '未识别'}），停止操作")
     return f
 
 
 def hub(s):
     f=s.frame(.6)
-    if s.reader.title(f) in ("建筑管理","劳作管理"):
+    cur = s.reader.title(f) or ""
+    if "建筑管理" in cur or "劳作管理" in cur:
         s.input(2490,60)
         f=s.frame(1.6)
     return require(s,f,"家园中枢")
@@ -96,15 +117,28 @@ def hub(s):
 def grid(s):
     f=hub(s)
     entry,pasture,farm=s.reader.texts(f,[(210,927,155,59),(2140,1314,160,50),(1640,1314,155,50)])
+    click_pt = (300, 964)
     if "建筑管理" not in entry:
-        raise RuntimeError("找不到建筑管理")
-    s.input(300,964)
-    f=require(s,s.frame(1.5),"建筑管理")
+        hit = s.reader.find_text(f, "建筑管理", (0, 650, 700, 650))
+        if hit is None:
+            hit = s.reader.find_text(f, "建筑管理", (0, 0, 2560, 1440))
+        if hit is None:
+            raise RuntimeError("找不到建筑管理")
+        click_pt = (int(hit["x"] + hit["w"] / 2), int(hit["y"] + hit["h"] / 2))
+    has_pasture = "牧场" in pasture or s.reader.find_text(f, "牧场", (1400, 1220, 1160, 220)) is not None
+    has_farm = "耕作小屋" in farm or s.reader.find_text(f, "耕作小屋", (1400, 1220, 1160, 220)) is not None
+    s.input(*click_pt)
+    f=s.frame(1.5)
+    for _ in range(8):
+        if "建筑管理" in (s.reader.title(f) or ""):
+            break
+        f=s.frame(.3)
+    f=require(s,f,"建筑管理")
     for _ in range(12):
         s.input(964,705,8)
         after=require(s,s.frame(.8),"建筑管理")
         if np.mean(cv2.absdiff(small(after)[125:560,180:990],small(f)[125:560,180:990]))<2:
-            return after, "牧场" in pasture, "耕作小屋" in farm
+            return after, has_pasture, has_farm
         f=after
     raise RuntimeError("建筑列表未能回到顶部")
 
@@ -159,6 +193,9 @@ def quotas(counts,pasture,farm):
     available["牧场"]=int(pasture)
     for role in FARM:
         available[role]=int(farm)
+    # 保证至少选出 1 个伐木位（看技能）与 1 个锻造位（纯最高分），不受建筑列表改版或锻造台不入产线表影响
+    available["伐木"]=max(1, available["伐木"])
+    available["锻造"]=1
     slots=[]
     for job,role in SLOTS:
         if available[role]>0:
@@ -179,8 +216,10 @@ def discover(s):
     if not slots:
         raise RuntimeError("未识别到可安排的岗位，停止选入")
     hub(s)
-    s.report("RUNNING",1," · ".join(f"{LABEL[r]} {counts[r]}" for r in LABEL)
-             +f" · 牧场 {int(pasture)} · 耕作小屋 {int(farm)} · 需 {len(slots)} 只")
+    wood_disp = max(1, counts["伐木"])
+    s.report("RUNNING",1," · ".join(
+        f"{LABEL[r]} {wood_disp if r=='伐木' else counts[r]}" for r in LABEL
+    )+f" · 牧场 {int(pasture)} · 耕作小屋 {int(farm)} · 锻造 1 · 需 {len(slots)} 只")
     return slots,places
 
 

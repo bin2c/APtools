@@ -57,6 +57,7 @@ interface SavedAutomationSelection {
   maxRounds?: number;
   shinyRounds?: number;
   shinyInfinite?: boolean;
+  autoSwitchTeam?: boolean;
 }
 
 function loadSavedSelection(): SavedAutomationSelection {
@@ -89,14 +90,22 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
   const [sessions, setSessions] = useState<AutomationSessionInfo[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState("");
   const [shinyAlert, setShinyAlert] = useState<{ sessionId: string; message: string } | null>(null);
-  const [liveLogs, setLiveLogs] = useState<LiveLogEntry[]>([]);
-  const [liveTelemetry, setLiveTelemetry] = useState<LiveTelemetry>({
-    coord: "待定位",
-    teleport: "未指定",
-    moveMode: "待检测",
-    progress: "-",
+  const [liveLogsByTab, setLiveLogsByTab] = useState<Record<"route" | "shiny", LiveLogEntry[]>>({
+    route: [],
+    shiny: [],
   });
-  const [livePose, setLivePose] = useState<RouteWaypoint | null>(null);
+  const [liveTelemetryByTab, setLiveTelemetryByTab] = useState<Record<"route" | "shiny", LiveTelemetry>>({
+    route: { coord: "待定位", teleport: "未指定", moveMode: "待检测", progress: "-" },
+    shiny: { coord: "待定位", teleport: "未指定", moveMode: "待检测", progress: "-" },
+  });
+  const [livePoseByTab, setLivePoseByTab] = useState<Record<"route" | "shiny", RouteWaypoint | null>>({
+    route: null,
+    shiny: null,
+  });
+  const activeLogTab: "route" | "shiny" = tab === "shiny" ? "shiny" : "route";
+  const liveLogs = liveLogsByTab[activeLogTab];
+  const liveTelemetry = liveTelemetryByTab[activeLogTab];
+  const livePose = livePoseByTab[activeLogTab];
   const logSeqRef = useRef(1);
   const runMetaRef = useRef<
     Record<
@@ -117,13 +126,35 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
     >
   >({});
 
-  const pushLiveLog = useCallback((text: string, level: "info" | "warn" | "error" = "info") => {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, "0");
-    const mm = String(now.getMinutes()).padStart(2, "0");
-    const ss = String(now.getSeconds()).padStart(2, "0");
-    const id = logSeqRef.current++;
-    setLiveLogs((prev) => [...prev.slice(-119), { id, time: `${hh}:${mm}:${ss}`, level, text }]);
+  const pushLiveLog = useCallback(
+    (
+      text: string,
+      level: "info" | "warn" | "error" = "info",
+      targetTab?: "route" | "shiny",
+    ) => {
+      const bucket = targetTab ?? activeLogTab;
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const ss = String(now.getSeconds()).padStart(2, "0");
+      const id = logSeqRef.current++;
+      setLiveLogsByTab((prev) => ({
+        ...prev,
+        [bucket]: [...prev[bucket].slice(-119), { id, time: `${hh}:${mm}:${ss}`, level, text }],
+      }));
+    },
+    [activeLogTab],
+  );
+
+  const updateTabTelemetry = useCallback(
+    (bucket: "route" | "shiny", updater: (prev: LiveTelemetry) => LiveTelemetry) => {
+      setLiveTelemetryByTab((prev) => ({ ...prev, [bucket]: updater(prev[bucket]) }));
+    },
+    [],
+  );
+
+  const updateTabPose = useCallback((bucket: "route" | "shiny", next: RouteWaypoint | null) => {
+    setLivePoseByTab((prev) => ({ ...prev, [bucket]: next }));
   }, []);
   const [levelChoice, setLevelChoice] = useState("auto");
   const initialSel = useMemo(() => loadSavedSelection(), []);
@@ -154,6 +185,7 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
     [activeSubRouteIds, customRouteId, useCustomRoute],
   );
 
+  const [autoSwitchTeam, setAutoSwitchTeam] = useState(() => Boolean(initialSel.autoSwitchTeam));
   useEffect(() => {
     saveSelection({
       routeId: effectiveRouteId,
@@ -166,13 +198,13 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
       maxRounds,
       shinyRounds,
       shinyInfinite,
+      autoSwitchTeam,
     });
   }, [
     effectiveRouteId, selectedMapRegion, selectedSubRoutes, useCustomRoute, customRouteId,
-    shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite,
+    shinyRouteId, shinyMode, maxRounds, shinyRounds, shinyInfinite, autoSwitchTeam,
   ]);
   const [startTeleportChoice, setStartTeleportChoice] = useState("route");
-  const [autoSwitchTeam, setAutoSwitchTeam] = useState(false);
   const [starting, setStarting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -314,9 +346,9 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
                 autoExitChildSession: getAutoExitChildSession(),
                 allowExit: isFinished,
               }).then((res) => {
-                pushLiveLog(res.summaryText, isFinished ? "info" : "warn");
+                pushLiveLog(res.summaryText, isFinished ? "info" : "warn", meta.task);
                 if (res.exitMessage) {
-                  pushLiveLog(res.exitMessage, res.loggedOff ? "info" : "warn");
+                  pushLiveLog(res.exitMessage, res.loggedOff ? "info" : "warn", meta.task);
                 }
               });
             }
@@ -326,12 +358,15 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
           const kind = typeof payload.message.kind === "string" ? payload.message.kind : "";
           const msgObj = payload.message as Record<string, unknown>;
           const metaForMsg = payload.sessionId ? runMetaRef.current[payload.sessionId] : undefined;
+          const msgBucket: "route" | "shiny" =
+            metaForMsg?.task
+            ?? (String(msgObj.task ?? msgObj.routeId ?? "").includes("shiny") ? "shiny" : "route");
           if (messageType === "status" && typeof msgObj.waypoint === "number"
               && typeof msgObj.totalWaypoints === "number") {
             const wp = Math.min(msgObj.waypoint + 1, msgObj.totalWaypoints);
             const progress = "第 " + String(msgObj.round ?? 1) + " 轮 · " + wp + "/" + msgObj.totalWaypoints;
             if (metaForMsg) metaForMsg.lastProgress = progress;
-            setLiveTelemetry((previous) => ({ ...previous, progress }));
+            updateTabTelemetry(msgBucket, (previous) => ({ ...previous, progress }));
           }
           if (messageType === "log" && String(msgObj.ev ?? "") === "route_optimized") {
             if (metaForMsg && Array.isArray(msgObj.patches)) {
@@ -352,7 +387,7 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               }
             }
             if (typeof msgObj.message === "string" && msgObj.message) {
-              pushLiveLog(`✨ ${msgObj.message}`);
+              pushLiveLog(`✨ ${msgObj.message}`, "info", msgBucket);
             }
           }
           if (messageType === "result" && metaForMsg) {
@@ -373,43 +408,43 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               const fwd = msgObj.forward ? "前进" : "转向";
               const coordStr = pose && pose.length >= 2 ? `(${pose[0]}, ${pose[1]})` : "定位中";
               if (pose && pose.length >= 2 && Number.isFinite(Number(pose[0])) && Number.isFinite(Number(pose[1]))) {
-                setLivePose({ x: Number(pose[0]), y: Number(pose[1]) });
+                updateTabPose(msgBucket, { x: Number(pose[0]), y: Number(pose[1]) });
               }
-              setLiveTelemetry((prev) => ({ ...prev, coord: coordStr, progress: `${wp}/${totalWp} · ${fwd} ${hErr}` }));
-              pushLiveLog(`坐标 ${coordStr} · 路点 ${wp}/${totalWp} · 偏差 ${hErr} · ${fwd}`);
+              updateTabTelemetry(msgBucket, (prev) => ({ ...prev, coord: coordStr, progress: `${wp}/${totalWp} · ${fwd} ${hErr}` }));
+              pushLiveLog(`坐标 ${coordStr} · 路点 ${wp}/${totalWp} · 偏差 ${hErr} · ${fwd}`, "info", msgBucket);
             } else if (ev === "mount_ready" || ev === "segment_ready") {
               const modeKey = String(msgObj.mode ?? msgObj.mountState ?? "");
               const modeCn = modeLabels[modeKey] ?? (modeKey || "待检测");
-              setLiveTelemetry((prev) => ({ ...prev, moveMode: modeCn }));
-              pushLiveLog(`切换移动方式：${modeCn}${msgObj.reason ? `（${String(msgObj.reason)}）` : ""}`);
+              updateTabTelemetry(msgBucket, (prev) => ({ ...prev, moveMode: modeCn }));
+              pushLiveLog(`切换移动方式：${modeCn}${msgObj.reason ? `（${String(msgObj.reason)}）` : ""}`, "info", msgBucket);
             } else if (ev === "start_align") {
               const anchor = String(msgObj.anchor ?? "");
-              if (anchor) setLiveTelemetry((prev) => ({ ...prev, teleport: anchor }));
+              if (anchor) updateTabTelemetry(msgBucket, (prev) => ({ ...prev, teleport: anchor }));
               const stage = String(msgObj.stage ?? "");
               if (stage === "done") {
-                pushLiveLog(msgObj.ok ? "传送操作完成，正在确认位置" : "起点传送失败，已停止跑图", msgObj.ok ? "info" : "warn");
+                pushLiveLog(msgObj.ok ? "传送操作完成，正在确认位置" : "起点传送失败，已停止跑图", msgObj.ok ? "info" : "warn", msgBucket);
               } else if (stage === "verified") {
-                pushLiveLog("已确认到达指定信标，开始跑图");
+                pushLiveLog("已确认到达指定信标，开始跑图", "info", msgBucket);
               } else if (["unverified", "timeout", "recovery_failed"].includes(stage)) {
                 const next = msgObj.nextStep ? `（下一步：${String(msgObj.nextStep)}）` : "";
-                pushLiveLog(`未能确认传送到达，已停止跑图${next}`, "warn");
+                pushLiveLog(`未能确认传送到达，已停止跑图${next}`, "warn", msgBucket);
               } else {
-                pushLiveLog(`正在传送至起始点 ${anchor || "默认起点"}${msgObj.nextStep ? `（下一步：${String(msgObj.nextStep)}）` : ""}`);
+                pushLiveLog(`正在传送至起始点 ${anchor || "默认起点"}${msgObj.nextStep ? `（下一步：${String(msgObj.nextStep)}）` : ""}`, "info", msgBucket);
               }
             } else if (ev === "escape") {
-              pushLiveLog(`检测到卡点，执行脱困动作：${String(msgObj.action ?? "")}`, "warn");
+              pushLiveLog(`检测到卡点，执行脱困动作：${String(msgObj.action ?? "")}`, "warn", msgBucket);
             } else if (ev === "mount_failed") {
-              pushLiveLog(`切换坐骑失败（${String(msgObj.reason ?? "超时")}），将保持当前方式继续`, "warn");
+              pushLiveLog(`切换坐骑失败（${String(msgObj.reason ?? "超时")}），将保持当前方式继续`, "warn", msgBucket);
             } else if (ev === "altitude_start") {
               const dir = String(msgObj.direction ?? "") === "down" ? "下降" : "升高";
-              pushLiveLog(`正在按录制时长${dir}（${Number(msgObj.duration ?? 0).toFixed(2)} 秒）`);
+              pushLiveLog(`正在按录制时长${dir}（${Number(msgObj.duration ?? 0).toFixed(2)} 秒）`, "info", msgBucket);
             } else if (ev === "altitude_done") {
               const verified = String(msgObj.status) === "verified";
               const evidence = String(msgObj.evidence ?? "");
               const limitation = evidence === "scene_assets_unavailable" ? "（缺少本地场景图，仅按录制时长执行，高度待核验）" : "";
-              pushLiveLog(verified ? "升降动作已通过场景核验" : `升降动作已按实际时钟执行${limitation}`, verified ? "info" : "warn");
+              pushLiveLog(verified ? "升降动作已通过场景核验" : `升降动作已按实际时钟执行${limitation}`, verified ? "info" : "warn", msgBucket);
             } else if (ev === "altitude_failed") {
-              pushLiveLog(`关键升降动作未完成：${String(msgObj.reason ?? "请检查高度证据")}（下一步：${String(msgObj.nextStep ?? "已停止推进")}）`, "warn");
+              pushLiveLog(`关键升降动作未完成：${String(msgObj.reason ?? "请检查高度证据")}（下一步：${String(msgObj.nextStep ?? "已停止推进")}）`, "warn", msgBucket);
             } else if (ev === "shiny_scan") {
               const stage = String(msgObj.stage ?? "");
               const labels: Record<string, string> = {
@@ -425,33 +460,33 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               };
               const reasonKey = String(msgObj.reason ?? "");
               const tail = reasonKey ? `：${reasonMap[reasonKey] ?? reasonKey}` : "";
-              pushLiveLog(`${labels[stage] ?? "扫视进度"}${gap}${tail}`, stage === "incomplete" ? "warn" : "info");
+              pushLiveLog(`${labels[stage] ?? "扫视进度"}${gap}${tail}`, stage === "incomplete" ? "warn" : "info", msgBucket);
             } else if (ev === "altitude_pause") {
-              pushLiveLog("已释放升降按键并暂停计时");
+              pushLiveLog("已释放升降按键并暂停计时", "info", msgBucket);
             } else if (ev === "altitude_release") {
-              pushLiveLog("已释放升降按键");
+              pushLiveLog("已释放升降按键", "info", msgBucket);
             } else if (ev === "relocked") {
               const pose = Array.isArray(msgObj.pose) ? msgObj.pose : null;
-              pushLiveLog(`已重新定位${pose && pose.length >= 2 ? ` (${pose[0]}, ${pose[1]})` : ""}`);
+              pushLiveLog(`已重新定位${pose && pose.length >= 2 ? ` (${pose[0]}, ${pose[1]})` : ""}`, "info", msgBucket);
             } else if (ev === "starting") {
-              pushLiveLog(`开始执行路线：${String(msgObj.routeName ?? "")}`);
+              pushLiveLog(`开始执行路线：${String(msgObj.routeName ?? "")}`, "info", msgBucket);
             } else if (ev === "locating") {
-              pushLiveLog(msgObj.message ? String(msgObj.message) : "正在定位当前位置…");
+              pushLiveLog(msgObj.message ? String(msgObj.message) : "正在定位当前位置…", "info", msgBucket);
             } else if (ev === "paused" || ev === "emergency_stop") {
-              pushLiveLog(ev === "paused" ? `已暂停：${String(msgObj.reason ?? "")}` : "已急停并释放所有按键", "warn");
+              pushLiveLog(ev === "paused" ? `已暂停：${String(msgObj.reason ?? "")}` : "已急停并释放所有按键", "warn", msgBucket);
             } else if (msgObj.stage === "beacon_selected") {
               const fields = (msgObj.fields ?? {}) as Record<string, unknown>;
               const bName = String(fields.beacon ?? "");
-              if (bName) setLiveTelemetry((prev) => ({ ...prev, teleport: bName }));
-              pushLiveLog(`准备传送至信标：${bName || "最近信标"}`);
+              if (bName) updateTabTelemetry(msgBucket, (prev) => ({ ...prev, teleport: bName }));
+              pushLiveLog(`准备传送至信标：${bName || "最近信标"}`, "info", msgBucket);
             } else if (msgObj.stage === "bigmap_retry") {
-              pushLiveLog("等待大地图加载，重新查找信标…");
+              pushLiveLog("等待大地图加载，重新查找信标…", "info", msgBucket);
             } else if (msgObj.stage === "bigmap_drag") {
               const fields = (msgObj.fields ?? {}) as Record<string, unknown>;
-              pushLiveLog(`大地图自动拖图定位「${String(fields.beacon ?? "")}」（第 ${String(fields.step ?? 1)} 次）`);
+              pushLiveLog(`大地图自动拖图定位「${String(fields.beacon ?? "")}」（第 ${String(fields.step ?? 1)} 次）`, "info", msgBucket);
             } else if (msgObj.stage === "bigmap_locked") {
               const fields = (msgObj.fields ?? {}) as Record<string, unknown>;
-              pushLiveLog(`已在大地图精准锁定「${String(fields.beacon ?? "")}」，准备点击传送`);
+              pushLiveLog(`已在大地图精准锁定「${String(fields.beacon ?? "")}」，准备点击传送`, "info", msgBucket);
             } else if (msgObj.stage === "teleport_failed") {
               const fields = (msgObj.fields ?? {}) as Record<string, unknown>;
               const reasons: Record<string, string> = {
@@ -459,15 +494,15 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
                 transport_button_not_found: "未找到传送按钮", loading_timeout: "传送加载超时",
                 map_open_timeout: "打开大地图超时", dialog_timeout: "未看到传送确认框",
               };
-              pushLiveLog(reasons[String(fields.reason)] ?? "传送操作未完成", "warn");
+              pushLiveLog(reasons[String(fields.reason)] ?? "传送操作未完成", "warn", msgBucket);
             } else if (text) {
               const next = typeof msgObj.nextStep === "string" && msgObj.nextStep ? `（下一步：${msgObj.nextStep}）` : "";
-              pushLiveLog(`${text}${next}`, lvl);
+              pushLiveLog(`${text}${next}`, lvl, msgBucket);
             }
           } else if (messageType === "result") {
-            pushLiveLog(msgObj.status === "teleport_failed" ? "任务结束，未能传送到指定位置" : `任务结束：${String(msgObj.status ?? "finished")}`);
+            pushLiveLog(msgObj.status === "teleport_failed" ? "任务结束，未能传送到指定位置" : `任务结束：${String(msgObj.status ?? "finished")}`, "info", msgBucket);
           } else if (messageType === "error") {
-            pushLiveLog(`异常：${String(msgObj.message ?? "未知错误")}`, "error");
+            pushLiveLog(`异常：${String(msgObj.message ?? "未知错误")}`, "error", msgBucket);
           }
           if (messageType === "alert" && (kind === "shiny_found" || kind === "shiny")) {
             const sessionId = payload.sessionId ?? "";
@@ -475,7 +510,7 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               runMetaRef.current[sessionId].shinyFound = true;
             }
             setShinyAlert({ sessionId, message: String(payload.message.message ?? "发现星彩，已停止并松开按键") });
-            pushLiveLog(String(payload.message.message ?? "发现星彩，已停止并松开按键"), "warn");
+            pushLiveLog(String(payload.message.message ?? "发现星彩，已停止并松开按键"), "warn", msgBucket);
             if (sessionId) setSelectedSessionId(sessionId);
             void refreshSessions();
           }
@@ -571,14 +606,14 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
           matchedRoutes.length > 1
             ? `${selectedMapRegion === "fls" ? "弗利斯" : "新芽山谷"} · 已选 ${matchedRoutes.length} 条子路线`
             : (activeRoute?.name ?? request.routeId ?? "");
-        setLivePose(null);
-        setLiveTelemetry({
+        updateTabPose(task, null);
+        updateTabTelemetry(task, () => ({
           coord: startTeleportChoice === "none" ? "定位中…" : "准备打开地图传送…",
           teleport: effectiveTp,
           moveMode: moveLabel,
           progress: `0/${totalPts}`,
-        });
-        pushLiveLog(`启动${taskLabel(task)}：${displayName}`);
+        }));
+        pushLiveLog(`启动${taskLabel(task)}：${displayName}`, "info", task);
       }
       const info = await automationBridge.start(request);
       const totalPts = matchedRoutes.reduce((sum, r) => sum + countRouteWaypoints(r), 0);
@@ -603,7 +638,7 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
       setSelectedSessionId(info.id);
       const mode = levelLabel(info.level, caps);
       const reason = info.fallbackReason;
-      pushLiveLog("实际运行方式为" + mode + (reason ? "，回退原因为" + reason : ""), reason ? "warn" : "info");
+      pushLiveLog("实际运行方式为" + mode + (reason ? "，回退原因为" + reason : ""), reason ? "warn" : "info", task);
       notify(taskLabel(task) + (reason ? "已回退到" : "已启动于") + mode);
     } catch (err) {
       const text = errorText(err);
@@ -873,7 +908,9 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
               caps={caps}
               telemetry={liveTelemetry}
               liveLogs={liveLogs}
-              onClearLogs={() => setLiveLogs([])}
+              onClearLogs={() =>
+                setLiveLogsByTab((prev) => ({ ...prev, [activeLogTab]: [] }))
+              }
               shinyAlert={shinyAlert}
               alertSessionState={String(alertSessionState)}
               sessions={sessions}

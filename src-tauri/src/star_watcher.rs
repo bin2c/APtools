@@ -201,7 +201,13 @@ impl StarWatcherManager {
                             }
                             thread::sleep(std::time::Duration::from_millis(100));
                         };
+                        let auto_record = state
+                            .star_auto_record
+                            .load(std::sync::atomic::Ordering::Relaxed);
                         if msg_type == "egg" {
+                            if !auto_record {
+                                continue;
+                            }
                             if let Some((region, x, y)) = position {
                                 let scores = val.get("scores").and_then(|scores| scores.as_array());
                                 let scores = scores
@@ -226,16 +232,39 @@ impl StarWatcherManager {
                             continue;
                         }
                         let today = current_game_day_bjt();
-                        let count = state
-                            .db
-                            .record_star_detection(
-                                position.as_ref().map(|(region, _, _)| region.as_str()),
-                                position.as_ref().map(|(_, x, _)| *x),
-                                position.as_ref().map(|(_, _, y)| *y),
-                                conf,
-                                &today,
-                            )
-                            .unwrap_or(1);
+                        if auto_record {
+                            if let Some((region, x, y)) = &position {
+                                if state
+                                    .db
+                                    .has_nearby_star_marker_for_day(region, *x, *y, &today, 450.0)
+                                    .unwrap_or(false)
+                                {
+                                    eprintln!(
+                                        "星彩监控：({region} {:.0},{:.0}) 与今日已发现的星彩为同一位置，跳过重复记录",
+                                        x, y
+                                    );
+                                    continue;
+                                }
+                            }
+                        }
+                        let count = if auto_record {
+                            state
+                                .db
+                                .record_star_detection(
+                                    position.as_ref().map(|(region, _, _)| region.as_str()),
+                                    position.as_ref().map(|(_, x, _)| *x),
+                                    position.as_ref().map(|(_, _, y)| *y),
+                                    conf,
+                                    &today,
+                                )
+                                .unwrap_or(1)
+                        } else {
+                            state
+                                .star_monitor
+                                .lock()
+                                .map(|m| m.today_count)
+                                .unwrap_or(0)
+                        };
                         if let Ok(mut mon) = state.star_monitor.lock() {
                             mon.enabled = true;
                             mon.alert_active = true;
@@ -245,23 +274,32 @@ impl StarWatcherManager {
                             mon.last_detected_at = Some(event_time.to_rfc3339());
                             let _ = app.emit("star-alert-triggered", &*mon);
                         }
-                        if let Some((region, x, y)) = position {
-                            crate::star_snapshots::handle_shiny_alert(&app, state.inner(), &serde_json::json!({
-                                "region": region,
-                                "mapX": x,
-                                "mapY": y,
-                                "score": conf,
-                                "routeName": "特殊奇波监控",
-                                "detectedAt": event_time.to_rfc3339(),
-                            }));
+                        if auto_record {
+                            if let Some((region, x, y)) = position {
+                                crate::star_snapshots::handle_shiny_alert(&app, state.inner(), &serde_json::json!({
+                                    "region": region,
+                                    "mapX": x,
+                                    "mapY": y,
+                                    "score": conf,
+                                    "routeName": "特殊奇波监控",
+                                    "detectedAt": event_time.to_rfc3339(),
+                                }));
+                            }
                         }
                         play_native_star_chime();
                         let game_hwnd = state.bound_hwnd.lock().ok().and_then(|g| *g);
-                        let detail = format!(
-                            "置信度 {:.0}% · 今日累计 {} 只 · 点确定后再记下一只",
-                            conf * 100.0,
-                            count
-                        );
+                        let detail = if auto_record {
+                            format!(
+                                "置信度 {:.0}% · 今日累计 {} 只 · 点确定后再记下一只",
+                                conf * 100.0,
+                                count
+                            )
+                        } else {
+                            format!(
+                                "置信度 {:.0}% · 仅提醒（自动记录已关闭，不计数量）",
+                                conf * 100.0
+                            )
+                        };
                         state.star_hud.show(
                             &app,
                             game_hwnd,

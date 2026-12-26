@@ -56,7 +56,14 @@ impl AutoTaskManager {
         if let Ok(data_dir) = app.path().app_data_dir() {
             let _ = std::fs::remove_file(data_dir.join("automation").join("round005_retry_budget.json"));
         }
-        let dispatch = matches!(task_id.as_str(), "homestead_dispatch" | "homestead_preview" | "homestead_dispatch_full" | "homestead_preview_full");
+        let dispatch = matches!(
+            task_id.as_str(),
+            "homestead_dispatch"
+                | "homestead_preview"
+                | "homestead_apply"
+                | "homestead_dispatch_full"
+                | "homestead_preview_full"
+        );
         let catalog = if dispatch {
             if hwnd.unwrap_or_default() == 0 {
                 return Err("请先绑定游戏窗口".into());
@@ -264,10 +271,10 @@ impl AutoTaskManager {
         }
         let _ = app.emit("auto-task-update", &init);
 
-        let fallback_hud_title = if task_id.starts_with("homestead_capture:") {
-            "抓取家园毕业奇波".to_string()
-        } else if task_id.starts_with("homestead_preview") {
-            "预览家园奇波派驻".to_string()
+        let fallback_hud_title = if task_id.starts_with("homestead_preview") {
+            "正在选出最优家园奇波".to_string()
+        } else if task_id.starts_with("homestead_apply") {
+            "正在一键派入已选奇波".to_string()
         } else if dispatch {
             "家园奇波派驻".to_string()
         } else if task_id.starts_with("silver_farm") {
@@ -368,6 +375,28 @@ impl AutoTaskManager {
                         g.logs.drain(0..excess);
                     }
                     let _ = app.emit("auto-task-update", &*g);
+                    let is_silver = g
+                        .active_task_id
+                        .as_deref()
+                        .map(|id| id.starts_with("silver_farm"))
+                        .unwrap_or(false);
+                    if is_silver && (message.contains("技能回写") || fsm_state == "DONE") {
+                        let _ = app.emit(
+                            "kibo-progress-updated",
+                            serde_json::json!({ "source": "silver_farm" }),
+                        );
+                    }
+                    let is_homestead = g
+                        .active_task_id
+                        .as_deref()
+                        .map(|id| id.starts_with("homestead_"))
+                        .unwrap_or(false);
+                    if is_homestead && (fsm_state == "DONE" || fsm_state == "ERROR") {
+                        let _ = app.emit(
+                            "homestead-plan-updated",
+                            serde_json::json!({ "fsmState": fsm_state }),
+                        );
+                    }
                 }
                 if let Some(app_state) = app.try_state::<AppState>() {
                     if still_running {
@@ -394,6 +423,16 @@ impl AutoTaskManager {
                     g.running = false;
                     g.fsm_state = "IDLE".to_string();
                     let _ = app.emit("auto-task-update", &*g);
+                    if g.active_task_id
+                        .as_deref()
+                        .map(|id| id.starts_with("silver_farm"))
+                        .unwrap_or(false)
+                    {
+                        let _ = app.emit(
+                            "kibo-progress-updated",
+                            serde_json::json!({ "source": "silver_farm" }),
+                        );
+                    }
                 }
             }
         });

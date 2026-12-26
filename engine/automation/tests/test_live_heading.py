@@ -187,3 +187,21 @@ def test_observed_turn_before_assumed_flight_delay():
                    mode="fly", source="camera")
     assert control.gain == pytest.approx(.1, abs=.004)
     assert control.calibration_updates == 1
+
+
+def test_single_frame_camera_spike_is_rejected_without_blocking_real_turn():
+    """Regression for 环影猴 edge 69 (203° -> 359° in 1 frame slamming flight brake)."""
+    est = HeadingEstimator("xysg")
+    a = est.update(1, 1.00, body_deg=200, camera_deg=203, camera_quality=0.8, camera_edges_supported=True)
+    assert a.heading_deg == 203
+    # 1-frame 156° spike within 50ms must be rejected
+    spike = est.update(2, 1.05, body_deg=200, camera_deg=359, camera_quality=0.8, camera_edges_supported=True)
+    assert spike.heading_deg == 203 and spike.reason == "camera_spike_rejected"
+    # If next frame returns to 204°, stays smooth
+    back = est.update(3, 1.10, body_deg=200, camera_deg=204, camera_quality=0.8, camera_edges_supported=True)
+    assert back.heading_deg == 204 and back.reason == ""
+    # If 2 consecutive frames confirm a real jump, accept on frame 2
+    s1 = est.update(4, 1.15, body_deg=200, camera_deg=20, camera_quality=0.8, camera_edges_supported=True)
+    assert s1.heading_deg == 204
+    s2 = est.update(5, 1.20, body_deg=200, camera_deg=20, camera_quality=0.8, camera_edges_supported=True)
+    assert s2.heading_deg == 20

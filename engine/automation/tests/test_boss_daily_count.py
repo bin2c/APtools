@@ -131,7 +131,7 @@ def test_preset_boss_confirms_vanished_target_from_pre_and_post_counts(monkeypat
         diag_dir=tmp_path / "diag",
         clock=fake_clock,
         sleep=fake_sleep,
-        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0, "verify_daily_count": True}},
         nav_config={"round005": {}},
         backend_factory=FakeBackend,
     )
@@ -221,7 +221,7 @@ def test_boss_runtime_sequential_in_place_and_map_count_verify(monkeypatch, tmp_
         diag_dir=tmp_path / "diag",
         clock=fake_clock,
         sleep=fake_sleep,
-        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0, "verify_daily_count": True}},
         nav_config={"round005": {}},
         backend_factory=FakeBackend,
     )
@@ -272,7 +272,7 @@ def test_boss_runtime_continues_when_map_count_not_decreased(monkeypatch, tmp_pa
         diag_dir=tmp_path / "diag",
         clock=lambda: 0.0,
         sleep=lambda _s: None,
-        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0, "verify_daily_count": True}},
         nav_config={"round005": {}},
         backend_factory=FakeBackend,
     )
@@ -321,7 +321,7 @@ def test_boss_runtime_skips_immediately_when_already_zero(monkeypatch, tmp_path)
         diag_dir=tmp_path / "diag",
         clock=lambda: 0.0,
         sleep=lambda _s: None,
-        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0, "verify_daily_count": True}},
         nav_config={"round005": {}},
         backend_factory=FakeBackend,
     )
@@ -457,7 +457,7 @@ def test_boss_first_teleport_clamps_5_rounds_to_3_remaining(monkeypatch, tmp_pat
         diag_dir=tmp_path / "diag",
         clock=fake_clock,
         sleep=fake_sleep,
-        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0, "verify_daily_count": True}},
         nav_config={"round005": {}},
         backend_factory=FakeBackend,
     )
@@ -1139,7 +1139,7 @@ def test_boss_counts_first_does_not_waste_slot_on_in_place_miss(monkeypatch, tmp
         stop_event=threading.Event(), emit_state=lambda *_a, **_kw: None,
         cap=SimpleNamespace(), ocr_worker=SimpleNamespace(), diag_dir=tmp_path / "diag",
         clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s),
-        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0, "verify_daily_count": True}},
         nav_config={"round005": {}}, backend_factory=FakeBackend,
     )
     assert result["victory"] is True
@@ -1272,6 +1272,87 @@ def test_boss_retry_credits_missed_kill_from_pre_fight_daily_count(monkeypatch, 
     # 钻山蜥 was only fought TWICE (Round 1 credited on retry when pre-fight read 4/5, then Round 2 killed 4->3), never 3 times!
     assert rem == {"钻山蜥": 3, "黄羽阿尔比": 4}
     assert combat_seq == ["钻山蜥", "黄羽阿尔比", "钻山蜥"] or combat_seq == ["钻山蜥", "钻山蜥", "黄羽阿尔比"]
+
+
+def test_boss_fixed_5_rounds_stays_in_place_waits_60s_before_next_boss(monkeypatch, tmp_path):
+    """Default fixed-count mode: kill Boss A N times in place (waiting 60s between kills), never opening map
+    or switching to Boss B until all N rounds complete."""
+    approach_calls: list[str] = []
+    combat_calls: list[str] = []
+    sleep_calls: list[float] = []
+    lei_attempts = [0]
+
+    class FakeTeleport:
+        def __init__(self, **_kwargs):
+            self.last_remaining_challenges = None
+            self.last_daily_limit = 5
+
+    def forbid_probe(*_a, **_kw):
+        raise AssertionError("Fixed-count mode must never open map to probe daily count mid-loop")
+
+    monkeypatch.setattr(boss_runtime, "TeleportController", FakeTeleport)
+    monkeypatch.setattr(boss_runtime, "load_preset_for", lambda target: ({"route": True}, target.name))
+    monkeypatch.setattr(boss_runtime, "from_preset", lambda *_a, **_kw: object())
+    monkeypatch.setattr(
+        boss_runtime,
+        "_follow_plan",
+        lambda **kw: (approach_calls.append(kw["target"].name) or (True, "ok")),
+    )
+    monkeypatch.setattr(boss_runtime, "probe_boss_daily_remaining", forbid_probe)
+
+    def fake_combat(**kw):
+        name = kw["target"].name
+        combat_calls.append(name)
+        if name == "雷雷云":
+            lei_attempts[0] += 1
+            if lei_attempts[0] == 1:
+                # Real combat burst-kill where boss vanishes without explicit kill_confirmed flag
+                return {"victory": False, "reason": "target_vanished", "duration": 18.0, "ult": 2, "skill": 3, "kibo": 1, "dead_slots": []}
+            if lei_attempts[0] == 3:
+                # Slightly late respawn on round 3: must wait 15s IN PLACE and retry, never teleport or switch Boss
+                return {"victory": False, "reason": "not_spawned", "duration": 12.0, "ult": 0, "skill": 0, "kibo": 0, "dead_slots": []}
+        return {"victory": True, "reason": "boss_defeated", "duration": 12.0, "ult": 1, "skill": 2, "kibo": 0, "dead_slots": []}
+
+    monkeypatch.setattr(boss_runtime, "run_combat_round", fake_combat)
+    monkeypatch.setattr(boss_runtime, "CaptureFrameBus", lambda _c, **_kw: SimpleNamespace(last_seq=0, hud=None))
+    monkeypatch.setattr(boss_runtime, "LocatorService", lambda **_kw: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(boss_runtime, "MountController", lambda *a, **kw: SimpleNamespace())
+
+    class FakeBackend:
+        keyguard = SimpleNamespace(release_all=lambda: None, empty=True)
+        def emergency_stop(self): pass
+        def close(self): pass
+
+    now = [0.0]
+    def fake_sleep(sec):
+        sleep_calls.append(sec)
+        now[0] += sec
+
+    result = boss_runtime.run_boss_queue_round005(
+        hwnd=0,
+        queue=[("雷雷云", 5), ("菜鸡", 2)],
+        slot_classes_raw="auto,auto,auto",
+        stop_event=threading.Event(),
+        emit_state=lambda *_a, **_kw: None,
+        cap=SimpleNamespace(),
+        ocr_worker=SimpleNamespace(),
+        diag_dir=tmp_path / "diag",
+        clock=lambda: now[0],
+        sleep=fake_sleep,
+        config={"boss": {"respawn_wait_sec": 60.0, "max_combat_sec": 60.0}},
+        nav_config={"round005": {}},
+        backend_factory=FakeBackend,
+    )
+
+    assert result["victory"] is True
+    assert result["confirmed"] == 7
+    assert result["completed"] == 7
+    # Approached 雷雷云 ONCE, stayed in place for all 5 kills (including the 15s late-respawn retry), then approached 菜鸡 ONCE
+    assert approach_calls == ["雷雷云", "菜鸡"]
+    assert combat_calls == ["雷雷云"] * 6 + ["菜鸡"] * 2
+    # 4 * 60s between 雷雷云 rounds + 15s extra wait on round 3 not_spawned + 1 * 60s between 菜鸡 rounds = 315s
+    assert abs(sum(sleep_calls) - 315.0) < 1.5
+
 
 
 

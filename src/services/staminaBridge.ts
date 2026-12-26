@@ -18,8 +18,9 @@ import { getGameWeekBjt } from "@/utils/gameTime";
 
 const PROFILE_KEY = "aptools.stamina_profile.v3";
 const WEEKLY_RES_KEY = "aptools.weekly_resources.v1";
-const VERSION_SCHEDULE_KEY = "aptools.version_schedule.v4";
+const VERSION_SCHEDULE_KEY = "aptools.version_schedule.v5";
 const TASKS_KEY = "aptools.schedule_tasks.v2";
+const VERSION_SCHEDULE_EVENT = "aptools-events-updated";
 
 export const DEFAULT_VERSION_SCHEDULE: VersionScheduleData = {
   currentVersionName: "1.0 公测版本",
@@ -29,108 +30,92 @@ export const DEFAULT_VERSION_SCHEDULE: VersionScheduleData = {
   nextVersionStartIso: "2027-01-05T10:00",
   events: [
     {
-      id: "ev-kibo-recon",
-      name: "奇波侦察队（每日星结领曦光之蛋/源脉果）",
+      id: "promilia-nest",
+      name: "集结，勇闯奇波巢穴",
       tag: "限时活动",
-      startIso: "2026-12-03T04:00",
-      endIso: "2026-12-17T03:59",
-      sourceLabel: "官方活动公告",
-    },
-    {
-      id: "ev-banner-xiaoyu",
-      name: "弦定观测「桃笺为契」· 涂山小玉 UP",
-      tag: "卡池",
-      startIso: "2026-11-26T10:00",
-      endIso: "2026-12-17T03:59",
-      sourceLabel: "官方公测公告",
-    },
-    {
-      id: "ev-sigil-feiying",
-      name: "羁点观测「绯影入怀」· 花之舞 UP",
-      tag: "卡池",
-      startIso: "2026-11-26T10:00",
-      endIso: "2026-12-17T03:59",
-      sourceLabel: "官方公测公告",
-    },
-    {
-      id: "ev-yuanjie",
-      name: "花会缘结之约（1.0 版本主题活动）",
-      tag: "版本活动",
-      startIso: "2026-11-26T10:00",
-      endIso: "2027-01-05T03:59",
-      sourceLabel: "官方主题活动公告",
-    },
-    {
-      id: "ev-battlepass",
-      name: "星之旅录·启程（1.0 版本通行证）",
-      tag: "版本活动",
-      startIso: "2026-11-26T10:00",
-      endIso: "2027-01-05T03:59",
-      sourceLabel: "公测版本汇总",
-    },
-    {
-      id: "ev-web-kibo",
-      name: "网页活动「集结，勇闯奇波巢穴」",
-      tag: "限时活动",
-      startIso: "2026-11-20T10:00",
+      startIso: "2026-11-20T00:00",
       endIso: "2026-12-31T12:00",
-      sourceLabel: "蛮啾官网专题",
+      sourceLabel: "星原档案室 · 官方公告",
     },
     {
-      id: "ev-web-coconut",
-      name: "官网通行证福利 · 菜鸡装扮「椰香海岸」",
+      id: "promilia-camp",
+      name: "奇波营地大作战",
       tag: "限时活动",
-      startIso: "2026-11-26T10:00",
+      startIso: "2026-10-23T11:00",
       endIso: "2026-12-31T23:59",
-      sourceLabel: "游民/官网福利公告",
+      sourceLabel: "星原档案室 · 官方公告",
     },
     {
-      id: "ev-xinglin-signin",
-      name: "星临旅记（7 日签到领璀璨忆痕×10）",
+      id: "promilia-hanahui",
+      name: "花会缘结之约",
       tag: "版本活动",
       startIso: "2026-11-26T10:00",
       endIso: "2027-01-05T03:59",
-      sourceLabel: "公测签到公告",
+      sourceLabel: "星原档案室 · 官方公告",
     },
     {
-      id: "ev-star-sea-gift",
-      name: "来自星海的礼赠（领诺诺与纯粹忆痕×10）",
+      id: "promilia-renming",
+      name: "刃鸣！狩猎盛典！",
       tag: "版本活动",
-      startIso: "2026-11-26T10:00",
+      startIso: "2026-12-17T00:00",
       endIso: "2027-01-05T03:59",
-      sourceLabel: "公测福利公告",
+      sourceLabel: "星原档案室 · 官方公告",
     },
     {
-      id: "ev-peipei-growth",
-      name: "小小侠客养成记（完成送五星佩佩与灵子）",
+      id: "promilia-zuling",
+      name: "祖灵战歌",
       tag: "版本活动",
-      startIso: "2026-11-26T10:00",
+      startIso: "2026-12-17T00:00",
       endIso: "2027-01-05T03:59",
-      sourceLabel: "公测养成活动",
+      sourceLabel: "星原档案室 · 官方公告",
     },
     {
-      id: "ev-skin-iou",
-      name: "奇波装扮「星云伊欧·宵火巡游」上架",
-      tag: "限时活动",
-      startIso: "2026-12-17T10:00",
-      endIso: "2027-01-05T03:59",
-      sourceLabel: "TapTap 12月官方公告",
-    },
-    {
-      id: "ev-zuling",
-      name: "祖灵战歌（下半限时接替活动）",
+      id: "promilia-lilihua",
+      name: "栗栗花的大计划",
       tag: "版本活动",
-      startIso: "2026-12-17T04:00",
+      startIso: "2026-12-24T04:00",
       endIso: "2027-01-05T03:59",
-      sourceLabel: "巴哈/官方日程预告",
+      sourceLabel: "星原档案室 · 官方公告",
     },
     {
-      id: "ev-banner-part2",
-      name: "1.0 下半场限时观测（待官方公布详情）",
+      id: "promilia-lunyue",
+      name: "弦定 · 胧月绮影",
       tag: "卡池",
-      startIso: "2026-12-17T10:00",
+      startIso: "2026-12-17T00:00",
       endIso: "2027-01-05T03:59",
-      sourceLabel: "版本排期推算",
+      sourceLabel: "星原档案室 · 官方公告",
+    },
+    {
+      id: "promilia-yiren",
+      name: "羁点 · 一刃入鞘",
+      tag: "卡池",
+      startIso: "2026-12-17T00:00",
+      endIso: "2027-01-05T03:59",
+      sourceLabel: "星原档案室 · 官方公告",
+    },
+    {
+      id: "promilia-xinlu-gift",
+      name: "新露的赠礼",
+      tag: "限时活动",
+      startIso: "2026-12-14T04:00",
+      endIso: "2027-01-05T03:59",
+      sourceLabel: "星原档案室 · 官方公告",
+    },
+    {
+      id: "promilia-thank-mail",
+      name: "感谢礼 · 限定十连",
+      tag: "限时活动",
+      startIso: "2026-11-27T20:30",
+      endIso: "2027-01-05T03:59",
+      sourceLabel: "星原档案室 · 官方公告",
+    },
+    {
+      id: "promilia-choice-mail",
+      name: "问题修复补偿 · 常驻五星自选",
+      tag: "限时活动",
+      startIso: "2026-12-11T18:00",
+      endIso: "2027-01-05T03:59",
+      sourceLabel: "星原档案室 · 官方公告",
     },
   ],
 };
@@ -307,7 +292,38 @@ export const staminaBridge = {
 
   saveVersionSchedule(data: VersionScheduleData): VersionScheduleData {
     localStorage.setItem(VERSION_SCHEDULE_KEY, JSON.stringify(data));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent<VersionScheduleData>(VERSION_SCHEDULE_EVENT, { detail: data }));
+    }
     return data;
+  },
+
+  subscribeVersionScheduleUpdated(onUpdate: (data: VersionScheduleData) => void): () => void {
+    if (typeof window === "undefined") return () => {};
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<VersionScheduleData>).detail;
+      if (detail && Array.isArray(detail.events)) {
+        onUpdate(detail);
+      }
+    };
+    window.addEventListener(VERSION_SCHEDULE_EVENT, handler);
+    return () => window.removeEventListener(VERSION_SCHEDULE_EVENT, handler);
+  },
+
+  async fetchLiveVersionSchedule(): Promise<VersionScheduleData> {
+    if (!isTauriRuntime()) {
+      return this.loadVersionSchedule();
+    }
+    const raw = await invoke<Partial<VersionScheduleData>>("refresh_game_events");
+    if (!raw || !Array.isArray(raw.events) || raw.events.length === 0) {
+      return this.loadVersionSchedule();
+    }
+    const merged: VersionScheduleData = {
+      ...DEFAULT_VERSION_SCHEDULE,
+      ...raw,
+      events: raw.events,
+    };
+    return this.saveVersionSchedule(merged);
   },
 
   async listTasks(): Promise<ScheduleTask[]> {

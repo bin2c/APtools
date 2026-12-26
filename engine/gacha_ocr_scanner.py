@@ -306,26 +306,28 @@ class ContinuousWindowCapture:
         self.hwnd = hwnd
         self.latest: tuple[float, np.ndarray] | None = None
         self.control = None
-        from windows_capture import WindowsCapture
-        from wgc_compat import wgc_capture_options
-
-        cap = WindowsCapture(window_hwnd=hwnd, **wgc_capture_options())
+        from wgc_compat import crop_client_area, start_wgc_capture
 
         last_copy = [0.0]
 
-        @cap.event
         def on_frame_arrived(frame, _control):
             now_mono = time.monotonic()
             if now_mono - last_copy[0] < 0.02:
                 return
             last_copy[0] = now_mono
-            self.latest = (now_mono, frame.frame_buffer[:, :, :3].copy())
+            raw = frame.frame_buffer[:, :, :3].copy()
+            cropped = crop_client_area(hwnd, raw)
+            self.latest = (now_mono, cropped if cropped is not None else raw)
 
-        @cap.event
         def on_closed():
             self.latest = None
 
-        self.control = cap.start_free_threaded()
+        self.control = start_wgc_capture(
+            hwnd,
+            on_frame_arrived=on_frame_arrived,
+            on_closed=on_closed,
+            allow_gdi_fallback=True,
+        )
 
     def input_rect(self, rect):
         if not rect or self.view is None:

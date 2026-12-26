@@ -18,6 +18,7 @@ from ..perception.bigmap_locator import BigMapLocator
 from ..perception.bigmap_features import viewport_from_registration
 from ..perception.combat_hud import CombatHud
 from ..perception.map_button_vision import detect_transport_button
+from ..perception.popup_guard import try_dismiss_popup_on_bus
 from .anchor_catalog import AnchorCatalog, TeleportChoice, default_anchor_catalog
 from .boss_io import wait_for_focus
 from .config_schema import default_store
@@ -507,10 +508,19 @@ class TeleportController(TeleportSupportMixin):
                 self._emit("map_open", already_open=True, region=region)
             else:
                 stage = "open_map"
-                # If a blocking overlay (e.g. ESC pause menu or World Map) is covering the HUD,
-                # close it first so M opens the map cleanly instead of timing out.
+                # If a blocking overlay (e.g. 04:00 monthly-card/reward popup, ESC menu, or World Map)
+                # is covering the HUD, clear it first so M opens the map cleanly instead of timing out.
                 if self._is_main_gameplay_hud(frame, region) is False:
-                    self._ensure_main_hud(region, max_esc=2, known_open=True)
+                    pop = try_dismiss_popup_on_bus(
+                        bus=self.hub, backend=self.backend, clock=self.clock, sleep=self.sleep,
+                        stop_check=lambda: bool(self.interrupts and self.interrupts.triggering_now()),
+                        report=lambda msg, fields: self._emit("popup_dismiss", message=msg, **fields),
+                        ocr=self.ocr, initial_image=getattr(frame, "image", None),
+                    )
+                    if pop.dismissed:
+                        frame = self._fresh_frame(2.0) or frame
+                    if self._is_main_gameplay_hud(frame, region) is False:
+                        self._ensure_main_hud(region, max_esc=2, known_open=True)
                 self._emit("map_open", already_open=False, region=region)
                 frame = None
                 for open_try in range(2):

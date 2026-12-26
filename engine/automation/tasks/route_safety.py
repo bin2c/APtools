@@ -318,6 +318,8 @@ class RouteSafetyController:
                         ctx.active_segment_pos = t_pos
                         ctx.prepared_segment_key = None
                         ctx.pending_segment_action = None
+                        if hasattr(task.v2, "rewind_completed_actions"):
+                            task.v2.rewind_completed_actions(ctx, t_pos)
                     else:
                         task._emit("escape", level=3, action="teleport_failed", segment=t_seg_idx, beacon=t_beacon)
                 except Exception as exc:
@@ -393,6 +395,9 @@ class RouteSafetyController:
                 if rewound and getattr(task.v2, "flight", None) is not None:
                     task.navigator._last_rewound_actions = []
                     task.v2.flight.rewind_actions(rewound, reason="teleport_rollback")
+                progress = getattr(task.navigator, "progress", None)
+                if getattr(task.route, "is_v2", False) and progress is not None and hasattr(task.v2, "rewind_completed_actions"):
+                    task.v2.rewind_completed_actions(ctx, progress.leg_pos)
             else:
                 ctx.pose = None
                 ctx.rejoin_on_locate = True

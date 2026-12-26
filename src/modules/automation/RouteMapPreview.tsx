@@ -9,7 +9,7 @@ import {
   type SubRoutePreset,
   getSubRoutePresets,
 } from "./subRouteCatalog";
-import { findBeaconLabel, type TeleportBeaconOption, useTeleportCatalog } from "./teleportCatalog";
+import { type TeleportBeaconOption, useTeleportCatalog } from "./teleportCatalog";
 
 const FALLBACK_COLORS = ["#ffd166", "#5ad1ff", "#ff8f6b", "#8be28b", "#c59bff", "#6be3c8"];
 
@@ -212,7 +212,7 @@ export function RouteMapPreview(props: RouteMapPreviewProps) {
     if (!el) return;
     const measure = () => {
       const rect = el.getBoundingClientRect();
-      const next = Math.max(200, Math.floor(Math.min(rect.width - 8, rect.height - 8)));
+      const next = Math.max(240, Math.floor(Math.min(rect.width, rect.height)));
       setCanvasSize(next);
     };
     measure();
@@ -237,16 +237,6 @@ export function RouteMapPreview(props: RouteMapPreviewProps) {
     }
     return set;
   }, [presets, routesById, selectedSubRouteIds, singleRoute, splitMode]);
-
-  const startBeaconSummary = useMemo(() => {
-    if (activeStartBeaconIds.size === 0) return "未选择路线";
-    return Array.from(activeStartBeaconIds)
-      .map((id) => {
-        const label = findBeaconLabel(teleportCatalog, region, id);
-        return label.replace(/^\d+号\s*·\s*/, "");
-      })
-      .join(" / ");
-  }, [activeStartBeaconIds, region, teleportCatalog]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -336,68 +326,62 @@ export function RouteMapPreview(props: RouteMapPreviewProps) {
   }, [activeStartBeaconIds, beacons, canvasSize, image, livePose, presets, routesById, selectedSubRouteIds, singleRoute, splitMode]);
 
   return (
-    <div className="flex-[1.15] min-h-[280px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 flex flex-col gap-2.5 overflow-hidden">
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+    <div className="flex-[1.55] min-h-[360px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5 flex flex-row gap-2.5 overflow-hidden">
+      {/* 左侧：地图标题与子路线选择 */}
+      <div className="w-[144px] shrink-0 flex flex-col gap-2 py-0.5 overflow-y-auto">
+        <div className="flex items-center gap-1.5 min-w-0">
           <MapIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
-          <h2 className="text-[14.5px] font-semibold truncate">
-            路线地图 · {REGION_NAME_MAP[region] ?? region}
+          <h2 className="text-[13.5px] font-semibold truncate text-[var(--text-primary)]">
+            {REGION_NAME_MAP[region] ?? region}
           </h2>
-          {splitMode && presets.length > 0 ? (
-            <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">
-              已选 {selectedSubRouteIds.length}/{presets.length} 条
-            </span>
-          ) : singleRoute ? (
-            <span className="text-[11.5px] px-2 py-0.5 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] truncate max-w-[200px]">
-              {singleRoute.name}
-            </span>
-          ) : null}
         </div>
 
         {splitMode && presets.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {presets.map((preset) => {
-              const selected = selectedSubRouteIds.includes(preset.id);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onToggleSubRoute?.(preset.id)}
-                  title={`${selected ? "点击取消" : "点击勾选"} ${preset.shortLabel}（${preset.areaHint}）`}
-                  className={`h-7 px-2.5 rounded-lg border text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer transition-all ${
-                    selected
-                      ? "border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] opacity-60 hover:opacity-95"
-                  }`}
-                >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: preset.color, opacity: selected ? 1 : 0.45 }}
-                  />
-                  <span>{preset.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <span className="self-start text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] tabular">
+              已选 {selectedSubRouteIds.length}/{presets.length}
+            </span>
+            <div className="flex flex-col gap-1.5 mt-0.5">
+              {presets.map((preset) => {
+                const selected = selectedSubRouteIds.includes(preset.id);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onToggleSubRoute?.(preset.id)}
+                    className={`w-full px-2.5 py-2 rounded-xl border text-left text-[12px] font-medium flex items-center gap-2 cursor-pointer transition-all ${
+                      selected
+                        ? "border-[var(--border-strong)] bg-[var(--bg-active)] text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)] opacity-60 hover:opacity-95"
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: preset.color, opacity: selected ? 1 : 0.45 }}
+                    />
+                    <span className="truncate">{preset.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : singleRoute ? (
+          <span className="text-[11.5px] px-2 py-1 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)] break-words">
+            {singleRoute.name}
+          </span>
         ) : null}
       </div>
 
+      {/* 右侧：最大化地图展示 */}
       <div
         ref={containerRef}
-        className="flex-1 min-h-0 rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] flex items-center justify-center overflow-hidden p-1"
+        className="flex-1 min-w-0 min-h-0 rounded-xl border border-[var(--border-subtle)] bg-[#0f172a] flex items-center justify-center overflow-hidden"
       >
         <canvas
           ref={canvasRef}
           style={{ width: canvasSize, height: canvasSize }}
-          className="rounded-lg block"
+          className="block"
         />
-      </div>
-
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[var(--text-muted)]">
-        <span className="truncate">
-          起始传送点：<span className="text-[var(--text-secondary)] font-medium">{startBeaconSummary}</span>
-        </span>
-        <span>亮色 = 当前将跑路线 · 虚线 = 未选路线</span>
       </div>
     </div>
   );

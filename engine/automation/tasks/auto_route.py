@@ -24,6 +24,7 @@ from ..core.route_optimizer import RouteSelfOptimizer
 from ..perception.combat_hud import CombatHud
 from ..perception.encounter_vision import EncounterVision
 from ..perception.heading import camera_from_frame
+from ..perception.popup_guard import try_dismiss_popup_on_bus
 from .route_actions import CollectAction
 from .route_context import RouteContext, TaskResult
 from .route_safety import RouteSafetyController
@@ -517,10 +518,36 @@ class AutoRouteTask:
             if rewound and getattr(self.v2, "flight", None) is not None:
                 self.navigator._last_rewound_actions = []
                 self.v2.flight.rewind_actions(rewound, reason="teleport_rollback")
+            progress = getattr(self.navigator, "progress", None)
+            if self.route.is_v2 and progress is not None and hasattr(self.v2, "rewind_completed_actions"):
+                self.v2.rewind_completed_actions(ctx, progress.leg_pos)
             ctx.rejoin_on_locate = False
         self._emit("following", round=self.navigator.rounds_completed + 1, waypoint=self.navigator.index, region=fix.region)
         return "follow"
+    def _try_dismiss_daily_popup(self, ctx: RouteContext, initial_image: Any = None) -> bool:
+        now = self.clock()
+        if now - getattr(self, "_last_popup_check", -1e9) < 1.5:
+            return False
+        self._last_popup_check = now
+        pop = try_dismiss_popup_on_bus(
+            bus=self.hub,
+            backend=self.backend,
+            clock=self.clock,
+            sleep=self.sleep,
+            stop_check=lambda: bool(self._stop_event is not None and self._stop_event.is_set()),
+            report=lambda msg, fields: self._emit("popup_dismiss", message=msg, **fields),
+            release_fn=lambda: self._release_motion(force_all=True),
+            initial_image=initial_image,
+        )
+        if pop.dismissed:
+            ctx.last_fix_wall = self.clock()
+            ctx.locate_timeouts = 0
+            return True
+        return False
+
     def _state_locate_timeout(self, ctx: RouteContext) -> str:
+        if self._try_dismiss_daily_popup(ctx):
+            return "locate"
         ctx.locate_timeouts += 1
         if ctx.locate_timeouts >= 3 and ctx.expected_anchor is not None:
             ctx.alignment_failed = True
@@ -544,6 +571,9 @@ class AutoRouteTask:
         self._release_motion()
         if ctx.pose is None:
             return "locate"
+        if now - ctx.last_fix_wall >= min(1.0, lock_timeout * 0.4):
+            if self._try_dismiss_daily_popup(ctx):
+                return None
         if now - ctx.last_fix_wall >= lock_timeout:
             self._release_motion(force_all=True)
             return "lost_lock"

@@ -31,6 +31,7 @@ def test_inspect_status_returns_structured_fields(tmp_path):
         "topmost",
         "readonly",
         "fullscreen",
+        "background",
         "aptoolsRunningInChild",
         "state",
     ):
@@ -41,6 +42,7 @@ def test_inspect_status_returns_structured_fields(tmp_path):
     assert st["topmost"] is False
     assert st["readonly"] is False
     assert st["fullscreen"] is False
+    assert st["background"] is False
 
 
 def test_resolve_work_dir_prefers_repo_root_for_dev_exe():
@@ -67,10 +69,58 @@ def test_build_sys_launch_task_xml_is_valid_utf16_task_schema():
 
 def test_diagnose_environment_returns_structured_checks(tmp_path):
     rep = cs.diagnose_environment(tmp_path)
-    assert rep["total"] == 7
-    assert len(rep["checks"]) == 7
+    assert rep["total"] == 9
+    assert len(rep["checks"]) == 9
     ids = {c["id"] for c in rep["checks"]}
-    assert {"edition", "admin", "child_enabled", "termservice", "schedule", "rdp_components", "rdp_wrapper"} <= ids
+    assert {
+        "edition",
+        "admin",
+        "child_enabled",
+        "rdp_policy",
+        "hw_gpu",
+        "termservice",
+        "schedule",
+        "rdp_components",
+        "rdp_wrapper",
+    } <= ids
+    assert "rebootRecommended" in rep
+    assert "rebootReasons" in rep
+    assert isinstance(rep.get("accountInfo"), dict)
+    assert {"username", "accountType", "accountLabel", "loginHint", "blankPasswordRestricted"} <= set(rep["accountInfo"].keys())
+
+
+def test_reboot_hint_persists_within_same_boot_and_clears_after_reboot(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "_system_boot_epoch", lambda: 1700000000)
+    cs._write_reboot_hint(tmp_path, ["已启用远程桌面硬件 GPU 加速（建议重启生效）"])
+    needed, reasons = cs._read_reboot_hint(tmp_path)
+    assert needed is True
+    assert any("GPU" in r for r in reasons)
+
+    # Simulate a reboot (boot epoch advanced by 1 hour) -> auto-clears marker
+    monkeypatch.setattr(cs, "_system_boot_epoch", lambda: 1700003600)
+    needed2, reasons2 = cs._read_reboot_hint(tmp_path)
+    assert needed2 is False
+    assert reasons2 == []
+    assert not (tmp_path / "reboot_hint.json").exists()
+
+
+def test_set_blank_password_policy_toggles_registry_when_admin(tmp_path, monkeypatch):
+    writes: list[tuple[str, str, str, int]] = []
+    monkeypatch.setattr(cs, "_is_admin", lambda: True)
+    monkeypatch.setattr(
+        cs,
+        "_write_reg_dword",
+        lambda root, sub, name, val: (writes.append((root, sub, name, val)) or True),
+    )
+    monkeypatch.setattr(cs, "_check_blank_password_restricted", lambda: writes[-1][3] != 0 if writes else True)
+
+    rep_allow = cs.set_blank_password_policy(True, runtime_dir=tmp_path)
+    assert writes[-1][2:] == ("LimitBlankPasswordUse", 0)
+    assert rep_allow["accountInfo"]["blankPasswordRestricted"] is False
+
+    rep_restrict = cs.set_blank_password_policy(False, runtime_dir=tmp_path)
+    assert writes[-1][2:] == ("LimitBlankPasswordUse", 1)
+    assert rep_restrict["accountInfo"]["blankPasswordRestricted"] is True
 
 
 def test_read_background_logs_aggregates_events(tmp_path):
@@ -123,3 +173,75 @@ def test_ensure_host_exe_forces_utf8_codepage_and_reports_gbk_failure_detail(tmp
     assert "退出码 1" in msg
     assert "CS1010" in msg
     assert "常量中有换行符" in msg
+
+
+def test_read_host_status_handles_utf8_bom_and_background_logs_stay_live_when_detached(tmp_path, monkeypatch):
+    import json, os, time
+
+    base_dir = tmp_path / "appdata"
+    rdir = base_dir / "child_session"
+    auto_dir = base_dir / "automation_logs"
+    rdir.mkdir(parents=True, exist_ok=True)
+    auto_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. BOM-prefixed status.json (as written by C# Encoding.UTF8) must still parse cleanly
+    status_payload = {
+        "running": True,
+        "connected": True,
+        "sessionId": 14,
+        "pid": os.getpid(),
+        "hwnd": 12345,
+        "width": 1920,
+        "height": 1080,
+        "pip": True,
+        "topmost": True,
+        "readonly": False,
+        "fullscreen": False,
+        "background": True,
+        "state": "后台运行中",
+        "error": "",
+    }
+    (rdir / "status.json").write_bytes(b"\xef\xbb\xbf" + json.dumps(status_payload).encode("utf-8"))
+    parsed = cs._read_host_status(rdir)
+    assert parsed.get("running") is True
+    assert parsed.get("background") is True
+
+    # 2. Even when preview host is closed (hostRunning=False), active child session workers must still stream task logs
+    (rdir / "status.json").unlink()
+    now = time.time()
+    cs._append_event_log(rdir, "启动后台子会话预览 (1920×1080)")
+    (auto_dir / "live.jsonl").write_text(
+        json.dumps({
+            "type": "log",
+            "level": "info",
+            "ev": "segment_ready",
+            "segment": 2,
+            "message": "刷闪:segment_ready",
+            "ts": now + 1.0,
+        }, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cs, "_wts_active_child_session_id", lambda: 14)
+    monkeypatch.setattr(cs, "_list_session_processes", lambda sid: [(1001, "aptools.exe"), (1002, "python.exe")])
+
+    feed = cs.read_background_logs(rdir, limit=30)
+    assert feed["sessionId"] == 14
+    assert feed["hostRunning"] is False
+    assert feed["activePythonWorkers"] == 1
+    assert any("段3" in e["message"] and e["source"] == "自动刷闪" for e in feed["entries"])
+
+
+def test_select_aptools_main_hwnd_never_picks_hud_or_overlay_windows():
+    # Simulates real Z-order where topmost hidden HUD/overlay windows appear BEFORE the main APtools window
+    WS_EX_TOOLWINDOW = 0x00000080
+    candidates = [
+        {"hwnd": 1001, "title": "APtools 任务状态", "exStyle": WS_EX_TOOLWINDOW, "visible": False, "iconic": False, "width": 320, "height": 84},
+        {"hwnd": 1002, "title": "APtools 小地图覆盖模式", "exStyle": WS_EX_TOOLWINDOW, "visible": False, "iconic": False, "width": 400, "height": 400},
+        {"hwnd": 1003, "title": "APtools 任务状态", "exStyle": 0, "visible": True, "iconic": False, "width": 340, "height": 90},
+        {"hwnd": 2001, "title": "APtools", "exStyle": 0, "visible": True, "iconic": True, "width": 160, "height": 28},
+    ]
+    assert cs._select_aptools_main_hwnd(candidates) == 2001
+    # If only HUD/overlay windows exist, must return 0 rather than popping a floating HUD
+    assert cs._select_aptools_main_hwnd(candidates[:3]) == 0
+
+
