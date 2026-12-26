@@ -30,8 +30,9 @@ mod imp {
         HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        CreateProcessW, OpenProcess, QueryFullProcessImageNameW, CREATE_BREAKAWAY_FROM_JOB,
+        CREATE_NEW_PROCESS_GROUP, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
     };
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -956,6 +957,55 @@ mod imp {
             .map(|c| c.target.clone())
     }
 
+    fn build_exe_command_line(exe: &str, args: &str) -> String {
+        let trimmed_args = args.trim();
+        if trimmed_args.is_empty() {
+            format!("\"{exe}\"")
+        } else {
+            format!("\"{exe}\" {trimmed_args}")
+        }
+    }
+
+    /// Launch a direct `.exe` while breaking away from any parent Job Object (such as
+    /// `tauri dev`) and preserving the caller's exact token (so elevated child sessions
+    /// launch `highestAvailable` launchers without triggering an unreachable UAC prompt).
+    fn spawn_exe_breakaway(exe: &str, args: &str, working_dir: &str) -> Option<u32> {
+        let app_w = to_wide(exe);
+        let cmd_line = build_exe_command_line(exe, args);
+        let mut cmd_w = to_wide(&cmd_line);
+        let dir_w = (!working_dir.is_empty()).then(|| to_wide(working_dir));
+
+        let mut si = STARTUPINFOW::default();
+        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        let mut pi = PROCESS_INFORMATION::default();
+        let res = unsafe {
+            CreateProcessW(
+                PCWSTR(app_w.as_ptr()),
+                PWSTR(cmd_w.as_mut_ptr()),
+                None,
+                None,
+                false,
+                CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP,
+                None,
+                dir_w
+                    .as_ref()
+                    .map(|v| PCWSTR(v.as_ptr()))
+                    .unwrap_or(PCWSTR::null()),
+                &si,
+                &mut pi,
+            )
+        };
+        if res.is_ok() {
+            let pid = pi.dwProcessId;
+            unsafe {
+                let _ = CloseHandle(pi.hThread);
+                let _ = CloseHandle(pi.hProcess);
+            }
+            return Some(pid);
+        }
+        None
+    }
+
     pub fn launch_target(target: &str) -> Result<(), String> {
         let clean = target.trim().trim_matches('"');
         if clean.is_empty() {
@@ -966,10 +1016,7 @@ mod imp {
             return Err(format!("找不到启动器或游戏文件：{clean}"));
         }
 
-        let op_w = to_wide("open");
-        let file_w = to_wide(clean);
         let params_str = direct_game_launch_args(clean).unwrap_or("");
-        let params_w = to_wide(params_str);
         let dir_str = if !is_uri {
             Path::new(clean)
                 .parent()
@@ -978,6 +1025,25 @@ mod imp {
         } else {
             String::new()
         };
+
+        let is_exe = !is_uri
+            && Path::new(clean)
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.eq_ignore_ascii_case("exe"))
+                .unwrap_or(false);
+
+        // 1. Direct `.exe`: try CreateProcessW with CREATE_BREAKAWAY_FROM_JOB (preserves Admin
+        //    token in child sessions and detaches from parent Job Objects when allowed).
+        if is_exe && spawn_exe_breakaway(clean, params_str, &dir_str).is_some() {
+            return Ok(());
+        }
+
+        // 2. Fallback for `.lnk`/`.url`/URIs, UAC elevation (`highestAvailable`/`requireAdministrator`
+        //    from a non-elevated caller), or Job Objects that disallow breakaway: direct ShellExecuteW.
+        let op_w = to_wide("open");
+        let file_w = to_wide(clean);
+        let params_w = to_wide(params_str);
         let dir_w = to_wide(&dir_str);
 
         unsafe {
@@ -1002,6 +1068,31 @@ mod imp {
             }
         }
         Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn build_exe_command_line_quotes_paths_with_spaces_and_unicode() {
+            assert_eq!(
+                build_exe_command_line(r"E:\WeGameApps\蓝色星原\AzurPromilia.exe", ""),
+                r#""E:\WeGameApps\蓝色星原\AzurPromilia.exe""#
+            );
+            assert_eq!(
+                build_exe_command_line(
+                    r"E:\AzurPromilia\AzurPromilia Game\AzurPromilia.exe",
+                    "-start=azurpromilia_launcher",
+                ),
+                r#""E:\AzurPromilia\AzurPromilia Game\AzurPromilia.exe" -start=azurpromilia_launcher"#
+            );
+        }
+
+        #[test]
+        fn spawn_exe_breakaway_rejects_missing_binary_cleanly() {
+            assert!(spawn_exe_breakaway(r"C:\nonexistent_aptools_test_bin.exe", "", "").is_none());
+        }
     }
 }
 

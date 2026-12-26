@@ -25,6 +25,7 @@ mod task_hud;
 mod tracker;
 mod updater;
 mod window_mgr;
+mod display_fit;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1784,6 +1785,7 @@ pub fn run() {
 
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.set_icon(tauri::include_image!("icons/128x128.png"));
+                display_fit::install(&win);
                 let _ = win.set_always_on_top(initial_settings.always_on_top);
                 #[cfg(windows)]
                 if let Ok(hwnd) = win.hwnd() {

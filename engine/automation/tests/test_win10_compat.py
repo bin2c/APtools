@@ -177,6 +177,17 @@ def test_total_wgc_failure_falls_back_to_gdi_polling():
     finally:
         ctrl.stop()
         ctrl.wait()
+    try:
+        class Recovered(_BrokenWgc):
+            def start_free_threaded(self):
+                return _FakeControl({})
+
+        recovered = wgc_compat.start_wgc_capture(
+            1000, on_frame_arrived=lambda frame, c: None, on_closed=lambda: None,
+            capture_cls=Recovered, allow_gdi_fallback=False,
+        )
+        assert isinstance(recovered, _FakeControl)
+    finally:
         wgc_compat.reset_runtime_compat_cache()
 
 
@@ -339,3 +350,34 @@ def test_star_auto_record_toggle_blocks_python_marker_writes(tmp_path):
     )
     assert ok is False
 
+
+@pytest.mark.parametrize("lines", [90, 89])
+def test_gdi_deselect_and_reject_partial_frame(monkeypatch, lines):
+    from unittest.mock import Mock
+    user, gdi = Mock(), Mock()
+    user.IsIconic.return_value = False
+    def client_rect(hwnd, rect):
+        rect._obj.right, rect._obj.bottom = 160, 90
+        return True
+    user.GetClientRect.side_effect = client_rect
+    user.PrintWindow.return_value = False
+    gdi.BitBlt.return_value = True
+    gdi.CreateCompatibleBitmap.return_value = 11
+    gdi.SelectObject.side_effect = [12, 11]
+    gdi.GetDIBits.return_value = lines
+    monkeypatch.setattr(wgc_compat.ct, "windll", SimpleNamespace(user32=user, gdi32=gdi), raising=False)
+    frame = wgc_compat.capture_window_gdi(42)
+    calls = [c[0] for c in gdi.method_calls]
+    assert calls[calls.index("GetDIBits")-1] == "SelectObject"
+    assert gdi.SelectObject.call_args.args[1] == 12
+    assert (frame is None) == (lines != 90)
+    gdi.DeleteObject.assert_called_once_with(11)
+    user.ReleaseDC.assert_called_once()
+
+
+@pytest.mark.parametrize("size", [(958,540),(964,540),(1280,724),(1360,768)])
+def test_window_rounding(size):
+    from game_view import GameView
+    w,h = size
+    view = GameView.detect(np.full((h,w,3), 90, dtype=np.uint8))
+    assert view == GameView(0,0,w,h)

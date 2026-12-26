@@ -26,7 +26,8 @@ class GameView:
         active=round(h*16/9 if horizontal else w*9/16)
         pad=(size-active)//2
         if pad<3:
-            raise RuntimeError("无法确认游戏画面边界")
+            # Sub-three-pixel bars are indistinguishable from window rounding.
+            return cls(0,0,w,h)
         for side in (strip,strip[:,::-1]):
             bar=side[::6,:pad-2:3]
             edge=side[::6,pad+2:pad+24:3]

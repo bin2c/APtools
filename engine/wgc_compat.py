@@ -30,16 +30,14 @@ MIN_BORDER_BUILD = 22621
 _LOCK = threading.Lock()
 _RUNTIME_BORDER_UNSUPPORTED = False
 _RUNTIME_CURSOR_UNSUPPORTED = False
-_RUNTIME_WGC_UNSUPPORTED = False
 
 
 def reset_runtime_compat_cache() -> None:
     """仅供单元测试重置运行时降级缓存。"""
-    global _RUNTIME_BORDER_UNSUPPORTED, _RUNTIME_CURSOR_UNSUPPORTED, _RUNTIME_WGC_UNSUPPORTED
+    global _RUNTIME_BORDER_UNSUPPORTED, _RUNTIME_CURSOR_UNSUPPORTED
     with _LOCK:
         _RUNTIME_BORDER_UNSUPPORTED = False
         _RUNTIME_CURSOR_UNSUPPORTED = False
-        _RUNTIME_WGC_UNSUPPORTED = False
 
 
 def _current_build() -> int:
@@ -132,6 +130,8 @@ def capture_window_gdi(hwnd: int) -> np.ndarray | None:
 
         old_obj = gdi32.SelectObject(mem_dc, bmp)
         try:
+            if not old_obj or old_obj == -1:
+                return None
             # PW_CLIENTONLY (0x1) | PW_RENDERFULLCONTENT (0x2) = 0x3
             ok = bool(user32.PrintWindow(wt.HWND(hwnd), mem_dc, 0x00000003))
             if not ok:
@@ -163,6 +163,11 @@ def capture_window_gdi(hwnd: int) -> np.ndarray | None:
             bmi.biBitCount = 32
             bmi.biCompression = 0  # BI_RGB
 
+            # GetDIBits requires a bitmap that is not selected into any DC.
+            restored = gdi32.SelectObject(mem_dc, old_obj)
+            if not restored or restored == -1:
+                return None
+            old_obj = None
             buf = np.empty((height, width, 4), dtype=np.uint8)
             lines = gdi32.GetDIBits(
                 mem_dc,
@@ -173,11 +178,12 @@ def capture_window_gdi(hwnd: int) -> np.ndarray | None:
                 ct.byref(bmi),
                 0,
             )
-            if lines <= 0:
+            if lines != height:
                 return None
             return buf[:, :, :3].copy()
         finally:
-            gdi32.SelectObject(mem_dc, old_obj)
+            if old_obj and old_obj != -1:
+                gdi32.SelectObject(mem_dc, old_obj)
             gdi32.DeleteObject(bmp)
             gdi32.DeleteDC(mem_dc)
             user32.ReleaseDC(wt.HWND(hwnd), hwnd_dc)
@@ -322,12 +328,9 @@ def start_wgc_capture(
 
     返回兼容 `CaptureControl`（含 `stop()` 方法）的对象。
     """
-    global _RUNTIME_BORDER_UNSUPPORTED, _RUNTIME_CURSOR_UNSUPPORTED, _RUNTIME_WGC_UNSUPPORTED
+    global _RUNTIME_BORDER_UNSUPPORTED, _RUNTIME_CURSOR_UNSUPPORTED
 
-    with _LOCK:
-        wgc_blocked = _RUNTIME_WGC_UNSUPPORTED
-
-    if capture_cls is None and not wgc_blocked:
+    if capture_cls is None:
         try:
             from windows_capture import WindowsCapture as _WindowsCapture
 
@@ -336,7 +339,7 @@ def start_wgc_capture(
             capture_cls = None
 
     last_exc: Exception | None = None
-    if capture_cls is not None and not wgc_blocked:
+    if capture_cls is not None:
         for opts in _effective_option_cascade(build):
             try:
                 cap = capture_cls(window_hwnd=hwnd, **opts)
@@ -359,9 +362,7 @@ def start_wgc_capture(
         probe_fn = gdi_grab_fn or capture_window_gdi
         sample = probe_fn(int(hwnd))
         if sample is not None and getattr(sample, "size", 0) > 0:
-            if last_exc is not None and not is_wgc_option_error(last_exc):
-                with _LOCK:
-                    _RUNTIME_WGC_UNSUPPORTED = True
+            # A transient failure on one HWND must not disable WGC for other windows.
             return _GdiPollingControl(
                 int(hwnd),
                 on_frame_arrived,
