@@ -1,37 +1,37 @@
 {
-    "version":  "0.2.18",
+    "version":  "0.2.19",
     "channel":  "stable",
-    "notes":  "v0.2.18：首页活动提醒自动同步、全 Boss 飞行导航与家园最优派驻系统性修复\n\n- 首页活动提醒自动更新：每次打开 APtools 自动从星原档案室拉取最新官方活动与卡池日程并刷新倒计时（支持离线兜底与手动刷新），按最快截止排序展示全部进行中活动。\n- 全 25 只地图 Boss 飞行导航与防卡死系统性升级：\n  - 修复原地起飞/悬停爬升完成后卡死在噪声微边的问题（如雷雷云、菜鸡、森境鹿）；\n  - 统一接入镜头扇形异常帧过滤、卡滞 4.5s 自动切小地图箭头/航向接管（修复环影猴等起飞僵直）与两段式越障保护；\n  - 每次击杀 Boss 后在 60s 刷新等待期自动回正至 Boss 观察点，避免连刷偏移漏怪，掉崖超距时自动重传回位。\n- 全自动任务凌晨 04:00 月卡/每日奖励弹窗自动处理：所有自动任务（Boss、跑图、传送、奇波派驻、星结刷钱）遇到月卡或每日领奖遮挡弹窗时自动多次点击关闭并无缝继续，不再中断报错。\n- 家园最优派驻全面修复与升级：\n  - 修复新版本「工种·XX」与图标 OCR 前缀导致扫描 0 只、基地效率串行词条及撤回计数识别失败的问题；\n  - 新增「锻造」（单槽纯高分优先）与完善「伐木」（高分 + 采伐技能优先）；\n  - 优化一键派出流程：自动全撤回后直接将最优奇波加入劳作管理手册即完成。\n- 移除「抓取毕业奇波」实验功能。\n- 全分辨率与全 Windows 版本兼容性验证通过：覆盖 960×540 ~ 3840×2160（16:9 / 16:10 / 21:9 黑边与原生超宽）及 Win10 1809 LTSC ~ Win11 25H2（WGC 自动降级与 GDI 兜底、后台子会话中文路径编译兼容）。",
-    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.18/APtools-v0.2.18-win64-lite.zip",
-    "size":  168066036,
-    "sha256":  "1a349d3fd639c71bf7d2d9565c9c83254c9530485241fea35faa35b890707c3d",
+    "notes":  "APtools v0.2.19 · Windows 与显示兼容性修复\r\n\r\n- 主窗口按显示器工作区、任务栏和 DPI 调整尺寸，小屏或高缩放时同步缩放界面。\r\n- 修复窗口尺寸取整导致接近 16:9 的画面被拒绝的问题。固定坐标任务仍建议使用 16:9 或带居中黑边的 16:9 画面。\r\n- 修复 GDI 抓屏时位图占用和不完整帧问题，单次抓屏失败后其他窗口可重新尝试 WGC。\r\n- 改进直接启动游戏时的进程独立性，系统限制时保留原有启动方式。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.19/APtools-v0.2.19-win64-lite.zip",
+    "size":  168070860,
+    "sha256":  "2f0a20d0276b9cf6752e42a014b2168bf808729fc299e19909e61045281a9fd4",
     "minVersion":  "0.1.0",
-    "publishedAt":  "2026-12-26T12:50:12.6587588+08:00",
+    "publishedAt":  "2026-12-26T16:13:55.4687798+08:00",
     "dataPackVersion":  "2026.12.26",
     "patch":  {
-                  "fromVersion":  "0.2.17",
-                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.18/APtools-v0.2.18-patch-from-v0.2.17.zip",
-                  "size":  37109204,
-                  "sha256":  "fa0cdfa4e3ea5a84964beabd56f4ac1c05b9a5e899744b0232d4e3a640bb7b08"
+                  "fromVersion":  "0.2.18",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.19/APtools-v0.2.19-patch-from-v0.2.18.zip",
+                  "size":  36714518,
+                  "sha256":  "87d79ed8e5cf6e460adeca22514b9b90aed41c91d030aeace55d906570a36a05"
               },
     "deltas":  [
                    {
+                       "fromVersion":  "0.2.18",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.19/APtools-v0.2.19-from-v0.2.18.apdelta.zip",
+                       "size":  834683,
+                       "sha256":  "2ca963d67bf1f5331b701eb3b6f919b573d65873238469782bb66ea94cc93552"
+                   },
+                   {
                        "fromVersion":  "0.2.17",
-                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.18/APtools-v0.2.18-from-v0.2.17.apdelta.zip",
-                       "size":  1295617,
-                       "sha256":  "6926623e31cfdf67394824d5e167c9a12ce3f8b3002e11a25db650fda5f140a9"
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.19/APtools-v0.2.19-from-v0.2.17.apdelta.zip",
+                       "size":  1368935,
+                       "sha256":  "3661ff632de7bb77a993119f1282c9c3d9736c1a7afd3ec8b10dfa96a1b5ef8d"
                    },
                    {
                        "fromVersion":  "0.2.16",
-                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.18/APtools-v0.2.18-from-v0.2.16.apdelta.zip",
-                       "size":  1337045,
-                       "sha256":  "df1513d27e9ed72698f5eb37c7ea42c454b746db6b71d1a5b75ed6d437cbae2f"
-                   },
-                   {
-                       "fromVersion":  "0.2.15",
-                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.18/APtools-v0.2.18-from-v0.2.15.apdelta.zip",
-                       "size":  1385298,
-                       "sha256":  "b4bbd543df4e39f089be1c0c8cb317b8008d6615fd4731e81103744ab5d826a6"
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v0.2.19/APtools-v0.2.19-from-v0.2.16.apdelta.zip",
+                       "size":  1367741,
+                       "sha256":  "930fcff66a33dda084aabcbfcb75305f0bb254a121991f6d9b31e22e8f3f1845"
                    }
                ]
 }
