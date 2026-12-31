@@ -1,0 +1,796 @@
+{
+ "source": "https://bbs.nga.cn/read.php?tid=47985685",
+ "sourceTitle": "蓝原数据机制导论 v2.17（§6.6.2 / §6.6.3 / §6.6.4）",
+ "unit": {
+  "pointsPerMps": 100,
+  "note": "游戏内 100 点速度 = 底层物理速度 1 m/s"
+ },
+ "formula": {
+  "panel": "面板移速 = ⌊物种基础 × K_个体 × (1 + B_骑术) × K_饱腹⌋",
+  "sprint": "冲刺峰值 = 1200（全游统一疾跑基准） × 冲刺爆发倍率 × K_个体 × K_饱腹"
+ },
+ "rideBonus": {
+  "steps": [
+   {
+    "name": "骑术训练 I",
+    "value": 0.05
+   },
+   {
+    "name": "骑术训练 II",
+    "value": 0.05
+   }
+  ],
+  "max": 0.1,
+  "note": "家园冒险科技，满级累计 +10%"
+ },
+ "individualRoll": {
+  "min": 0.92,
+  "max": 1.1,
+  "tiers": [
+   {
+    "label": "慢速",
+    "range": [
+     0.92,
+     0.95
+    ],
+    "share": 2.76
+   },
+   {
+    "label": "标准主流",
+    "range": [
+     0.95,
+     1.016
+    ],
+    "share": 68.37
+   },
+   {
+    "label": "卓越极速",
+    "range": [
+     1.016,
+     1.076
+    ],
+    "share": 24.7
+   },
+   {
+    "label": "极限神速",
+    "range": [
+     1.076,
+     1.1
+    ],
+    "share": 4.17
+   }
+  ],
+  "fixedCount": 6,
+  "note": "6 只剧情 / 专属坐骑固定 1.00×，不参与随机浮动"
+ },
+ "satiety": [
+  {
+   "min": 30,
+   "factor": 1.0,
+   "label": "饱腹 ≥ 30%",
+   "note": "移速无损"
+  },
+  {
+   "min": 10,
+   "factor": 0.8,
+   "label": "饱腹 10~29%",
+   "note": "轻度饥饿，衰减 20%"
+  },
+  {
+   "min": 0,
+   "factor": 0.5,
+   "label": "饱腹 < 10%",
+   "note": "极度饥荒，腰斩 50%"
+  }
+ ],
+ "sprint": {
+  "base": 1200,
+  "cooldownDefault": 5.5,
+  "cooldownRange": [
+   5.5,
+   6.0
+  ],
+  "note": "面板只展示常态巡航速度，不显示 1200 疾跑基准"
+ },
+ "overrides": {
+  "霆羽兽": {
+   "burst": 3.02,
+   "cooldown": 4.0,
+   "note": "全游最短冲刺冷却 + 3.02× 瞬态爆发，跑图天花板"
+  }
+ },
+ "highlights": [
+  "基础巡航 350~900：烈豹 / 霆羽兽 900、霜刃狼 800",
+  "野生浮动坐骑面板区间 414~990；叠满 +10% 骑术后面板上限 ⌊900×1.10×1.10⌋ = 1089",
+  "冲刺基准全游统一 1200（12.0 m/s），霆羽兽峰值 1200 × 3.02 = 3624（36.24 m/s）",
+  "冲刺冷却：绝大多数 5.5s，霆羽兽独享 4.0s"
+ ],
+ "generatedAt": "2026-12-12 03:45",
+ "ranking": [
+  {
+   "name": "霆羽兽",
+   "moves": [
+    "陆行"
+   ],
+   "base": 900.0,
+   "panelMax": 1089,
+   "sprintPeak": 3624,
+   "burst": 3.02,
+   "cooldown": 4.0,
+   "note": "全游最短冲刺冷却 + 3.02× 瞬态爆发，跑图天花板",
+   "rank": 1
+  },
+  {
+   "name": "炎豹",
+   "moves": [
+    "陆行"
+   ],
+   "base": 900.0,
+   "panelMax": 1089,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 2
+  },
+  {
+   "name": "利牙虎",
+   "moves": [
+    "陆行"
+   ],
+   "base": 850.0,
+   "panelMax": 1028,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 3
+  },
+  {
+   "name": "洛伊莱",
+   "moves": [
+    "陆行",
+    "飞行"
+   ],
+   "base": 850.0,
+   "panelMax": 1028,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 4
+  },
+  {
+   "name": "炽煌龙",
+   "moves": [
+    "陆行",
+    "飞行"
+   ],
+   "base": 850.0,
+   "panelMax": 1028,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 5
+  },
+  {
+   "name": "烈焰角牛",
+   "moves": [
+    "陆行"
+   ],
+   "base": 850.0,
+   "panelMax": 1028,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 6
+  },
+  {
+   "name": "莱朵斯",
+   "moves": [
+    "陆行"
+   ],
+   "base": 850.0,
+   "panelMax": 1028,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 7
+  },
+  {
+   "name": "乌尔",
+   "moves": [
+    "陆行"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 8
+  },
+  {
+   "name": "大羽鸮",
+   "moves": [
+    "陆行"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 9
+  },
+  {
+   "name": "环影猴",
+   "moves": [
+    "陆行"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 10
+  },
+  {
+   "name": "萝冠灵狐",
+   "moves": [
+    "陆行"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 11
+  },
+  {
+   "name": "阿玛尔蒂亚",
+   "moves": [
+    "飞行",
+    "游泳"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 12
+  },
+  {
+   "name": "霜刃狼",
+   "moves": [
+    "陆行"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 13
+  },
+  {
+   "name": "风翼狮鹫",
+   "moves": [
+    "陆行",
+    "飞行"
+   ],
+   "base": 800.0,
+   "panelMax": 968,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 14
+  },
+  {
+   "name": "夜幕",
+   "moves": [
+    "飞行"
+   ],
+   "base": 750.0,
+   "panelMax": 907,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 15
+  },
+  {
+   "name": "希尔巴迪",
+   "moves": [
+    "陆行"
+   ],
+   "base": 750.0,
+   "panelMax": 907,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 16
+  },
+  {
+   "name": "幻蝶",
+   "moves": [
+    "飞行"
+   ],
+   "base": 750.0,
+   "panelMax": 907,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 17
+  },
+  {
+   "name": "弗雷蜥",
+   "moves": [
+    "陆行"
+   ],
+   "base": 750.0,
+   "panelMax": 907,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 18
+  },
+  {
+   "name": "野猪王",
+   "moves": [
+    "陆行"
+   ],
+   "base": 750.0,
+   "panelMax": 907,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 19
+  },
+  {
+   "name": "雷冠牦",
+   "moves": [
+    "陆行"
+   ],
+   "base": 750.0,
+   "panelMax": 907,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 20
+  },
+  {
+   "name": "哈罗",
+   "moves": [
+    "陆行"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 21
+  },
+  {
+   "name": "岩甲蜥",
+   "moves": [
+    "陆行"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 22
+  },
+  {
+   "name": "库库尔克",
+   "moves": [
+    "飞行"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 23
+  },
+  {
+   "name": "河狸大师",
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 24
+  },
+  {
+   "name": "火岩卫",
+   "moves": [
+    "陆行"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 25
+  },
+  {
+   "name": "火烈鹰",
+   "moves": [
+    "陆行"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 26
+  },
+  {
+   "name": "炎灼角羊",
+   "moves": [
+    "陆行"
+   ],
+   "base": 700.0,
+   "panelMax": 847,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 27
+  },
+  {
+   "name": "帕莫拉",
+   "moves": [
+    "飞行"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 28
+  },
+  {
+   "name": "拉加野猪",
+   "moves": [
+    "陆行"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 29
+  },
+  {
+   "name": "水岩卫",
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 30
+  },
+  {
+   "name": "火烈鹰",
+   "moves": [
+    "飞行"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 31
+  },
+  {
+   "name": "熔岩犰",
+   "moves": [
+    "陆行"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 32
+  },
+  {
+   "name": "霸王鲨",
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 33
+  },
+  {
+   "name": "风暴鹰",
+   "moves": [
+    "飞行"
+   ],
+   "base": 650.0,
+   "panelMax": 786,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 34
+  },
+  {
+   "name": "夜猫鸮",
+   "moves": [
+    "陆行"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 35
+  },
+  {
+   "name": "星彩的浮云",
+   "moves": [
+    "陆行"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 36
+  },
+  {
+   "name": "星鳐",
+   "moves": [
+    "飞行",
+    "游泳"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 37
+  },
+  {
+   "name": "浮云",
+   "moves": [
+    "陆行"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 38
+  },
+  {
+   "name": "盖娅",
+   "moves": [
+    "陆行"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 39
+  },
+  {
+   "name": "笑面蝠",
+   "moves": [
+    "飞行"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 40
+  },
+  {
+   "name": "音霸蛙",
+   "moves": [
+    "陆行",
+    "游泳"
+   ],
+   "base": 600.0,
+   "panelMax": 726,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 41
+  },
+  {
+   "name": "加杜",
+   "moves": [
+    "陆行"
+   ],
+   "base": 550.0,
+   "panelMax": 665,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 42
+  },
+  {
+   "name": "恶喙龙",
+   "moves": [
+    "陆行"
+   ],
+   "base": 550.0,
+   "panelMax": 665,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 43
+  },
+  {
+   "name": "星彩的加杜",
+   "moves": [
+    "陆行"
+   ],
+   "base": 550.0,
+   "panelMax": 665,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 44
+  },
+  {
+   "name": "浮浮丁",
+   "moves": [
+    "陆行"
+   ],
+   "base": 550.0,
+   "panelMax": 665,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 45
+  },
+  {
+   "name": "蒙蒙丁",
+   "moves": [
+    "陆行"
+   ],
+   "base": 550.0,
+   "panelMax": 665,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 46
+  },
+  {
+   "name": "飞信雀",
+   "moves": [
+    "飞行"
+   ],
+   "base": 550.0,
+   "panelMax": 665,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 47
+  },
+  {
+   "name": "叶冠驼",
+   "moves": [
+    "陆行"
+   ],
+   "base": 500.0,
+   "panelMax": 605,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 48
+  },
+  {
+   "name": "苗鸡",
+   "moves": [
+    "飞行"
+   ],
+   "base": 450.0,
+   "panelMax": 544,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 49
+  },
+  {
+   "name": "菜鸡",
+   "moves": [
+    "飞行"
+   ],
+   "base": 450.0,
+   "panelMax": 544,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 50
+  },
+  {
+   "name": "菜鸡",
+   "moves": [
+    "飞行"
+   ],
+   "base": 400.0,
+   "panelMax": 484,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 51
+  },
+  {
+   "name": "苗鸡",
+   "moves": [
+    "飞行"
+   ],
+   "base": 350.0,
+   "panelMax": 423,
+   "sprintPeak": 1200,
+   "burst": 1.0,
+   "cooldown": 5.5,
+   "note": null,
+   "rank": 52
+  }
+ ]
+}

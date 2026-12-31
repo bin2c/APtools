@@ -1,0 +1,29 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+aptools_data/
+azpr_data/
+release_portable/
+**/__pycache__/
+*.pyc
+*.exe.new
+*.bak-old
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local
+
+# BWIKI 抓取缓存
+tools/.cache/
+
+# Local automation state & dev scratch
+/engine/kibo_loop/*.lock
+/engine/kibo_loop/*.json
+!/engine/kibo_loop/日渡尘影.json
+/engine/kibo_loop/运行日志.txt
+logs/
+.ai_bridge/
+.pytest_cache/
+tools/replay_tests/

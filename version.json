@@ -1,0 +1,55 @@
+{
+    "version":  "1.1.1",
+    "channel":  "stable",
+    "notes":  "## APtools v1.1.1 增量热修复更新\n\n### 本次修复与增强\n1. **大底图覆盖同步开启 2× 小地图与 M 大地图**：修复此前点「大底图覆盖」只叠加 M 大地图、不显示左上角 2× 小地图覆盖的问题；现在一键开启即在 **M 大地图与 2× 小地图** 同步叠加最优路线、奇波、万物图鉴采集物、星彩与奇波蛋图标，方便边跑边看小地图导航。\n2. **抽卡分析 JSON 导入全面修复**：\n   - 新增支持 **UIGF v4**（`azur_promilia[]` / `accounts[]`）、嵌套 `data` 封装、分池 JSON 与原始数组格式；\n   - 修复非数字/超大 `item_id`、`pool_id` 导致后端反序列化报错，以及中文池名/第三方池编号（如 `301/302/200/100`）和 `SSR/SR/5星` 字符串星级无法统计的问题；\n   - 修复桌面端直接拖入 `.json` 文件无响应的问题（接入 Tauri 2 原生拖拽文件事件），导入后自动切换到有数据的卡池页。\n3. **代码洁净度彻底清零**：清理全部剩余历史编号注释，全仓 0 残留。",
+    "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-win64-lite.zip",
+    "size":  216359398,
+    "sha256":  "bcc649cd64bea1f44ffd037267837ec6bfa46446bad44376d67bc8f0bc0f6e91",
+    "minVersion":  "0.1.0",
+    "publishedAt":  "2026-12-31T22:03:38.0550252+08:00",
+    "dataPackVersion":  "2026.12.31",
+    "patch":  {
+                  "fromVersion":  "1.1.0",
+                  "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-patch-from-v1.1.0.zip",
+                  "size":  65219688,
+                  "sha256":  "d407175d3dfe942896272b1e90084875d1a539a8af316620b68ea4e8fd4b6275"
+              },
+    "deltas":  [
+                   {
+                       "fromVersion":  "1.1.0",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-from-v1.1.0.apdelta.zip",
+                       "size":  1032839,
+                       "sha256":  "cf7a14e0ebccc3491f9cc3d036fc05dc143eb244941ca266bca1adf862613484"
+                   },
+                   {
+                       "fromVersion":  "1.0.9",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-from-v1.0.9.apdelta.zip",
+                       "size":  30883130,
+                       "sha256":  "3832f9c7776e0c712d4218390fbe0bab030a8d664f48fa63f10d0996d055937c"
+                   },
+                   {
+                       "fromVersion":  "1.0.8",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-from-v1.0.8.apdelta.zip",
+                       "size":  50243645,
+                       "sha256":  "6a87bae2102422d895ef5a534b13a67d8adc919b6a6e137c8d089ab52babf148"
+                   },
+                   {
+                       "fromVersion":  "1.0.7",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-from-v1.0.7.apdelta.zip",
+                       "size":  50271213,
+                       "sha256":  "500375c4b38975c0d78bbfd72a36ebf4e8ff815aefe48fedfd6666570296dc9a"
+                   },
+                   {
+                       "fromVersion":  "1.0.6",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-from-v1.0.6.apdelta.zip",
+                       "size":  50277958,
+                       "sha256":  "6144174399a2633eadbf2e63c240adc7fde00dc9cc49fb9d4b7fca323cc2db6f"
+                   },
+                   {
+                       "fromVersion":  "1.0.5",
+                       "url":  "https://github.com/bin2c/APtools/releases/download/v1.1.1/APtools-v1.1.1-from-v1.0.5.apdelta.zip",
+                       "size":  50531571,
+                       "sha256":  "119bf49deaabc24d1663172bb96407f2fc229e5c75ebd2a2e6601175ac54279b"
+                   }
+               ]
+}

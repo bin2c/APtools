@@ -1,0 +1,834 @@
+{
+  "source": "APTools pure 8192-canvas random chest coordinates (xysg 41 + fls 51)",
+  "interactRadiusM": 2.5,
+  "nodes": [
+    {
+      "id": "chest_xysg_01",
+      "index": 1,
+      "region": "xysg",
+      "x": 2977.8,
+      "y": 5984.9,
+      "beacon": "1000001",
+      "beaconName": "狼嚎平原·星脉节点"
+    },
+    {
+      "id": "chest_xysg_02",
+      "index": 2,
+      "region": "xysg",
+      "x": 2649.6,
+      "y": 5758.7,
+      "beacon": "1000001",
+      "beaconName": "灰石遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_03",
+      "index": 3,
+      "region": "xysg",
+      "x": 3576.2,
+      "y": 5899.7,
+      "beacon": "1000001",
+      "beaconName": "残迹深涧·简易节点"
+    },
+    {
+      "id": "chest_xysg_04",
+      "index": 4,
+      "region": "xysg",
+      "x": 3996.0,
+      "y": 6357.4,
+      "beacon": "1000012",
+      "beaconName": "残迹深涧·简易节点"
+    },
+    {
+      "id": "chest_xysg_05",
+      "index": 5,
+      "region": "xysg",
+      "x": 4044.6,
+      "y": 6804.7,
+      "beacon": "1000012",
+      "beaconName": "残迹深涧·简易节点"
+    },
+    {
+      "id": "chest_xysg_06",
+      "index": 6,
+      "region": "xysg",
+      "x": 4384.1,
+      "y": 6623.9,
+      "beacon": "1000012",
+      "beaconName": "残迹深涧·简易节点"
+    },
+    {
+      "id": "chest_xysg_07",
+      "index": 7,
+      "region": "xysg",
+      "x": 4520.0,
+      "y": 5496.2,
+      "beacon": "1001003",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_08",
+      "index": 8,
+      "region": "xysg",
+      "x": 4568.5,
+      "y": 5674.0,
+      "beacon": "1001003",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_09",
+      "index": 9,
+      "region": "xysg",
+      "x": 4843.5,
+      "y": 5868.9,
+      "beacon": "1001003",
+      "beaconName": "倚风林地·星脉节点"
+    },
+    {
+      "id": "chest_xysg_10",
+      "index": 10,
+      "region": "xysg",
+      "x": 4514.5,
+      "y": 5857.6,
+      "beacon": "1001003",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_11",
+      "index": 11,
+      "region": "xysg",
+      "x": 4661.2,
+      "y": 5792.8,
+      "beacon": "1001003",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_12",
+      "index": 12,
+      "region": "xysg",
+      "x": 4984.8,
+      "y": 5170.2,
+      "beacon": "1000002",
+      "beaconName": "倚风林地·星脉节点"
+    },
+    {
+      "id": "chest_xysg_13",
+      "index": 13,
+      "region": "xysg",
+      "x": 3934.9,
+      "y": 5091.1,
+      "beacon": "1000013",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_14",
+      "index": 14,
+      "region": "xysg",
+      "x": 4263.9,
+      "y": 5037.9,
+      "beacon": "1000013",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_15",
+      "index": 15,
+      "region": "xysg",
+      "x": 3729.0,
+      "y": 5651.9,
+      "beacon": "1001002",
+      "beaconName": "残迹深涧·简易节点"
+    },
+    {
+      "id": "chest_xysg_16",
+      "index": 16,
+      "region": "xysg",
+      "x": 3202.2,
+      "y": 5158.5,
+      "beacon": "1001002",
+      "beaconName": "灰石遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_17",
+      "index": 17,
+      "region": "xysg",
+      "x": 3480.0,
+      "y": 4869.6,
+      "beacon": "1001002",
+      "beaconName": "灰石遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_18",
+      "index": 18,
+      "region": "xysg",
+      "x": 3842.1,
+      "y": 5096.7,
+      "beacon": "1001002",
+      "beaconName": "沐风小径·简易节点"
+    },
+    {
+      "id": "chest_xysg_19",
+      "index": 19,
+      "region": "xysg",
+      "x": 2638.4,
+      "y": 5341.2,
+      "beacon": "1000011",
+      "beaconName": "灰石遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_20",
+      "index": 20,
+      "region": "xysg",
+      "x": 2218.5,
+      "y": 5322.7,
+      "beacon": "1000011",
+      "beaconName": "灰石遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_21",
+      "index": 21,
+      "region": "xysg",
+      "x": 2657.1,
+      "y": 4244.6,
+      "beacon": "1000003",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_22",
+      "index": 22,
+      "region": "xysg",
+      "x": 2745.2,
+      "y": 3974.3,
+      "beacon": "1000003",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_23",
+      "index": 23,
+      "region": "xysg",
+      "x": 2425.9,
+      "y": 4089.8,
+      "beacon": "1000003",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_24",
+      "index": 24,
+      "region": "xysg",
+      "x": 2863.5,
+      "y": 3911.4,
+      "beacon": "1001004",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_25",
+      "index": 25,
+      "region": "xysg",
+      "x": 2823.5,
+      "y": 3505.5,
+      "beacon": "1001004",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_26",
+      "index": 26,
+      "region": "xysg",
+      "x": 2533.0,
+      "y": 3514.1,
+      "beacon": "1001004",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_27",
+      "index": 27,
+      "region": "xysg",
+      "x": 1205.9,
+      "y": 3790.4,
+      "beacon": "1001005",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_28",
+      "index": 28,
+      "region": "xysg",
+      "x": 1535.0,
+      "y": 3633.8,
+      "beacon": "1001005",
+      "beaconName": "雾叶密林·星脉节点"
+    },
+    {
+      "id": "chest_xysg_29",
+      "index": 29,
+      "region": "xysg",
+      "x": 3749.8,
+      "y": 2502.3,
+      "beacon": "1000005",
+      "beaconName": "迹影崖谷·星脉节点"
+    },
+    {
+      "id": "chest_xysg_30",
+      "index": 30,
+      "region": "xysg",
+      "x": 2889.9,
+      "y": 1765.5,
+      "beacon": "1000005",
+      "beaconName": "帝那图姆·简易节点"
+    },
+    {
+      "id": "chest_xysg_31",
+      "index": 31,
+      "region": "xysg",
+      "x": 3702.1,
+      "y": 2684.0,
+      "beacon": "1000005",
+      "beaconName": "迹影崖谷·星脉节点"
+    },
+    {
+      "id": "chest_xysg_32",
+      "index": 32,
+      "region": "xysg",
+      "x": 3735.0,
+      "y": 847.5,
+      "beacon": "1000017",
+      "beaconName": "幽湾白陵·简易节点"
+    },
+    {
+      "id": "chest_xysg_33",
+      "index": 33,
+      "region": "xysg",
+      "x": 4159.2,
+      "y": 1831.6,
+      "beacon": "1000015",
+      "beaconName": "唤雷遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_34",
+      "index": 34,
+      "region": "xysg",
+      "x": 5289.0,
+      "y": 2625.8,
+      "beacon": "1001001",
+      "beaconName": "唤雷遗迹·简易节点"
+    },
+    {
+      "id": "chest_xysg_35",
+      "index": 35,
+      "region": "xysg",
+      "x": 5226.8,
+      "y": 3464.0,
+      "beacon": "1001001",
+      "beaconName": "风障山坞·简易节点"
+    },
+    {
+      "id": "chest_xysg_36",
+      "index": 36,
+      "region": "xysg",
+      "x": 5285.4,
+      "y": 3540.7,
+      "beacon": "1001001",
+      "beaconName": "风障山坞·简易节点"
+    },
+    {
+      "id": "chest_xysg_37",
+      "index": 37,
+      "region": "xysg",
+      "x": 5362.1,
+      "y": 4146.9,
+      "beacon": "1000014",
+      "beaconName": "风障山坞·简易节点"
+    },
+    {
+      "id": "chest_xysg_38",
+      "index": 38,
+      "region": "xysg",
+      "x": 6251.1,
+      "y": 3704.7,
+      "beacon": "1000014",
+      "beaconName": "缘岩山地·星脉节点"
+    },
+    {
+      "id": "chest_xysg_39",
+      "index": 39,
+      "region": "xysg",
+      "x": 6471.6,
+      "y": 3902.4,
+      "beacon": "1000014",
+      "beaconName": "缘岩山地·星脉节点"
+    },
+    {
+      "id": "chest_xysg_40",
+      "index": 40,
+      "region": "xysg",
+      "x": 5720.2,
+      "y": 3840.2,
+      "beacon": "1000014",
+      "beaconName": "风障山坞·简易节点"
+    },
+    {
+      "id": "chest_xysg_41",
+      "index": 41,
+      "region": "xysg",
+      "x": 6201.1,
+      "y": 5256.5,
+      "beacon": "1000004",
+      "beaconName": "倚风林地·星脉节点"
+    },
+    {
+      "id": "chest_fls_01",
+      "index": 1,
+      "region": "fls",
+      "x": 1967.5,
+      "y": 4078.8,
+      "beacon": "1010007",
+      "beaconName": "缤纷巡游团·简易节点"
+    },
+    {
+      "id": "chest_fls_02",
+      "index": 2,
+      "region": "fls",
+      "x": 1681.8,
+      "y": 4129.6,
+      "beacon": "1010007",
+      "beaconName": "缤纷巡游团·简易节点"
+    },
+    {
+      "id": "chest_fls_03",
+      "index": 3,
+      "region": "fls",
+      "x": 1528.0,
+      "y": 3901.3,
+      "beacon": "1010007",
+      "beaconName": "缤纷巡游团·简易节点"
+    },
+    {
+      "id": "chest_fls_04",
+      "index": 4,
+      "region": "fls",
+      "x": 2315.3,
+      "y": 5261.5,
+      "beacon": "1010004",
+      "beaconName": "迷迹森林·星脉节点"
+    },
+    {
+      "id": "chest_fls_05",
+      "index": 5,
+      "region": "fls",
+      "x": 1359.2,
+      "y": 5060.1,
+      "beacon": "1010004",
+      "beaconName": "花林幽境·简易节点"
+    },
+    {
+      "id": "chest_fls_06",
+      "index": 6,
+      "region": "fls",
+      "x": 1139.4,
+      "y": 5521.1,
+      "beacon": "1010004",
+      "beaconName": "花林幽境·简易节点"
+    },
+    {
+      "id": "chest_fls_07",
+      "index": 7,
+      "region": "fls",
+      "x": 2748.3,
+      "y": 4826.4,
+      "beacon": "1010004",
+      "beaconName": "迷迹森林·星脉节点"
+    },
+    {
+      "id": "chest_fls_08",
+      "index": 8,
+      "region": "fls",
+      "x": 2857.0,
+      "y": 5243.8,
+      "beacon": "1010004",
+      "beaconName": "迷迹森林·星脉节点"
+    },
+    {
+      "id": "chest_fls_09",
+      "index": 9,
+      "region": "fls",
+      "x": 2922.0,
+      "y": 5577.1,
+      "beacon": "1010004",
+      "beaconName": "迷迹森林·星脉节点"
+    },
+    {
+      "id": "chest_fls_10",
+      "index": 10,
+      "region": "fls",
+      "x": 4771.3,
+      "y": 6446.1,
+      "beacon": "1010009",
+      "beaconName": "壬阳关·简易节点"
+    },
+    {
+      "id": "chest_fls_11",
+      "index": 11,
+      "region": "fls",
+      "x": 3963.3,
+      "y": 6271.9,
+      "beacon": "1010009",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_12",
+      "index": 12,
+      "region": "fls",
+      "x": 4311.4,
+      "y": 5806.2,
+      "beacon": "1010005",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_13",
+      "index": 13,
+      "region": "fls",
+      "x": 4640.9,
+      "y": 5957.2,
+      "beacon": "1010005",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_14",
+      "index": 14,
+      "region": "fls",
+      "x": 4814.5,
+      "y": 5553.7,
+      "beacon": "1010005",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_15",
+      "index": 15,
+      "region": "fls",
+      "x": 3785.5,
+      "y": 5718.2,
+      "beacon": "1011004",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_16",
+      "index": 16,
+      "region": "fls",
+      "x": 3419.0,
+      "y": 4693.5,
+      "beacon": "1011002",
+      "beaconName": "贡多洛镇·简易节点"
+    },
+    {
+      "id": "chest_fls_17",
+      "index": 17,
+      "region": "fls",
+      "x": 3276.2,
+      "y": 5040.5,
+      "beacon": "1011002",
+      "beaconName": "迷迹森林·星脉节点"
+    },
+    {
+      "id": "chest_fls_18",
+      "index": 18,
+      "region": "fls",
+      "x": 3905.8,
+      "y": 5174.6,
+      "beacon": "1011002",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_19",
+      "index": 19,
+      "region": "fls",
+      "x": 4438.3,
+      "y": 5053.1,
+      "beacon": "1011002",
+      "beaconName": "终战之痕·星脉节点"
+    },
+    {
+      "id": "chest_fls_20",
+      "index": 20,
+      "region": "fls",
+      "x": 4722.5,
+      "y": 4726.4,
+      "beacon": "1011002",
+      "beaconName": "贡多洛镇·简易节点"
+    },
+    {
+      "id": "chest_fls_21",
+      "index": 21,
+      "region": "fls",
+      "x": 3337.4,
+      "y": 4270.5,
+      "beacon": "1011002",
+      "beaconName": "贡多洛镇·简易节点"
+    },
+    {
+      "id": "chest_fls_22",
+      "index": 22,
+      "region": "fls",
+      "x": 3816.5,
+      "y": 4368.6,
+      "beacon": "1010001",
+      "beaconName": "贡多洛镇·简易节点"
+    },
+    {
+      "id": "chest_fls_23",
+      "index": 23,
+      "region": "fls",
+      "x": 4468.4,
+      "y": 3551.4,
+      "beacon": "1010001",
+      "beaconName": "贡多洛镇·简易节点"
+    },
+    {
+      "id": "chest_fls_24",
+      "index": 24,
+      "region": "fls",
+      "x": 3101.2,
+      "y": 3288.3,
+      "beacon": "1010003",
+      "beaconName": "弗利斯城·星脉节点"
+    },
+    {
+      "id": "chest_fls_25",
+      "index": 25,
+      "region": "fls",
+      "x": 3115.1,
+      "y": 3624.3,
+      "beacon": "1010003",
+      "beaconName": "弗利斯城·星脉节点"
+    },
+    {
+      "id": "chest_fls_26",
+      "index": 26,
+      "region": "fls",
+      "x": 3159.5,
+      "y": 3890.7,
+      "beacon": "1010003",
+      "beaconName": "弗利斯城·星脉节点"
+    },
+    {
+      "id": "chest_fls_27",
+      "index": 27,
+      "region": "fls",
+      "x": 3680.8,
+      "y": 3847.8,
+      "beacon": "1010003",
+      "beaconName": "贡多洛镇·简易节点"
+    },
+    {
+      "id": "chest_fls_28",
+      "index": 28,
+      "region": "fls",
+      "x": 3457.0,
+      "y": 3449.7,
+      "beacon": "1010003",
+      "beaconName": "弗利斯城·星脉节点"
+    },
+    {
+      "id": "chest_fls_29",
+      "index": 29,
+      "region": "fls",
+      "x": 3503.3,
+      "y": 3080.4,
+      "beacon": "1010003",
+      "beaconName": "弗利斯城·星脉节点"
+    },
+    {
+      "id": "chest_fls_30",
+      "index": 30,
+      "region": "fls",
+      "x": 3615.3,
+      "y": 2606.9,
+      "beacon": "1010003",
+      "beaconName": "融冬湖·星脉节点"
+    },
+    {
+      "id": "chest_fls_31",
+      "index": 31,
+      "region": "fls",
+      "x": 4386.9,
+      "y": 2758.5,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_32",
+      "index": 32,
+      "region": "fls",
+      "x": 4450.0,
+      "y": 2911.0,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_33",
+      "index": 33,
+      "region": "fls",
+      "x": 4670.9,
+      "y": 2947.0,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_34",
+      "index": 34,
+      "region": "fls",
+      "x": 5078.8,
+      "y": 2624.8,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_35",
+      "index": 35,
+      "region": "fls",
+      "x": 5160.1,
+      "y": 2243.7,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_36",
+      "index": 36,
+      "region": "fls",
+      "x": 6442.5,
+      "y": 1675.8,
+      "beacon": "1011003",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_37",
+      "index": 37,
+      "region": "fls",
+      "x": 5978.4,
+      "y": 2137.8,
+      "beacon": "1011003",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_38",
+      "index": 38,
+      "region": "fls",
+      "x": 4285.0,
+      "y": 1997.8,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_39",
+      "index": 39,
+      "region": "fls",
+      "x": 4017.0,
+      "y": 1686.9,
+      "beacon": "1010010",
+      "beaconName": "融冬湖·星脉节点"
+    },
+    {
+      "id": "chest_fls_40",
+      "index": 40,
+      "region": "fls",
+      "x": 4051.6,
+      "y": 2248.1,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_41",
+      "index": 41,
+      "region": "fls",
+      "x": 4050.3,
+      "y": 2237.9,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_42",
+      "index": 42,
+      "region": "fls",
+      "x": 3944.0,
+      "y": 2286.6,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_43",
+      "index": 43,
+      "region": "fls",
+      "x": 3948.9,
+      "y": 2289.2,
+      "beacon": "1010010",
+      "beaconName": "执言者祭坛·简易节点"
+    },
+    {
+      "id": "chest_fls_44",
+      "index": 44,
+      "region": "fls",
+      "x": 3501.8,
+      "y": 2212.1,
+      "beacon": "1010002",
+      "beaconName": "融冬湖·星脉节点"
+    },
+    {
+      "id": "chest_fls_45",
+      "index": 45,
+      "region": "fls",
+      "x": 3723.4,
+      "y": 2109.5,
+      "beacon": "1010002",
+      "beaconName": "融冬湖·星脉节点"
+    },
+    {
+      "id": "chest_fls_46",
+      "index": 46,
+      "region": "fls",
+      "x": 2978.4,
+      "y": 1326.4,
+      "beacon": "1010011",
+      "beaconName": "融冬飞瀑·简易节点"
+    },
+    {
+      "id": "chest_fls_47",
+      "index": 47,
+      "region": "fls",
+      "x": 2668.9,
+      "y": 1644.2,
+      "beacon": "1010011",
+      "beaconName": "护林员之家·简易节点"
+    },
+    {
+      "id": "chest_fls_48",
+      "index": 48,
+      "region": "fls",
+      "x": 2879.1,
+      "y": 2012.1,
+      "beacon": "1010011",
+      "beaconName": "融冬湖·星脉节点"
+    },
+    {
+      "id": "chest_fls_49",
+      "index": 49,
+      "region": "fls",
+      "x": 2181.8,
+      "y": 2005.7,
+      "beacon": "1010006",
+      "beaconName": "护林员之家·简易节点"
+    },
+    {
+      "id": "chest_fls_50",
+      "index": 50,
+      "region": "fls",
+      "x": 2474.1,
+      "y": 2628.7,
+      "beacon": "1010006",
+      "beaconName": "护林员之家·简易节点"
+    },
+    {
+      "id": "chest_fls_51",
+      "index": 51,
+      "region": "fls",
+      "x": 2375.0,
+      "y": 3451.2,
+      "beacon": "1010003",
+      "beaconName": "弗利斯城·星脉节点"
+    }
+  ]
+}

@@ -1,0 +1,583 @@
+@import "tailwindcss" source("../");
+
+:root,
+:root[data-theme="light"] {
+  --bg-titlebar: #ffffff;
+  --bg-sidebar: #f8fafc;
+  --bg-canvas: #f2f5f9;
+  --bg-chrome: #ffffff;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f6f8fb;
+  --bg-hover: #eef2f7;
+  --bg-active: rgba(15, 98, 254, 0.10);
+
+  --glass-titlebar: #ffffff;
+  --glass-sidebar: #f8fafc;
+  --glass-chrome: #ffffff;
+  --glass-panel: #ffffff;
+  --glass-popover: #ffffff;
+  --glass-highlight: none;
+
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --accent: #0f62fe;
+  --accent-strong: #0353e9;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(15, 98, 254, 0.10);
+
+  --star: #b45309;
+  --star-soft: #fef3c7;
+  --star-border: #f0c259;
+
+  --success: #0d9488;
+  --success-soft: rgba(13, 148, 136, 0.11);
+  --warning: #b45309;
+  --warning-soft: rgba(217, 119, 6, 0.11);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-elevated: 0 8px 22px -6px rgba(15, 23, 42, 0.10);
+  --shadow-popover: 0 16px 38px -8px rgba(15, 23, 42, 0.18);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg-titlebar: #0f1522;
+  --bg-sidebar: #101726;
+  --bg-canvas: #0b101b;
+  --bg-chrome: #111928;
+  --bg-panel: #141d2e;
+  --bg-elevated: #1a253a;
+  --bg-hover: #1f2c44;
+  --bg-active: rgba(56, 189, 248, 0.16);
+
+  --glass-titlebar: #0f1522;
+  --glass-sidebar: #101726;
+  --glass-chrome: #111928;
+  --glass-panel: #141d2e;
+  --glass-popover: #162033;
+  --glass-highlight: none;
+
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.28);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #9fb0c8;
+  --text-muted: #6f829e;
+
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --accent-fg: #051320;
+  --accent-soft: rgba(56, 189, 248, 0.15);
+
+  --star: #f5c451;
+  --star-soft: rgba(245, 196, 81, 0.15);
+  --star-border: rgba(245, 196, 81, 0.42);
+
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-elevated: 0 10px 26px -6px rgba(0, 0, 0, 0.48);
+  --shadow-popover: 0 20px 44px rgba(0, 0, 0, 0.65);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 14.5px;
+  line-height: 1.55;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+select,
+code {
+  user-select: text;
+  font-family: inherit;
+  caret-color: var(--accent);
+}
+
+button,
+input,
+select,
+textarea {
+  transition:
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+::selection {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Solid crisp desktop shell */
+.az-shell-bg {
+  background-color: var(--bg-canvas);
+}
+
+:root[data-theme="dark"] .az-shell-bg {
+  background-color: var(--bg-canvas);
+}
+
+/* Solid Crisp Chrome */
+.az-glass-titlebar {
+  background-color: var(--bg-titlebar);
+}
+
+.az-glass-bar {
+  background-color: var(--bg-chrome);
+}
+
+.az-glass-sidebar {
+  background-color: var(--bg-sidebar);
+}
+
+.az-glass-popover {
+  background-color: var(--glass-popover);
+  box-shadow: var(--shadow-popover);
+}
+
+/* Crisp Solid Card */
+.az-card {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.az-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+}
+
+.az-card-active {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--accent-soft), var(--shadow-elevated);
+}
+
+.az-subpanel {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+/* Crisp Solid Hub Launch Tile */
+.az-hub-tile {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.az-hub-tile:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-elevated);
+  transform: translateY(-2px);
+}
+
+@keyframes azViewEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes azPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -5px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes azToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.az-view-enter {
+  animation: azViewEnter 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.az-pop-in {
+  animation: azPopIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.az-toast-in {
+  animation: azToastIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+@keyframes starPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(217, 119, 6, 0);
+  }
+}
+
+.star-alert-pulse {
+  animation: starPulse 1.6s ease-out infinite;
+}
+
+/* --------------------------------------------------------------------------
+ * Self-hosted Azur Promilia Fantasy Serif Display Font
+ * (Cinzel 700 for Latin + Noto Serif SC 700 思源宋体粗体 for Chinese, matching in-game UI)
+ * -------------------------------------------------------------------------- */
+@font-face {
+  font-family: "APToolsSerif";
+  src: url("/fonts/Cinzel-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "APToolsSerif";
+  src: url("/fonts/NotoSerifSC-700-SC.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+.ruby-display-font {
+  font-family: "APToolsSerif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-weight: 700;
+}
+
+.ruby-promilia-sub {
+  font-family: "APToolsSerif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-weight: 700;
+  color: #163d7a;
+  text-shadow:
+    0 0 2px rgba(255, 255, 255, 0.98),
+    0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 10px rgba(56, 189, 248, 0.28);
+}
+
+:root[data-theme="dark"] .ruby-promilia-sub {
+  color: #e0f2fe;
+  text-shadow:
+    0 0 2px rgba(12, 32, 72, 0.95),
+    0 2px 12px rgba(56, 189, 248, 0.42);
+}
+
+.ruby-section-serif {
+  font-family: "APToolsSerif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-weight: 700;
+  color: #153a75;
+  text-shadow:
+    0 0 1.5px rgba(255, 255, 255, 0.98),
+    0 1px 0 rgba(255, 255, 255, 0.95),
+    0 3px 12px rgba(56, 189, 248, 0.22);
+}
+
+:root[data-theme="dark"] .ruby-section-serif {
+  color: #e0f2fe;
+  text-shadow:
+    0 0 2px rgba(12, 32, 72, 0.95),
+    0 2px 12px rgba(56, 189, 248, 0.35);
+}
+
+/* --------------------------------------------------------------------------
+ * Ruby Frosted-Glass Overview Surface, Glass Bar, Hero & Feature Tiles
+ * -------------------------------------------------------------------------- */
+.ruby-glass-canvas {
+  position: relative;
+  background-color: #eef3fb;
+  background-image:
+    radial-gradient(640px 420px at 14% 8%, rgba(96, 165, 250, 0.22), transparent 68%),
+    radial-gradient(560px 380px at 84% 12%, rgba(167, 139, 250, 0.20), transparent 66%),
+    radial-gradient(520px 420px at 50% 48%, rgba(244, 114, 182, 0.11), transparent 70%),
+    radial-gradient(680px 460px at 20% 86%, rgba(56, 189, 248, 0.14), transparent 70%),
+    radial-gradient(620px 440px at 86% 84%, rgba(129, 140, 248, 0.16), transparent 68%);
+}
+
+:root[data-theme="dark"] .ruby-glass-canvas {
+  background-color: #0b1120;
+  background-image:
+    radial-gradient(680px 440px at 14% 8%, rgba(56, 189, 248, 0.18), transparent 68%),
+    radial-gradient(580px 400px at 84% 12%, rgba(139, 92, 246, 0.20), transparent 66%),
+    radial-gradient(560px 420px at 50% 50%, rgba(236, 72, 153, 0.09), transparent 72%),
+    radial-gradient(680px 460px at 22% 88%, rgba(37, 99, 235, 0.16), transparent 70%),
+    radial-gradient(620px 440px at 86% 84%, rgba(99, 102, 241, 0.16), transparent 68%);
+}
+
+.ruby-glass-bar {
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.56), rgba(241, 247, 255, 0.34));
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  box-shadow:
+    0 10px 28px -14px rgba(37, 99, 235, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.ruby-glass-bar:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.68), rgba(241, 247, 255, 0.44));
+  border-color: rgba(255, 255, 255, 0.92);
+}
+
+:root[data-theme="dark"] .ruby-glass-bar {
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.48), rgba(15, 23, 42, 0.34));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 12px 30px -14px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="dark"] .ruby-glass-bar:hover {
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.58), rgba(15, 23, 42, 0.44));
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.ruby-glass-hero {
+  background: transparent;
+}
+
+.ruby-glass-orb {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.72), rgba(226, 238, 255, 0.34));
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  box-shadow:
+    0 16px 36px -14px rgba(99, 102, 241, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96);
+}
+
+:root[data-theme="dark"] .ruby-glass-orb {
+  background: linear-gradient(145deg, rgba(51, 65, 85, 0.52), rgba(15, 23, 42, 0.38));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 16px 34px -12px rgba(0, 0, 0, 0.60),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ruby-glass-pill {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.62), rgba(241, 247, 255, 0.36));
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(12px) saturate(155%);
+  -webkit-backdrop-filter: blur(12px) saturate(155%);
+  box-shadow:
+    0 6px 16px -10px rgba(15, 23, 42, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.ruby-glass-pill:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.84), rgba(241, 247, 255, 0.58));
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 10px 22px -10px rgba(37, 99, 235, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+:root[data-theme="dark"] .ruby-glass-pill {
+  background: linear-gradient(135deg, rgba(51, 65, 85, 0.48), rgba(15, 23, 42, 0.34));
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 6px 18px -10px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="dark"] .ruby-glass-pill:hover {
+  background: linear-gradient(135deg, rgba(71, 85, 105, 0.58), rgba(30, 41, 59, 0.48));
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.ruby-feature-tile {
+  border-radius: 18px;
+  border: 1px solid transparent;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ruby-feature-tile:hover,
+.ruby-feature-tile:focus-visible {
+  transform: translateY(-4px);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.52), rgba(242, 248, 255, 0.24));
+  border-color: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow:
+    0 14px 30px -14px var(--tile-glow, rgba(37, 99, 235, 0.24)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.90);
+}
+
+:root[data-theme="dark"] .ruby-feature-tile:hover,
+:root[data-theme="dark"] .ruby-feature-tile:focus-visible {
+  background: linear-gradient(155deg, rgba(51, 65, 85, 0.44), rgba(15, 23, 42, 0.26));
+  border-color: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  box-shadow:
+    0 16px 32px -12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.ruby-drag-ghost {
+  border-radius: 18px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.78), rgba(241, 247, 255, 0.52));
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  box-shadow:
+    0 22px 44px -12px rgba(37, 99, 235, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+:root[data-theme="dark"] .ruby-drag-ghost {
+  background: linear-gradient(155deg, rgba(51, 65, 85, 0.74), rgba(15, 23, 42, 0.58));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 22px 46px -12px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ruby-feature-art {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 260ms ease;
+}
+
+.ruby-feature-tile:hover .ruby-feature-art,
+.ruby-feature-tile:focus-visible .ruby-feature-art {
+  transform: translateY(-3px) scale(1.07);
+  filter: drop-shadow(0 10px 14px rgba(15, 23, 42, 0.16));
+}
+
+.ruby-art-placeholder {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.66), rgba(226, 238, 255, 0.30));
+  border: 1px dashed var(--tile-border, rgba(148, 163, 184, 0.45));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-style 180ms ease, box-shadow 260ms ease;
+}
+
+:root[data-theme="dark"] .ruby-art-placeholder {
+  background: linear-gradient(145deg, rgba(51, 65, 85, 0.42), rgba(15, 23, 42, 0.44));
+  border-color: var(--tile-border, rgba(148, 163, 184, 0.35));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.ruby-feature-tile:hover .ruby-art-placeholder,
+.ruby-feature-tile:focus-visible .ruby-art-placeholder {
+  transform: translateY(-3px) scale(1.05);
+  border-style: solid;
+  box-shadow: 0 10px 20px -8px var(--tile-glow, rgba(99, 102, 241, 0.25));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ruby-glass-bar,
+  .ruby-glass-pill,
+  .ruby-feature-tile,
+  .ruby-feature-art,
+  .ruby-art-placeholder {
+    transition: none;
+  }
+}

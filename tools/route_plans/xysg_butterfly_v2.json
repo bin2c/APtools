@@ -1,0 +1,111 @@
+{
+  "id": "xysg_butterfly_shiny",
+  "name": "蝴蝶灭族路线",
+  "region": "xysg",
+  "type": "shiny",
+  "loop": true,
+  "startTeleportId": "1001004",
+  "notes": "从森彩灵蝶传送点(1001004)出发的优化零回头蝴蝶灭族计划：先清北林道S3再回传1001004清零偏移，西侧蘑菇山先走北线S9再入南谷S8直出西南遗迹S10/S11，省去500m+重复绕路。",
+  "legs": [
+    {
+      "label": "北林道·森彩灵蝶北点(S3)",
+      "teleportId": "1001004",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2882, 3511], [2859, 3464], [2852, 3402], [2808, 3322], [2718, 3183], [2688, 3114]]
+    },
+    {
+      "label": "传送点西侧(S1)",
+      "teleportId": "1001004",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2845, 3552]]
+    },
+    {
+      "label": "传送点东侧(S2)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2867, 3542], [2913, 3542], [2964, 3551]]
+    },
+    {
+      "label": "传送点南侧(S0)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2925, 3610], [2900, 3666]]
+    },
+    {
+      "label": "东南林地(S4)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2980, 3689]]
+    },
+    {
+      "label": "正南路口(S5)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2906, 3770], [2876, 3820]]
+    },
+    {
+      "label": "西南路口(S6)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2813, 3761], [2788, 3722], [2664, 3682], [2655, 3702]]
+    },
+    {
+      "label": "西大路东岔口(S7)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2617, 3724], [2571, 3745], [2508, 3761], [2430, 3777], [2404, 3789], [2391, 3792], [2329, 3816], [2305, 3832]]
+    },
+    {
+      "label": "蘑菇山北线(S9)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2275, 3788], [2250, 3754], [2209, 3722], [2118, 3714], [2100, 3719], [2027, 3776], [1973, 3813], [1949, 3854]]
+    },
+    {
+      "label": "赶路·北线回东岔口至南坡岔口",
+      "mode": "walk",
+      "action": "move",
+      "scanDirs": 4,
+      "waypoints": [[2074, 3802], [2115, 3745], [2118, 3714], [2209, 3722], [2250, 3754], [2275, 3788], [2282, 3832], [2282, 3921], [2227, 3969], [2159, 4019], [2130, 4009], [2109, 4013]]
+    },
+    {
+      "label": "蘑菇山谷点(S8)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[2109, 3971], [2126, 3901]]
+    },
+    {
+      "label": "赶路·南坡岔口至西南遗迹",
+      "mode": "walk",
+      "action": "move",
+      "scanDirs": 4,
+      "waypoints": [[2109, 3971], [2109, 4013], [2064, 3977], [2050, 3975], [2032, 3978], [2002, 3995], [1982, 3999], [1967, 4020], [1937, 4018], [1854, 4026], [1819, 4062], [1759, 4078], [1714, 4103], [1700, 4121]]
+    },
+    {
+      "label": "西南遗迹点(S10)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[1656, 4114]]
+    },
+    {
+      "label": "遗迹西端终极点(S11)",
+      "mode": "walk",
+      "action": "scan_and_fight",
+      "scanDirs": 4,
+      "waypoints": [[1641, 4083], [1634, 4083], [1532, 4128], [1507, 4097]]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "required": ["version", "capture", "keyguard", "interrupts", "session"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "minimum": 1},
+    "capture": {
+      "type": "object",
+      "required": ["ring_seconds", "ring_fps", "ring_max_long_side", "ring_jpeg_quality", "background_fps", "foreground_fps", "capture_timeout_sec", "blackbox_after_sec", "max_ring_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "ring_seconds": {"type": "number", "minimum": 0.5, "maximum": 30},
+        "ring_fps": {"type": "number", "minimum": 0.5, "maximum": 60},
+        "ring_max_long_side": {"type": "integer", "minimum": 160, "maximum": 3840},
+        "ring_jpeg_quality": {"type": "integer", "minimum": 20, "maximum": 95},
+        "background_fps": {"type": "integer", "minimum": 5, "maximum": 60},
+        "foreground_fps": {"type": "integer", "minimum": 10, "maximum": 120},
+        "capture_timeout_sec": {"type": "number", "minimum": 0.2, "maximum": 10},
+        "blackbox_after_sec": {"type": "number", "minimum": 0, "maximum": 3},
+        "max_ring_bytes": {"type": "integer", "minimum": 1048576}
+      }
+    },
+    "keyguard": {
+      "type": "object",
+      "required": ["default_tap_hold_ms", "max_pressed_keys"],
+      "additionalProperties": false,
+      "properties": {
+        "default_tap_hold_ms": {"type": "integer", "minimum": 5, "maximum": 500},
+        "max_pressed_keys": {"type": "integer", "minimum": 1, "maximum": 64}
+      }
+    },
+    "interrupts": {
+      "type": "object",
+      "required": ["poll_interval_sec", "emergency_latency_budget_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "poll_interval_sec": {"type": "number", "minimum": 0.005, "maximum": 0.5},
+        "emergency_latency_budget_ms": {"type": "number", "minimum": 10, "maximum": 1000}
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": ["heartbeat_interval_sec", "pipe_connect_timeout_sec", "pip_max_fps", "pip_jpeg_quality", "watchdog_stale_sec"],
+      "additionalProperties": false,
+      "properties": {
+        "heartbeat_interval_sec": {"type": "number", "minimum": 0.05, "maximum": 5},
+        "pipe_connect_timeout_sec": {"type": "number", "minimum": 0.5, "maximum": 30},
+        "pip_max_fps": {"type": "number", "minimum": 0.5, "maximum": 30},
+        "pip_jpeg_quality": {"type": "integer", "minimum": 10, "maximum": 95},
+        "watchdog_stale_sec": {"type": "number", "minimum": 1, "maximum": 60}
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "required": ["version", "rois", "thresholds", "classes", "rotation", "keymap"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "minimum": 1},
+    "rois": {"type": "object"},
+    "thresholds": {"type": "object"},
+    "classes": {
+      "type": "object",
+      "required": ["auto", "onslaught", "break", "burst", "amplify", "support"],
+      "additionalProperties": {"type": "object", "required": ["label", "field_seconds", "heavy_attack_ratio", "prefer_when_staggered", "prefer_when_tough", "dodge_interval"]}
+    },
+    "rotation": {"type": "object"},
+    "keymap": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 255}}
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "type": "object",
+  "required": [
+    "version",
+    "canvas",
+    "follow",
+    "pid",
+    "stuck",
+    "teleport",
+    "locator",
+    "interact",
+    "mount",
+    "encounter",
+    "recorder",
+    "collect",
+    "round005"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "canvas": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 16384
+    },
+    "follow": {
+      "type": "object"
+    },
+    "pid": {
+      "type": "object",
+      "required": [
+        "kp",
+        "ki",
+        "kd",
+        "integral_limit",
+        "output_limit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kp": {
+          "type": "number"
+        },
+        "ki": {
+          "type": "number"
+        },
+        "kd": {
+          "type": "number"
+        },
+        "integral_limit": {
+          "type": "number",
+          "minimum": 0
+        },
+        "output_limit": {
+          "type": "number",
+          "minimum": 1
+        }
+      }
+    },
+    "stuck": {
+      "type": "object"
+    },
+    "teleport": {
+      "type": "object"
+    },
+    "locator": {
+      "type": "object"
+    },
+    "interact": {
+      "type": "object",
+      "required": [
+        "roi",
+        "white_s_max",
+        "white_v_min",
+        "min_white_ratio"
+      ]
+    },
+    "mount": {
+      "type": "object"
+    },
+    "encounter": {
+      "type": "object"
+    },
+    "recorder": {
+      "type": "object"
+    },
+    "collect": {
+      "type": "object"
+    },
+    "round005": {
+      "type": "object"
+    }
+  }
+}
