@@ -3,6 +3,7 @@ mod child_session;
 mod cloud_player;
 mod child_queue;
 mod db;
+mod egg_pickup;
 mod gacha_ocr;
 mod hotkeys;
 mod kibo_codex_ocr;
@@ -1994,6 +1995,9 @@ pub fn run() {
                     let mut was_f8_down = false;
                     let mut last_f8_fire = std::time::Instant::now()
                         - std::time::Duration::from_secs(2);
+                    let mut was_f_down = false;
+                    let mut last_f_fire = std::time::Instant::now()
+                        - std::time::Duration::from_secs(2);
                     loop {
                         let is_down = hotkeys::pressed(|vk| unsafe { GetAsyncKeyState(vk) } < 0);
                         if is_down
@@ -2076,6 +2080,18 @@ pub fn run() {
                             }
                         }
                         was_f8_down = f8_down;
+
+                        // Lightweight F-key trigger for automatic Kibo egg pickup marking
+                        // (foreground game with a live position).
+                        let f_down = no_alt_win && unsafe { GetAsyncKeyState(0x46) < 0 };
+                        if f_down
+                            && !was_f_down
+                            && last_f_fire.elapsed() >= std::time::Duration::from_millis(800)
+                        {
+                            last_f_fire = std::time::Instant::now();
+                            egg_pickup::maybe_trigger_f_key_egg_check(&app_hotkey);
+                        }
+                        was_f_down = f_down;
 
                         std::thread::sleep(std::time::Duration::from_millis(12));
                     }
@@ -2220,6 +2236,7 @@ pub fn run() {
             wiki_data::get_wiki_data,
             wiki_data::refresh_wiki_data,
             wiki_data::refresh_game_events,
+            egg_pickup::egg_storage_result,
             star_snapshots::list_star_map_markers,
             star_snapshots::clear_star_map_markers,
             star_snapshots::delete_star_map_marker,

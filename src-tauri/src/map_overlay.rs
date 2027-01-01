@@ -105,6 +105,10 @@ impl MapOverlayManager {
         }
     }
 
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
+    }
+
     pub fn snapshot(&self) -> MapOverlayState {
         let data = self
             .data
@@ -122,6 +126,38 @@ impl MapOverlayManager {
             *g = payload.clone();
         }
         let _ = app.emit("map-overlay-data", &payload);
+    }
+
+    /// Flip `done = true` on `marker_id` inside cached overlay discoveries and broadcast
+    /// immediately so M Big Map and 2x Minimap update even if MapAssistantView is inactive.
+    pub fn mark_egg_picked(&self, app: &AppHandle, marker_id: i64) -> bool {
+        let updated = {
+            let Ok(mut g) = self.data.lock() else {
+                return false;
+            };
+            let mut changed = false;
+            if let Some(list) = g.get_mut("discoveries").and_then(|v| v.as_array_mut()) {
+                for item in list.iter_mut() {
+                    if item.get("egg").and_then(|v| v.as_bool()) == Some(true)
+                        && item.get("id").and_then(|v| v.as_i64()) == Some(marker_id)
+                        && item.get("done").and_then(|v| v.as_bool()) != Some(true)
+                    {
+                        item["done"] = serde_json::json!(true);
+                        changed = true;
+                    }
+                }
+            }
+            if changed {
+                Some(g.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(payload) = updated {
+            let _ = app.emit("map-overlay-data", &payload);
+            return true;
+        }
+        false
     }
 
     pub fn set_enabled(&self, app: &AppHandle, enabled: bool) -> bool {

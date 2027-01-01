@@ -28,6 +28,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import { mapBridge } from "@/services/mapBridge";
 import { starSnapshotBridge } from "@/services/starSnapshotBridge";
 import { matchesKey } from "@/utils/hotkeys";
@@ -392,6 +393,42 @@ export function MapAssistantView({
     },
     [pickedEggsStorageKey],
   );
+
+  // Auto-mark Kibo egg as picked when Rust F-key watcher confirms the "获得奇波蛋" modal
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void listen<{ markerId?: number; discoveryKey?: string; distM?: number }>("egg-auto-picked", (ev) => {
+      if (disposed) return;
+      if (ev.payload.discoveryKey !== pickedEggsStorageKey) return;
+      const markerId = Number(ev.payload?.markerId);
+      if (!Number.isFinite(markerId)) return;
+      setPickedEggIds((prev) => {
+        if (prev.has(markerId)) return prev;
+        const next = new Set(prev);
+        next.add(markerId);
+        try {
+          localStorage.setItem(pickedEggsStorageKey, JSON.stringify(Array.from(next)));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      if (readTracking(pickedEggsStorageKey) === markerId) {
+        writeTracking(pickedEggsStorageKey, null);
+      }
+      notify("已自动识别捡起奇波蛋，已标记为「已捡」");
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [pickedEggsStorageKey]);
 
   // Hover readout
   const [cursorMapPos, setCursorMapPos] = useState<[number, number] | null>(null);
@@ -1878,7 +1915,7 @@ export function MapAssistantView({
                   onClick={() => void clearTodayStarMarkers()}
                   className="h-8 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer whitespace-nowrap px-1.5"
                 >
-                  {todayOnly ? "清空今日" : "清空全部"}
+                  {todayOnly ? "清除今日记录" : "清除全部记录"}
                 </button>
               </div>
             </div>

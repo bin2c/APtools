@@ -62,6 +62,7 @@ import {
   formatCompositeRouteId,
   normalizeChestRegions,
   normalizeSubRouteSelection,
+  upgradeLegacyFullSubRoutes,
   splitRouteRegionFromId,
 } from "./subRouteCatalog";
 
@@ -167,11 +168,11 @@ export function AutomationView({ tab }: { tab: PanelTab }) {
   const [selectedSubRoutes, setSelectedSubRoutes] = useState<Record<SplitMapRegion, string[]>>(() => ({
     xysg:
       initialSel.selectedSubRoutes?.xysg !== undefined
-        ? normalizeSubRouteSelection("xysg", initialSel.selectedSubRoutes.xysg)
+        ? upgradeLegacyFullSubRoutes("xysg", initialSel.selectedSubRoutes.xysg)
         : defaultSubRouteIds("xysg"),
     fls:
       initialSel.selectedSubRoutes?.fls !== undefined
-        ? normalizeSubRouteSelection("fls", initialSel.selectedSubRoutes.fls)
+        ? upgradeLegacyFullSubRoutes("fls", initialSel.selectedSubRoutes.fls)
         : defaultSubRouteIds("fls"),
   }));
   const [useCustomRoute, setUseCustomRoute] = useState(() => Boolean(initialSel.useCustomRoute));

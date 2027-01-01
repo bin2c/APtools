@@ -163,7 +163,8 @@ def _fight(*, defense: BossDefense, bus: Any, backend: Any, hud: Any, encounter:
                      report: Callable[[str, dict], None], session: Any = None,
                      known_names: tuple[str, ...] = (), max_duration_sec: float = 240.0,
                      name_provider: Callable[[Any], str | None] | None = None,
-                     auto_loot: bool = False, boss_config: dict | None = None) -> dict:
+                     auto_loot: bool = False, boss_config: dict | None = None,
+                     on_contact: Callable[[Any], bool] | None = None) -> dict:
     boss_cfg = boss_config if boss_config is not None else default_store().load("tasks")["boss"]
     rotation = hud.rotation_cfg
     raw_specs = [part.strip().lower() for part in str(class_slots_raw or "auto,auto,auto").split(",")]
@@ -478,6 +479,9 @@ def _fight(*, defense: BossDefense, bus: Any, backend: Any, hud: Any, encounter:
         invalid = event.kill_confirmed or event.state in (
             "target_mismatch", "death_pending_confirmation", "target_vanished", "not_spawned", "waiting_target",
         )
+        if on_contact is not None and engaged and not invalid and boss_present:
+            if on_contact(frame):
+                on_contact = None
         defense.update(frame, engaged and not invalid)
         if session is not None:
             session.record_event(event.state, "combat_observe", seq=frame.seq, observation=obs,

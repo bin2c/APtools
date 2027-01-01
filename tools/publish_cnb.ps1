@@ -209,7 +209,7 @@ if (-not $release) {
     if ($LASTEXITCODE -ne 0) { throw "CNB asset upload failed for $($cAsset.Name) (curl exit $LASTEXITCODE)" }
 
     if ($uploadInfo.verify_url) {
-      try { Invoke-RestMethod -Uri $uploadInfo.verify_url -Headers $headers -TimeoutSec 120 | Out-Null } catch { }
+      Invoke-RestMethod -Uri $uploadInfo.verify_url -Method Post -Headers $headers -TimeoutSec 120 | Out-Null
     }
   }
 }

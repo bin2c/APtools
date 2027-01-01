@@ -111,6 +111,47 @@ TRACK_PERIOD = 0.05
 BIGMAP_TRACK_PERIOD = 0.016
 
 
+def minimap_eggs(detector, frame, cx, cy, radius, world_radius, px, py):
+    # Only inspect the circular HUD. Rim arrows do not encode distance.
+    if radius < 45 or not 100 <= world_radius <= 400:
+        return []
+    left, top = max(0, int(cx-radius)), max(0, int(cy-radius))
+    roi = frame[top:int(cy+radius), left:int(cx+radius), :3]
+    mask = cv2.inRange(cv2.cvtColor(roi, cv2.COLOR_BGR2HSV), (10,45,120), (32,210,255))
+    hits = []
+    checked = 0
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x,y,w,h = cv2.boundingRect(contour)
+        if not (.10*radius <= h <= .21*radius and .48*h <= w <= 1.1*h):
+            continue
+        u,v = x+w/2, y+h/2
+        if hypot(left+u-cx, top+v-cy) > radius*.85:
+            continue
+        checked += 1
+        if checked > 10:
+            break
+        best = .84
+        point = None
+        for size in {round(radius*.26), round(h*1.68), round(radius*.26)-1, round(radius*.26)+1}:
+            icon, alpha = detector._template(size)
+            iw = icon.shape[1]
+            sx, sy = round(u-iw/2)-4, round(v-size/2)-4
+            if sx < 0 or sy < 0:
+                continue
+            patch = roi[sy:sy+size+8, sx:sx+iw+8]
+            if patch.shape[0] < size or patch.shape[1] < iw:
+                continue
+            scores = cv2.matchTemplate(patch, icon, cv2.TM_CCOEFF_NORMED, mask=alpha)
+            _, score, _, (dx,dy) = cv2.minMaxLoc(scores)
+            if best < score <= 1.001:
+                best = score
+                scale = world_radius/radius
+                point = (px+(left+sx+dx+iw/2-cx)*scale, py+(top+sy+dy+size/2-cy)*scale, score)
+        if point:
+            hits.append(point)
+    return hits
+
+
 def is_game_exe_name(exe_name: str) -> bool:
     low = exe_name.strip().lower()
     if not low or any(k in low for k in EXCLUDED_EXE_KEYWORDS):
@@ -959,6 +1000,15 @@ def main() -> None:
         pending_jump: tuple[float, float] | None = None
         locked_circle_ctx: tuple[int | None, int, int] | None = None
         locked_circle: tuple[int, int, int] | None = None
+        egg_scan_at = 0.0
+        egg_previous = []
+        egg_recent = {}
+        try:
+            from automation.perception.egg_marker import EggMarker
+            egg_detector = EggMarker()
+        except Exception:
+            traceback.print_exc()
+            egg_detector = None
         MINIMAP_HOLD_GRACE_SEC = 5.0
         big_map_state: dict | None = None
         big_map_stabilizer = BigMapStabilizer()
@@ -1337,6 +1387,26 @@ def main() -> None:
                     last_valid_fix_tick = tick
                     last_fix_tick = tick
                     emit(fix_payload)
+                    if egg_detector is not None and tick >= egg_scan_at and confidence >= .4:
+                        egg_scan_at = tick + .45
+                        try:
+                            hits = minimap_eggs(egg_detector, frame, mcx, mcy, mr, smooth_world_radius, smooth_x, smooth_y)
+                            egg_recent = {k:v for k,v in egg_recent.items() if tick-v < 25}
+                            for ex, ey, score in hits:
+                                if not any(r == reg and tick-t < 1.5 and hypot(ex-x, ey-y) < 30
+                                           for r,x,y,t in egg_previous):
+                                    continue
+                                if any(r == reg and hypot(ex-x, ey-y) < 45 for r,x,y in egg_recent):
+                                    continue
+                                egg_recent[reg,ex,ey] = tick
+                                emit(dict(type="minimap_egg", region=reg, mapX=ex, mapY=ey,
+                                          score=score, routeId="egg:minimap", routeName="minimap",
+                                          detectedAt=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+                            egg_previous = [(reg,x,y,tick) for x,y,_ in hits]
+                        except Exception:
+                            traceback.print_exc()
+                            egg_scan_at = tick + 10
+
                     last_state = "tracking"
                     last_emit_at = tick
                 elif (

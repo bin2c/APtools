@@ -1083,6 +1083,7 @@ def recenter_to_boss_spot(
     max_sec: float = 14.0,
     arrive_tol: float = 3.0,
     max_walk_dist: float = 50.0,
+    on_pause_elapsed: Callable[[float], None] | None = None,
 ) -> tuple[str, float | None]:
     """Walk back to the Boss observation/spawn coordinate between respawn rounds.
 
@@ -1104,34 +1105,42 @@ def recenter_to_boss_spot(
     max_age = float(round_cfg.get("frame_max_age_sec", DEFAULT_MAX_AGE_SEC))
     tf = map_transform(region)
     goal_canvas = tf.world_to_canvas(float(spot_world[0]), float(spot_world[1]))
-    heading_est = HeadingEstimator(region)
-    steering = SteeringController(round_cfg.get("steering", {}))
+    paused_total = 0.0
     held: set[str] = set()
     _WALK_DIRS = (("W",), ("W", "D"), ("D",), ("S", "D"), ("S",), ("S", "A"), ("A",), ("W", "A"))
 
     def _read_pose(wait_sec: float = 0.8) -> tuple[Any, Any, tuple[float, float], float] | None:
+        nonlocal paused_total
         deadline = clock() + wait_sec
         last_seq = int(getattr(bus, "last_seq", 0))
         while clock() < deadline and not stop_event.is_set() and not session.cancelled:
+            pause = wait_for_focus(backend, stop_event=stop_event, session=session,
+                                   clock=clock, sleep=sleep, release_fn=lambda: release_held(backend, held))
+            if pause > 0:
+                paused_total += pause
+                deadline += pause
+                if on_pause_elapsed:
+                    on_pause_elapsed(pause)
+                continue
             frame = bus.wait_next(last_seq, 0.08)
             if frame is None:
                 continue
             last_seq = max(last_seq, int(getattr(frame, "seq", last_seq)))
             ok, _ = validate_frame(frame, clock(), max_age_sec=max_age)
-            if not ok:
+            if not ok or _is_loading(frame.image, nav_cfg, getattr(bus, "hud", None)):
                 continue
             fix = locator.locate(frame.image, ts=frame.ts)
             if fix is None or str(getattr(fix, "region", "")) != region:
                 continue
             q = _fix_quality(fix)
-            if q is None:
+            if q is None or q < 0.4:
                 continue
             world = tf.canvas_to_world(float(fix.x), float(fix.y))
             return frame, fix, world, q
         return None
 
     try:
-        initial = _read_pose(wait_sec=0.8)
+        initial = _read_pose(wait_sec=3.5)
         if initial is None:
             return "locator_unavailable", None
         _f0, _fix0, start_world, _q0 = initial
@@ -1149,169 +1158,92 @@ def recenter_to_boss_spot(
             f"战后偏移 {start_dist:.1f}m，正在走回首领点位防走歪…",
             {"recenter": "start", "distance": round(start_dist, 2)},
         )
-        last_seq = int(getattr(bus, "last_seq", 0))
-        started = clock()
-        deadline = started + max_sec
-        best_dist = start_dist
-        progress_at = started
-        jumped_once = False
-        camera_suppress_until = -math.inf
-        diverged_resets = 0
-        last_diverge_at = -math.inf
-        last_dist = start_dist
-        last_world = start_world
-        last_t = started
-        speed = 0.0
-
-        while clock() < deadline and not stop_event.is_set() and not session.cancelled:
-            paused_sec = wait_for_focus(
-                backend,
-                stop_event=stop_event,
-                session=session,
-                clock=clock,
-                sleep=sleep,
-                release_fn=lambda: release_held(backend, held),
-            )
-            if paused_sec > 0.0:
-                deadline += paused_sec
-                progress_at += paused_sec
-                last_t += paused_sec
-                continue
-            frame = bus.wait_next(last_seq, 0.08)
-            if frame is None:
-                release_held(backend, held)
-                continue
-            last_seq = max(last_seq, int(getattr(frame, "seq", last_seq)))
-            ok, _ = validate_frame(frame, clock(), max_age_sec=max_age)
-            if not ok:
-                release_held(backend, held)
-                continue
-            if _is_loading(frame.image, nav_cfg, getattr(bus, "hud", None)):
-                release_held(backend, held)
-                continue
-            fix = locator.locate(frame.image, ts=frame.ts)
-            now = clock()
-            if fix is None or str(getattr(fix, "region", "")) != region:
-                release_held(backend, held)
-                continue
-            q = _fix_quality(fix)
-            if q is None:
-                release_held(backend, held)
-                continue
-            session.touch()
-            world = tf.canvas_to_world(float(fix.x), float(fix.y))
-            dt = max(1e-3, now - last_t)
-            inst = math.hypot(world[0] - last_world[0], world[1] - last_world[1]) / dt
-            if inst < 40.0:
-                speed = 0.5 * speed + 0.5 * inst
-            last_world, last_t = world, now
-            dist = math.hypot(spot_world[0] - world[0], spot_world[1] - world[1])
+        # Calibrate forward from actual terrain displacement. Combat can leave
+        # body heading independent of the camera, or the fan completely hidden.
+        started = clock() - paused_total
+        pose = initial
+        last_dist = best_dist = start_dist
+        yaw = None
+        blocked = off_course = 0
+        while clock() - paused_total - started < max_sec:
+            if stop_event.is_set() or session.cancelled:
+                return "stopped", round(last_dist, 2)
+            if pose is None:
+                pose = _read_pose(1.0)
+                yaw = None
+                if pose is None:
+                    continue
+            frame, fix, world, _ = pose
+            dist = math.dist(world, spot_world)
             last_dist = dist
             if dist <= arrive_tol:
-                release_held(backend, held)
-                report(
-                    f"已走回首领点位（{start_dist:.1f}m → {dist:.1f}m），等待刷新",
-                    {"recenter": "arrived", "startDist": round(start_dist, 2), "endDist": round(dist, 2)},
-                )
+                report(f"已走回首领点位（剩余 {dist:.1f} 米）", {"recenter":"arrived"})
                 return "recentered", round(dist, 2)
-            # Guard against wrong-direction recentering (e.g. noisy camera/body yaw pushing player away from Boss).
-            if dist > start_dist + 5.0:
-                release_held(backend, held)
-                report(
-                    f"走回首领点位偏离方向（{start_dist:.1f}m → {dist:.1f}m），已立即停步避免越走越远",
-                    {"recenter": "diverged", "startDist": round(start_dist, 2), "distance": round(dist, 2)},
-                )
+            if dist > max_walk_dist or dist > best_dist + 6:
                 return "diverged", round(dist, 2)
-            if dist > best_dist + 2.5 and now - last_diverge_at >= 1.0:
-                release_held(backend, held)
-                diverged_resets += 1
-                last_diverge_at = now
-                if diverged_resets >= 2:
-                    report(
-                        f"走回首领点位多次偏离方向（剩余 {dist:.1f}m），停止原地回走",
-                        {"recenter": "diverged", "startDist": round(start_dist, 2), "distance": round(dist, 2)},
-                    )
-                    return "diverged", round(dist, 2)
-                camera_suppress_until = now + 3.0
-                steering.reset(keep_gain=False, reason="recenter_diverged")
-                heading_est.reset("recenter_diverged")
+            if session.paused or not is_backend_foreground(backend):
+                pose = None
+                sleep(.05)
                 continue
-            if dist <= best_dist - 0.6:
-                best_dist = dist
-                progress_at = now
-                jumped_once = False
-            stalled_for = now - progress_at
-            if stalled_for >= 1.8 and not jumped_once:
-                jumped_once = True
-                try:
-                    backend.tap_key("SPACE", hold=0.08)
-                except Exception:
-                    pass
-            elif stalled_for >= 3.2:
-                release_held(backend, held)
-                report(
-                    f"走回首领点位遇阻（剩余 {dist:.1f}m），停止回走",
-                    {"recenter": "stalled", "distance": round(dist, 2)},
-                )
-                return "stalled", round(dist, 2)
-
-            bearing = math.degrees(math.atan2(goal_canvas[1] - fix.y, goal_canvas[0] - fix.x)) % 360.0
-            raw_cam_deg, raw_cam_q, raw_cam_edges = camera_evidence(frame, locator)
-            cam_deg, cam_q, cam_edges = filter_flight_camera(
-                now=now,
-                suppress_until=camera_suppress_until,
-                camera_deg=raw_cam_deg,
-                camera_quality=raw_cam_q,
-                camera_edges=raw_cam_edges,
-                body_deg=fix.heading,
-                course_deg=getattr(heading_est, "_course", None),
-                speed=speed,
-                mode="walk",
-            )
-            est = heading_est.update(
-                frame.seq, now, body_deg=fix.heading, camera_deg=cam_deg,
-                camera_quality=cam_q, camera_edges_supported=cam_edges,
-                point_world=world, pose_quality=q,
-            )
-            decision = steering.decide(
-                seq=frame.seq, target_deg=bearing, heading_deg=est.heading_deg, now=now,
-                mode="walk", moving=speed > 0.5, wanted_forward=True, speed=speed,
-                pose_quality=q, source=est.source,
-            )
-            if decision.reason == "steering_calibration_failed":
-                release_held(backend, held)
-                if est.source == "camera" and fix.heading is not None:
-                    camera_suppress_until = now + 4.0
-                steering.reset(keep_gain=False, reason="recenter_recalibrate")
-                heading_est.reset("recenter_recalibrate")
+            bearing = tf.bearing_deg(world, spot_world)
+            if yaw is None:
+                camera, quality, _ = camera_evidence(frame, locator)
+                sector = round((bearing-camera)/45) % 8 if camera is not None and quality >= .25 else 0
+            else:
+                sector = round((bearing-yaw)/45) % 8
+            # Try a lateral step, then the other side when a wall blocks travel.
+            sector = (sector + (0, 2, -2, 1, -1)[min(blocked,4)]) % 8
+            keys = _WALK_DIRS[sector]
+            duration = .36 if yaw is None or blocked else min(.85, max(.22, (dist-1.5)/8))
+            pause = wait_for_focus(backend, stop_event=stop_event, session=session,
+                                   clock=clock, sleep=sleep, release_fn=lambda: release_held(backend, held))
+            if pause:
+                paused_total += pause
+                if on_pause_elapsed:
+                    on_pause_elapsed(pause)
+                pose = None
                 continue
+            if stop_event.is_set() or session.cancelled:
+                return "stopped", round(dist, 2)
             try:
-                if decision.dx:
-                    backend.move_rel(decision.dx, 0)
-                # If stationary on foot and camera fan is available, translate smoothly with camera-relative WASD
-                if not decision.forward and cam_deg is not None and cam_q >= 0.25:
-                    rel = (bearing - float(cam_deg) + 180.0) % 360.0 - 180.0
-                    sector = int(round(rel / 45.0)) % 8
-                    wanted_keys = set(_WALK_DIRS[sector])
-                    for k in ("W", "A", "S", "D"):
-                        held_apply(backend, held, k, k in wanted_keys and not session.paused)
-                    held_apply(backend, held, "SHIFT", False)
-                else:
-                    for k in ("A", "S", "D"):
-                        held_apply(backend, held, k, False)
-                    fwd = bool(decision.forward and not session.paused)
-                    held_apply(backend, held, "W", fwd)
-                    sprint = bool(fwd and dist > 22.0 and abs(decision.error_deg or 0.0) <= 20.0)
-                    held_apply(backend, held, "SHIFT", sprint)
+                for key in keys:
+                    held_apply(backend, held, key, True)
+                end = clock()+duration
+                while clock() < end:
+                    if stop_event.is_set() or session.cancelled or session.paused or not is_backend_foreground(backend):
+                        break
+                    session.touch()
+                    sleep(min(.04, max(0., end-clock())))
             except InputBackendError:
-                # Focus can change after the frame was checked, during a WASD sequence.
-                release_held(backend, held)
-                if is_backend_foreground(backend) and not getattr(getattr(backend, "raw", backend), "focus_lost", False):
-                    raise
+                pose = None
                 continue
-        release_held(backend, held)
-        if stop_event.is_set() or session.cancelled:
-            return "stopped", round(last_dist, 2)
-        return "timeout", round(last_dist, 2)
+            finally:
+                release_held(backend, held)
+            sleep(.16)
+            pose = _read_pose(1.0)
+            if pose is None:
+                yaw = None
+                continue
+            new_world = pose[2]
+            moved = math.dist(world,new_world)
+            last_dist = math.dist(new_world,spot_world)
+            report(f"归位步进 {'+'.join(keys)} 位移 {moved:.1f} 米，剩余 {last_dist:.1f} 米",
+                   {"recenter":"step","moved":round(moved,2),"distance":round(last_dist,2)})
+            if last_dist <= arrive_tol:
+                return "recentered", round(last_dist,2)
+            if moved < .65:
+                blocked += 1
+                if blocked >= 5:
+                    return "stalled", round(last_dist,2)
+                continue
+            if moved > 14:
+                return "locator_unavailable", None
+            yaw = (tf.bearing_deg(world,new_world) - sector*45) % 360
+            blocked = 0
+            best_dist = min(best_dist,last_dist)
+            off_course = off_course + 1 if last_dist > dist+.8 else 0
+            if off_course >= 3:
+                return "diverged", round(last_dist,2)
+        return "timeout", round(last_dist,2)
     finally:
-        release_held(backend, held, ("W", "A", "S", "D", "SHIFT", "SPACE"))
+        release_held(backend, held)

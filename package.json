@@ -1,7 +1,7 @@
 {
   "name": "aptools",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "APtools - 蓝色星原：旅谣 桌面端综合工具箱",
   "type": "module",
   "scripts": {

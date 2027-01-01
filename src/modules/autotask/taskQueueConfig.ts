@@ -63,14 +63,16 @@ export interface QueueModuleMeta {
 }
 
 export const ROUTE_QUEUE_PRESETS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: "hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3", label: "新芽山谷 · 全图（3段）" },
+  { id: "hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3,hzr_xysg_part4", label: "新芽山谷 · 全图（4段·全蛋覆盖）" },
   { id: "hzr_xysg_part1", label: "新芽山谷 · 路线1" },
   { id: "hzr_xysg_part2", label: "新芽山谷 · 路线2" },
   { id: "hzr_xysg_part3", label: "新芽山谷 · 路线3" },
-  { id: "hzr_fls_part1,hzr_fls_part2,hzr_fls_part3", label: "弗利斯城邦 · 全图（3段）" },
+  { id: "hzr_xysg_part4", label: "新芽山谷 · 路线4（蛋点补漏）" },
+  { id: "hzr_fls_part1,hzr_fls_part2,hzr_fls_part3,hzr_fls_part4", label: "弗利斯城邦 · 全图（4段·全蛋覆盖）" },
   { id: "hzr_fls_part1", label: "弗利斯城邦 · 路线1" },
   { id: "hzr_fls_part2", label: "弗利斯城邦 · 路线2" },
   { id: "hzr_fls_part3", label: "弗利斯城邦 · 路线3" },
+  { id: "hzr_fls_part4", label: "弗利斯城邦 · 路线4（蛋点补漏）" },
 ];
 
 
@@ -208,10 +210,29 @@ export function formatCountdown(target: Date, now: Date): string {
   return `${Math.max(1, m)} 分钟`;
 }
 
+function upgradeLegacyFullRouteParams(params?: QueueItemParams): QueueItemParams | undefined {
+  if (!params || !params.routeId) return params;
+  if (params.routeId === "hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3") {
+    return {
+      ...params,
+      routeId: ROUTE_QUEUE_PRESETS[0].id,
+      routeLabel: ROUTE_QUEUE_PRESETS[0].label,
+    };
+  }
+  if (params.routeId === "hzr_fls_part1,hzr_fls_part2,hzr_fls_part3") {
+    return {
+      ...params,
+      routeId: ROUTE_QUEUE_PRESETS[5].id,
+      routeLabel: ROUTE_QUEUE_PRESETS[5].label,
+    };
+  }
+  return params;
+}
+
 // Only the original, unedited pair carried these fixed IDs. User-added routes have unique IDs.
 function isLegacyDefaultQueue(items: TaskQueueItem[]): boolean {
   return items.length === 2 && items.every((item, index) => {
-    const preset = ROUTE_QUEUE_PRESETS[index === 0 ? 0 : 4];
+    const preset = ROUTE_QUEUE_PRESETS[index === 0 ? 0 : 5];
     return item.uid === (index === 0 ? "init-route-xysg" : "init-route-fls")
       && item.moduleId === "route" && item.enabled
       && item.params?.routeId === preset.id && item.params.routeLabel === preset.label
@@ -237,7 +258,12 @@ export function loadTaskQueueConfig(): TaskQueueConfig {
               uid: x.uid,
               moduleId: x.moduleId,
               enabled: x.enabled !== false,
-              params: x.params && typeof x.params === "object" ? { ...x.params } : undefined,
+              params:
+                x.params && typeof x.params === "object"
+                  ? x.moduleId === "route"
+                    ? upgradeLegacyFullRouteParams({ ...x.params })
+                    : { ...x.params }
+                  : undefined,
             }))
         : [];
       const channel =
@@ -293,7 +319,7 @@ export function defaultParamsForModule(
         .filter(Boolean),
     );
     const xysgFull = ROUTE_QUEUE_PRESETS[0];
-    const flsFull = ROUTE_QUEUE_PRESETS[4];
+    const flsFull = ROUTE_QUEUE_PRESETS[5];
     const picked = !usedRoutes.has(xysgFull.id)
       ? xysgFull
       : !usedRoutes.has(flsFull.id)
@@ -336,13 +362,13 @@ export function formatRouteIdLabel(routeId: string, customLabel?: string): strin
   if (preset) return preset.label;
   const parts = routeId.split(",").map((s) => s.trim()).filter(Boolean);
   if (parts.length > 0 && parts.every((p) => p.startsWith("hzr_xysg_part"))) {
-    return parts.length === 3
-      ? "新芽山谷 · 全图（3段）"
+    return parts.length === 4
+      ? "新芽山谷 · 全图（4段·全蛋覆盖）"
       : `新芽山谷 · ${parts.map((p) => p.replace(/^hzr_xysg_part/, "路线")).join("+")}`;
   }
   if (parts.length > 0 && parts.every((p) => p.startsWith("hzr_fls_part"))) {
-    return parts.length === 3
-      ? "弗利斯城邦 · 全图（3段）"
+    return parts.length === 4
+      ? "弗利斯城邦 · 全图（4段·全蛋覆盖）"
       : `弗利斯城邦 · ${parts.map((p) => p.replace(/^hzr_fls_part/, "路线")).join("+")}`;
   }
   return routeId || "未指定路线";

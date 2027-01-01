@@ -1,4 +1,6 @@
+import { invoke } from "@tauri-apps/api/core";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Loader2, Square } from "lucide-react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { GlobalTopBar } from "@/components/GlobalTopBar";
@@ -75,6 +77,35 @@ const GachaAnalyzerView = lazy(() =>
 );
 
 export function App() {
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<{ markerId?: number; discoveryKey?: string }>("egg-auto-picked", (event) => {
+      const markerId = Number(event.payload?.markerId);
+      const key = String(event.payload?.discoveryKey ?? "");
+      if (!Number.isSafeInteger(markerId) || !key.startsWith("aptools_picked_eggs_v1:")) return;
+      try {
+        const raw = localStorage.getItem(key);
+        const parsed: unknown = raw ? JSON.parse(raw) : [];
+        const ids = Array.isArray(parsed) ? parsed : [];
+        const next = [...new Set<number>([...ids.filter((id: unknown): id is number => Number.isSafeInteger(id)), markerId])];
+        localStorage.setItem(key, JSON.stringify(next));
+        void invoke("egg_storage_result", { id: markerId, saved: localStorage.getItem(key) === JSON.stringify(next) }).catch(console.warn);
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue: JSON.stringify(next) }));
+      } catch (e) {
+        void invoke("egg_storage_result", { id: markerId, saved: false }).catch(console.warn);
+        console.warn("同步已捡地图标记失败", e);
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
   useEffect(() => {
     const off = import("@/services/automationBridge").then(({ automationBridge }) =>
       automationBridge.subscribe((payload) => {

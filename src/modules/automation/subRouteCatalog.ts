@@ -5,7 +5,7 @@ export type SplitMapRegion = "xysg" | "fls";
 export interface SubRoutePreset {
   id: string;
   region: SplitMapRegion;
-  partNumber: 1 | 2 | 3;
+  partNumber: 1 | 2 | 3 | 4;
   shortLabel: string;
   areaHint: string;
   color: string;
@@ -48,6 +48,14 @@ export const SUB_ROUTE_PRESETS: Record<SplitMapRegion, SubRoutePreset[]> = {
       areaHint: "残迹深涧 → 沐风小径 → 缘岩山地",
       color: "#ff8f6b",
     },
+    {
+      id: "hzr_xysg_part4",
+      region: "xysg",
+      partNumber: 4,
+      shortLabel: "路线 4 · 蛋点补漏",
+      areaHint: "补齐全部 26 处边缘/遗漏蛋点（100% 覆盖 67 蛋）",
+      color: "#4ade80",
+    },
   ],
   fls: [
     {
@@ -73,6 +81,14 @@ export const SUB_ROUTE_PRESETS: Record<SplitMapRegion, SubRoutePreset[]> = {
       shortLabel: "路线 3 · 北区",
       areaHint: "融冬飞瀑 → 执言者祭坛（中北线 + 东北线）",
       color: "#ff8f6b",
+    },
+    {
+      id: "hzr_fls_part4",
+      region: "fls",
+      partNumber: 4,
+      shortLabel: "路线 4 · 蛋点补漏",
+      areaHint: "补齐全部 18 处边缘/遗漏蛋点（100% 覆盖 53 蛋）",
+      color: "#4ade80",
     },
   ],
 };
@@ -133,7 +149,17 @@ export function defaultSubRouteIds(region: SplitMapRegion): string[] {
   return SUB_ROUTE_PRESETS[region].map((item) => item.id);
 }
 
-/** Sort selected sub-route IDs into canonical 1 -> 2 -> 3 order and filter to valid IDs of `region`. */
+/** Upgrade a legacy 3-part full-map selection (part1+2+3) so part4 egg coverage is auto-included. */
+export function upgradeLegacyFullSubRoutes(region: SplitMapRegion, selectedIds: string[]): string[] {
+  const norm = normalizeSubRouteSelection(region, selectedIds);
+  const legacyFull = [`hzr_${region}_part1`, `hzr_${region}_part2`, `hzr_${region}_part3`];
+  if (norm.length === 3 && legacyFull.every((id, idx) => norm[idx] === id)) {
+    return defaultSubRouteIds(region);
+  }
+  return norm;
+}
+
+/** Sort selected sub-route IDs into canonical 1 -> 2 -> 3 -> 4 order and filter to valid IDs of `region`. */
 export function normalizeSubRouteSelection(region: SplitMapRegion, selectedIds: string[]): string[] {
   const chosen = new Set(selectedIds);
   return SUB_ROUTE_PRESETS[region]

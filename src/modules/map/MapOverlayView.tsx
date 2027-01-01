@@ -1,4 +1,5 @@
 import { DiscoveryControls } from "./discoveryControls";
+import { readTracking, writeTracking } from "./eggClicks";
 import { efficiencyTarget } from "./efficiencyTarget";
 import { sameNavigationRoute } from "./navigationRoute";
 import { resolveOverlayHintPillY } from "@/modules/hud/hudLayout";
@@ -323,6 +324,55 @@ export function MapOverlayView() {
         dirtyRef.current = true;
       },
     );
+
+    let unlistenAutoEgg: (() => void) | null = null;
+    void listen<{ markerId?: number; discoveryKey?: string }>("egg-auto-picked", (ev) => {
+      if (!active) return;
+      const markerId = Number(ev.payload?.markerId);
+      if (!Number.isFinite(markerId)) return;
+      const eggKey = overlayDataRef.current?.discoveryKeys?.eggs;
+      if (eggKey !== ev.payload.discoveryKey) return;
+      if (eggKey) {
+        try {
+          const raw = localStorage.getItem(eggKey);
+          const parsed = raw ? JSON.parse(raw) : [];
+          const set = new Set<number>(
+            Array.isArray(parsed) ? parsed.filter((v): v is number => typeof v === "number") : [],
+          );
+          if (!set.has(markerId)) {
+            set.add(markerId);
+            localStorage.setItem(eggKey, JSON.stringify(Array.from(set)));
+          }
+          if (readTracking(eggKey) === markerId) {
+            writeTracking(eggKey, null);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      const cur = overlayDataRef.current;
+      if (cur?.discoveries) {
+        let changed = false;
+        const nextDisc = cur.discoveries.map((d) => {
+          if (d.egg && d.id === markerId && !d.done) {
+            changed = true;
+            return { ...d, done: true };
+          }
+          return d;
+        });
+        if (changed) {
+          const nextPayload = { ...cur, discoveries: nextDisc };
+          controls.update(nextPayload);
+          overlayDataRef.current = nextPayload;
+          dirtyRef.current = true;
+        }
+      }
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unlistenAutoEgg = fn;
+      })
+      .catch(() => {});
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -1135,6 +1185,7 @@ export function MapOverlayView() {
       stopControls();
       unlistenPos();
       unlistenData();
+      unlistenAutoEgg?.();
     };
   }, []);
 

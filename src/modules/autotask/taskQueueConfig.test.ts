@@ -15,8 +15,8 @@ describe("taskQueueConfig per-item independent params & 04:00 scheduler", () => 
     const first = createQueueItem("route", []);
     const second = createQueueItem("route", [first]);
 
-    expect(first.params?.routeId).toBe("hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3");
-    expect(second.params?.routeId).toBe("hzr_fls_part1,hzr_fls_part2,hzr_fls_part3");
+    expect(first.params?.routeId).toBe("hzr_xysg_part1,hzr_xysg_part2,hzr_xysg_part3,hzr_xysg_part4");
+    expect(second.params?.routeId).toBe("hzr_fls_part1,hzr_fls_part2,hzr_fls_part3,hzr_fls_part4");
     expect(describeQueueItemSummary(first)).toContain("新芽山谷");
     expect(describeQueueItemSummary(second)).toContain("弗利斯城邦");
   });

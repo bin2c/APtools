@@ -1,9 +1,83 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
 use thiserror::Error;
+
+const EGG_SNAP_EXACT_RADIUS_M: f64 = 55.0;
+const EGG_SNAP_FALLBACK_RADIUS_M: f64 = 95.0;
+const EGG_SAME_NEST_CANVAS_EPS: f64 = 24.0;
+
+#[derive(Debug, Clone, Deserialize)]
+struct KnownEggNest {
+    id: String,
+    region: String,
+    cx: f64,
+    cy: f64,
+}
+
+#[derive(Debug, Clone)]
+enum EggSnapResult {
+    Matched { id: String, cx: f64, cy: f64 },
+    Rejected,
+    Uncataloged,
+}
+
+fn known_egg_nests() -> &'static HashMap<String, Vec<KnownEggNest>> {
+    static CATALOG: OnceLock<HashMap<String, Vec<KnownEggNest>>> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let raw = include_str!("../../engine/automation/config/egg_nests_canvas.json");
+        let items: Vec<KnownEggNest> = serde_json::from_str(raw).unwrap_or_default();
+        let mut by_region: HashMap<String, Vec<KnownEggNest>> = HashMap::new();
+        for item in items {
+            by_region.entry(item.region.clone()).or_default().push(item);
+        }
+        by_region
+    })
+}
+
+fn region_map_meters(region: &str) -> f64 {
+    match region {
+        "xysg" => 2100.0,
+        "fls" => 2500.0,
+        "xll" => 1400.0,
+        _ => 2500.0,
+    }
+}
+
+fn snap_egg_to_known_nest(
+    region: &str,
+    x: f64,
+    y: f64,
+    max_radius_m: f64,
+    excluded_nests: &HashSet<String>,
+) -> EggSnapResult {
+    let Some(nests) = known_egg_nests().get(region) else {
+        return EggSnapResult::Uncataloged;
+    };
+    let px_per_m = 8192.0 / region_map_meters(region);
+    let limit_px = max_radius_m * px_per_m;
+    let mut best: Option<(f64, &KnownEggNest)> = None;
+    for nest in nests {
+        if excluded_nests.contains(&nest.id) {
+            continue;
+        }
+        let dist = ((x - nest.cx).powi(2) + (y - nest.cy).powi(2)).sqrt();
+        if dist <= limit_px && best.map_or(true, |(best_d, _)| dist < best_d) {
+            best = Some((dist, nest));
+        }
+    }
+    match best {
+        Some((_, nest)) => EggSnapResult::Matched {
+            id: nest.id.clone(),
+            cx: (nest.cx * 10.0).round() / 10.0,
+            cy: (nest.cy * 10.0).round() / 10.0,
+        },
+        None => EggSnapResult::Rejected,
+    }
+}
 
 use crate::models::{
     AccountProfileSummary, AlarmRule, AppSettings, AutoTaskCheckpoint, CoverageStroke,
@@ -520,7 +594,122 @@ impl Database {
             params![now],
         )?;
         Self::seed_schedule_defaults_conn(&conn, "default")?;
+        let _ = Self::sanitize_egg_markers_conn(&conn);
         Ok(())
+    }
+
+    /// Snap existing egg markers in cataloged regions to fixed egg nests,
+    /// collapsing duplicates onto one canonical locked marker per (uid, game_day, region, nest)
+    /// and removing false positives outside known fixed nests.
+    fn sanitize_egg_markers_conn(conn: &Connection) -> Result<usize, DbError> {
+        let has_egg_fixes: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='egg_fixes'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        let sql = if has_egg_fixes > 0 {
+            "SELECT m.id, m.uid, m.game_day, m.region, m.x, m.y, m.score, m.route_id, COALESCE(f.samples, 0)
+             FROM star_map_markers m
+             LEFT JOIN egg_fixes f ON f.marker_id = m.id
+             WHERE m.route_id LIKE 'egg:%'"
+        } else {
+            "SELECT m.id, m.uid, m.game_day, m.region, m.x, m.y, m.score, m.route_id, 0
+             FROM star_map_markers m
+             WHERE m.route_id LIKE 'egg:%'"
+        };
+        let rows = {
+            let mut stmt = conn.prepare(sql)?;
+            let mapped = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, f64>(4)?,
+                    row.get::<_, f64>(5)?,
+                    row.get::<_, f64>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, i64>(8)?,
+                ))
+            })?;
+            let mut out = Vec::new();
+            for item in mapped {
+                out.push(item?);
+            }
+            out
+        };
+        if rows.is_empty() {
+            return Ok(0);
+        }
+
+        let empty_excl = HashSet::new();
+        let mut to_delete: Vec<i64> = Vec::new();
+        // Key: (uid, game_day, region, nest_id) -> Vec<(id, x, y, score, route_id, samples, cx, cy)>
+        let mut groups: HashMap<(String, String, String, String), Vec<(i64, f64, f64, f64, String, i64, f64, f64)>> =
+            HashMap::new();
+
+        for (id, uid, game_day, region, x, y, score, route_id, samples) in rows {
+            let max_r = if samples > 0 || route_id.starts_with("egg:nest:") {
+                EGG_SNAP_EXACT_RADIUS_M
+            } else {
+                EGG_SNAP_FALLBACK_RADIUS_M
+            };
+            match snap_egg_to_known_nest(&region, x, y, max_r, &empty_excl) {
+                EggSnapResult::Uncataloged => continue,
+                EggSnapResult::Rejected => to_delete.push(id),
+                EggSnapResult::Matched { id: nest_id, cx, cy } => {
+                    groups
+                        .entry((uid, game_day, region, nest_id))
+                        .or_default()
+                        .push((id, x, y, score, route_id, samples, cx, cy));
+                }
+            }
+        }
+
+        let mut changed = 0usize;
+        for ((_, _, _, nest_id), mut items) in groups {
+            // Keep the row with highest samples, then highest score, then lowest id.
+            items.sort_by(|a, b| {
+                b.5.cmp(&a.5)
+                    .then_with(|| b.3.partial_cmp(&a.3).unwrap_or(std::cmp::Ordering::Equal))
+                    .then_with(|| a.0.cmp(&b.0))
+            });
+            let max_score = items.iter().map(|i| i.3).fold(0.0_f64, f64::max);
+            let total_samples: i64 = items.iter().map(|i| i.5).sum::<i64>().max(1);
+            let (keep_id, old_x, old_y, old_score, old_route_id, _, cx, cy) = &items[0];
+            let locked_route_id = format!("egg:nest:{nest_id}");
+            let needs_update = (*old_x - *cx).abs() > 0.05
+                || (*old_y - *cy).abs() > 0.05
+                || (max_score - *old_score).abs() > 1e-6
+                || old_route_id != &locked_route_id;
+            if needs_update {
+                conn.execute(
+                    "UPDATE star_map_markers SET x = ?1, y = ?2, score = ?3, route_id = ?4 WHERE id = ?5",
+                    params![cx, cy, max_score, locked_route_id, keep_id],
+                )?;
+                changed += 1;
+            }
+            if has_egg_fixes > 0 {
+                let _ = conn.execute(
+                    "INSERT OR REPLACE INTO egg_fixes(marker_id, samples) VALUES(?1, ?2)",
+                    params![keep_id, total_samples],
+                );
+            }
+            for dup in items.iter().skip(1) {
+                to_delete.push(dup.0);
+            }
+        }
+
+        for id in to_delete {
+            conn.execute("DELETE FROM star_map_markers WHERE id = ?1", params![id])?;
+            if has_egg_fixes > 0 {
+                let _ = conn.execute("DELETE FROM egg_fixes WHERE marker_id = ?1", params![id]);
+            }
+            changed += 1;
+        }
+        Ok(changed)
     }
 
     pub fn load_settings(&self) -> Result<AppSettings, DbError> {
@@ -1198,6 +1387,110 @@ impl Database {
             "ALTER TABLE star_map_markers ADD COLUMN evidence_path TEXT NOT NULL DEFAULT ''",
             [],
         );
+        let is_egg = route_id.starts_with("egg:");
+        if is_egg {
+            let is_secondary_slot = matches!(
+                route_id.as_bytes(),
+                [b'e', b'g', b'g', b':', b'2'..=b'9', b':', ..]
+            );
+            let mut excluded_nests = HashSet::new();
+            if is_secondary_slot {
+                let mut stmt = conn.prepare(
+                    "SELECT route_id, detected_at FROM star_map_markers
+                     WHERE uid = ?1 AND region = ?2 AND game_day = ?3 AND route_id LIKE 'egg:nest:%'",
+                )?;
+                let rows = stmt.query_map(params![uid, region, game_day], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in rows.flatten() {
+                    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(&row.1) {
+                        let delta_ms = (parsed.with_timezone(&chrono::Utc) - when)
+                            .num_milliseconds()
+                            .abs();
+                        if delta_ms <= 15_000 {
+                            if let Some(nid) = row.0.strip_prefix("egg:nest:") {
+                                excluded_nests.insert(nid.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            let snap_radius = if route_id == "egg:minimap" { 18.0 } else if route_id.starts_with("egg:nest:") {
+                EGG_SNAP_EXACT_RADIUS_M
+            } else {
+                EGG_SNAP_FALLBACK_RADIUS_M
+            };
+            match snap_egg_to_known_nest(region, x, y, snap_radius, &excluded_nests) {
+                EggSnapResult::Rejected => return Ok(None),
+                EggSnapResult::Matched { id: nest_id, cx, cy } => {
+                    let locked_route_id = format!("egg:nest:{nest_id}");
+                    let existing_nest = {
+                        let mut stmt = conn.prepare(
+                            "SELECT id, x, y, route_id FROM star_map_markers
+                             WHERE uid = ?1 AND region = ?2 AND game_day = ?3 AND route_id LIKE 'egg:%'",
+                        )?;
+                        let rows = stmt.query_map(params![uid, region, game_day], |row| {
+                            Ok((
+                                row.get::<_, i64>(0)?,
+                                row.get::<_, f64>(1)?,
+                                row.get::<_, f64>(2)?,
+                                row.get::<_, String>(3)?,
+                            ))
+                        })?;
+                        let mut found: Option<i64> = None;
+                        for row in rows.flatten() {
+                            let dist = ((row.1 - cx).powi(2) + (row.2 - cy).powi(2)).sqrt();
+                            if row.3 == locked_route_id || dist <= EGG_SAME_NEST_CANVAS_EPS {
+                                found = Some(row.0);
+                                break;
+                            }
+                        }
+                        found
+                    };
+                    if let Some(existing_id) = existing_nest {
+                        let _ = conn.execute(
+                            "UPDATE star_map_markers
+                             SET x = ?1, y = ?2, score = MAX(score, ?3), route_id = ?4
+                             WHERE id = ?5",
+                            params![cx, cy, score, locked_route_id, existing_id],
+                        );
+                        return Ok(None);
+                    }
+                    let evidence_clean = evidence_path.trim().to_string();
+                    conn.execute(
+                        "INSERT INTO star_map_markers
+                         (uid, game_day, region, x, y, score, route_id, route_name, detected_at, evidence_path)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                        params![
+                            uid,
+                            game_day,
+                            region,
+                            cx,
+                            cy,
+                            score,
+                            locked_route_id,
+                            route_name,
+                            detected_at,
+                            evidence_clean
+                        ],
+                    )?;
+                    return Ok(Some(StarMapMarker {
+                        id: conn.last_insert_rowid(),
+                        uid,
+                        game_day,
+                        region: region.to_string(),
+                        x: cx,
+                        y: cy,
+                        score,
+                        route_id: locked_route_id,
+                        route_name: route_name.to_string(),
+                        detected_at,
+                        evidence_path: evidence_clean,
+                    }));
+                }
+                EggSnapResult::Uncataloged => {}
+            }
+        }
         let existing = {
             let mut stmt = conn.prepare(
                 "SELECT x, y, detected_at FROM star_map_markers WHERE uid = ?1 AND region = ?2
@@ -1217,7 +1510,6 @@ impl Database {
             }
             out
         };
-        let is_egg = route_id.starts_with("egg:");
         let flyby_window_ms: i64 = if is_egg { 120_000 } else { 60_000 };
         let flyby_dist: f64 = if is_egg { 650.0 } else { 320.0 };
         let same_day_dist: f64 = if is_egg { 450.0 } else { 0.0 };
@@ -2773,7 +3065,7 @@ mod tests {
         db.save_map_coverage("fls", &today, 65.0, &strokes).unwrap();
 
         db.clear_stale_map_coverage(&today).unwrap();
-        db.insert_star_map_marker_for_uid("default", "xysg", 500.0, 600.0, 0.95, "egg:test", "", before).unwrap();
+        db.insert_star_map_marker_for_uid("default", "xysg", 3165.0, 6100.0, 0.95, "egg:test", "", before).unwrap();
         assert_eq!(db.purge_expired_star_map_markers(&today).unwrap(), 1);
         assert_eq!(db.count_star_detections_for_day(&today).unwrap(), 0);
         assert_eq!(db.count_star_detections_for_day(&previous_day).unwrap(), 1);
@@ -2823,6 +3115,60 @@ mod tests {
         db.adopt_orphaned_default_star_data("14156901709");
         assert_eq!(db.list_star_map_markers_for_uid("14156901709", None).unwrap().len(), 2);
         assert_eq!(db.list_star_calendar_snapshots_for_uid("14156901709", None).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn egg_markers_snap_lock_reject_false_positives_and_sanitize_duplicates() {
+        let db = Database::open_in_memory().unwrap();
+        // 1) Far from any known fixed nest -> dropped immediately
+        let fp = db
+            .insert_star_map_marker_for_uid(
+                "default", "fls", 500.0, 500.0, 0.91, "egg:monitor", "特殊奇波监控", "2026-12-31T08:00:00Z",
+            )
+            .unwrap();
+        assert!(fp.is_none());
+
+        // 2) Near real fls nest 150209 (3233.4, 2208.1) -> snaps & locks to exact coordinates
+        let first = db
+            .insert_star_map_marker_for_uid(
+                "default", "fls", 3270.0, 2240.0, 0.90, "egg:monitor", "特殊奇波监控", "2026-12-31T08:01:00Z",
+            )
+            .unwrap()
+            .expect("should snap to nest 150209");
+        assert_eq!(first.route_id, "egg:nest:150209");
+        assert!((first.x - 3233.4).abs() < 0.1 && (first.y - 2208.1).abs() < 0.1);
+
+        // 3) Repeat sighting of same nest -> locked, returns None, updates max score
+        let repeat = db
+            .insert_star_map_marker_for_uid(
+                "default", "fls", 3180.0, 2170.0, 0.96, "egg:monitor", "特殊奇波监控", "2026-12-31T08:10:00Z",
+            )
+            .unwrap();
+        assert!(repeat.is_none());
+        let list = db.list_star_map_markers_for_uid("default", Some("2026-12-31")).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!((list[0].score - 0.96).abs() < 1e-6);
+
+        // 4) Legacy dirty rows inserted directly into SQLite -> sanitize collapses duplicates & drops FPs
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO star_map_markers (uid, game_day, region, x, y, score, route_id, route_name, detected_at)
+                 VALUES ('default', '2026-12-31', 'fls', 3255.0, 2220.0, 0.98, 'egg:old', 'old', '2026-12-31T08:12:00Z')",
+                [],
+            ).unwrap();
+            conn.execute(
+                "INSERT INTO star_map_markers (uid, game_day, region, x, y, score, route_id, route_name, detected_at)
+                 VALUES ('default', '2026-12-31', 'fls', 600.0, 600.0, 0.88, 'egg:fp', 'fp', '2026-12-31T08:13:00Z')",
+                [],
+            ).unwrap();
+            let changed = Database::sanitize_egg_markers_conn(&conn).unwrap();
+            assert!(changed >= 2);
+        }
+        let cleaned = db.list_star_map_markers_for_uid("default", Some("2026-12-31")).unwrap();
+        assert_eq!(cleaned.len(), 1);
+        assert_eq!(cleaned[0].route_id, "egg:nest:150209");
+        assert!((cleaned[0].score - 0.98).abs() < 1e-6);
     }
 
     #[test]

@@ -396,16 +396,17 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                                 _persist_daily_count(target.name, daily_remaining[target.name], daily_limits[target.name], verified=True, source="pre_fight")
                         # Fallback channel for direct-teleport Bosses (e.g. 巨刺凶鸟 / 炎鬃霸主 / 阿玛尔蒂亚):
                         # if preset icon/card/landing failed, try tracked Boss approach before giving up or deferring.
-                        if not ok and not (stop_event.is_set() or session.cancelled) and reason in (
+                        shark_blocked = target.name == "猎燃狂鲨" and reason == "no_progress"
+                        if not ok and not (stop_event.is_set() or session.cancelled) and (shark_blocked or reason in (
                             "icon_not_confirmed", "card_mismatch", "beacon_missing", "beacon_not_found",
                             "button_not_confirmed", "landing_timeout", "landing_too_far",
-                        ):
+                        )):
                             try:
                                 from .anchor_catalog import default_anchor_catalog
                                 anc_chk = default_anchor_catalog().lookup(target.region, target.anchor_id) if (target.region and target.anchor_id) else None
                             except Exception:
                                 anc_chk = None
-                            if anc_chk is not None and getattr(anc_chk, "category", "") in ("boss", "mythical_boss"):
+                            if shark_blocked or (anc_chk is not None and getattr(anc_chk, "category", "") in ("boss", "mythical_boss")):
                                 report(
                                     f"预设路线起点未完成（{_reason_cn(reason)}），自动改用首领名追踪传送接近 {target.name}",
                                     {"fallbackFrom": reason},
@@ -637,6 +638,30 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                      True, detail_for(completed))
                 continue
             was_in_place = in_place_target == target.name
+            # Keep one proven contact point for the entire consecutive block.
+            # Re-sampling after each fight would accumulate drift.
+            contact_attempts = 0
+            def remember_contact(frame):
+                nonlocal contact_attempts, in_place_spot
+                contact_attempts += 1
+                try:
+                    fix = locator.locate(frame.image, ts=frame.ts)
+                    expected = target.region or (in_place_spot and in_place_spot[0])
+                    if (fix is not None and (not expected or fix.region == expected)
+                            and float(fix.confidence) >= 0.4 and 0 <= fix.x <= 8192 and 0 <= fix.y <= 8192):
+                        from .contracts import map_transform
+                        point = map_transform(fix.region).canvas_to_world(float(fix.x), float(fix.y))
+                        in_place_spot = (fix.region, point)
+                        report(f"已记录 {target.name} 实际接战位置，战后回到这里")
+                        return True
+                except Exception as exc:
+                    if contact_attempts == 1:
+                        report(f"读取接战位置失败：{exc}")
+                if contact_attempts >= 3:
+                    report("接战定位不稳定，保留原路线归位点")
+                    return True
+                return False
+
             tracker = EngagementTracker(
                 target,
                 kill_hp_ratio=float(tasks_cfg.get("boss", {}).get("kill_hp_ratio", 0.004)),
@@ -646,6 +671,7 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                                           tracker=tracker, target=target, ocr=ocr, class_slots_raw=slot_classes_raw,
                                           stop_event=stop_event, clock=clock, sleep=sleep,
                                           report=lambda m, f=None: report(m, f), session=session,
+                                          on_contact=remember_contact if locator is not None and (not was_in_place or in_place_spot is None) else None,
                                           known_names=known_names,
                                           max_duration_sec=float(tasks_cfg["boss"].get("max_combat_sec", 240.0)),
                                           auto_loot=False, boss_config={**tasks_cfg["boss"], "auto_dodge_flash": auto_dodge_flash,
@@ -778,9 +804,10 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                 # 原地还没刷新出 Boss（如等 60 秒后仍差几秒刷新）：若未偏离过远则原地归位补等 1 次；
                 # 若已偏离点位（>20m / 遇阻 / 偏离方向），立即放弃原地死等并重新传送定位补打！
                 retries_here = in_place_wait_retries.get(target.name, 0)
-                if not dead_slots and not revived_after_combat and retries_here < 1 and combat_reason in (
+                retry_identity = was_in_place and combat_reason == "identity_unconfirmed"
+                if not dead_slots and not revived_after_combat and retries_here < 1 and (retry_identity or combat_reason in (
                     "not_spawned", "lock_lost", "attack_unconfirmed", "target_vanished", "kill_unconfirmed", "timeout"
-                ):
+                )):
                     in_place_wait_retries[target.name] = retries_here + 1
                     extra_wait = min(15.0, respawn_wait_sec) if respawn_wait_sec > 0 else 0.0
                     emit("RUNNING", completed, total,
@@ -1001,30 +1028,42 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                          f"{prefix} {target.name} 今日剩余挑战次数已用完（0），跳过后续轮次直接切换下一个 Boss",
                          True, detail_for(completed))
                 elif next_same_boss and not dead_slots and not revived_after_combat:
-                    recenter_too_far = False
                     wait_until = clock() + respawn_wait_sec
-                    if in_place_spot is not None and not (stop_event.is_set() or session.cancelled):
-                        # Utilize the idle respawn window to walk back to the exact Boss spawn/observation spot
-                        # so multi-round combat drift never pushes the player out of lock-on range.
-                        rc_status, _rc_dist = _recenter_to_boss_spot(
-                            region=in_place_spot[0],
-                            spot_world=in_place_spot[1],
-                            bus=bus,
-                            backend=backend,
-                            locator=locator,
-                            session=session,
-                            stop_event=stop_event,
-                            clock=clock,
-                            sleep=sleep,
-                            report=report,
-                            nav_cfg=nav_cfg,
-                            max_sec=min(14.0, max(8.0, respawn_wait_sec * 0.5)) if respawn_wait_sec > 0 else 12.0,
-                        )
-                        if rc_status in ("too_far", "diverged") or (
-                            rc_status in ("stalled", "timeout") and _rc_dist is not None and _rc_dist > 20.0
-                        ):
-                            recenter_too_far = True
-                    if recenter_too_far:
+
+                    def return_to_contact(stage, budget):
+                        nonlocal wait_until
+                        if not in_place_spot or stop_event.is_set() or session.cancelled:
+                            return "unavailable", None
+                        def extend_wait(seconds):
+                            nonlocal wait_until
+                            wait_until += seconds
+                        try:
+                            status, distance = _recenter_to_boss_spot(
+                                region=in_place_spot[0], spot_world=in_place_spot[1],
+                                bus=bus, backend=backend, locator=locator, session=session,
+                                stop_event=stop_event, clock=clock, sleep=sleep, report=report,
+                                nav_cfg=nav_cfg, max_sec=budget, arrive_tol=2.5,
+                                max_walk_dist=75.0, on_pause_elapsed=extend_wait,
+                            )
+                        except Exception as exc:
+                            backend.emergency_stop()
+                            report(f"{stage}归位异常，已松键：{exc}")
+                            return "error", None
+                        remaining = f"，剩余 {distance:.1f} 米" if distance is not None else ""
+                        report(f"{stage}归位检查：{status}{remaining}")
+                        return status, distance
+
+                    if in_place_spot is None:
+                        report("缺少接战坐标，刷新后就地搜寻首领")
+                    rc_status, _rc_dist = return_to_contact("战后", 18.0)
+                    if rc_status in ("stalled", "locator_unavailable", "diverged", "timeout") and clock() + 4 < wait_until:
+                        report("战后归位未到位，等待动作结束后重新测向")
+                        for _ in range(15):
+                            if stop_event.is_set() or session.cancelled:
+                                break
+                            sleep(.1)
+                        rc_status, _rc_dist = return_to_contact("战后重试", 12.0)
+                    if rc_status == "too_far":
                         in_place_target = None
                         in_place_spot = None
                     else:
@@ -1080,7 +1119,14 @@ def run_boss_queue_round005(*, hwnd: int, queue: list[tuple[str, int]], slot_cla
                                             )
                                     except Exception:
                                         pass
-                        in_place_target = target.name
+                        # Retry after reward animations, knockback and transient minimap loss.
+                        if respawn_wait_sec > 0 or rc_status not in ("already_close", "recentered"):
+                            rc_status, _rc_dist = return_to_contact("刷新前", 10.0)
+                        if rc_status == "too_far":
+                            in_place_target = None
+                            in_place_spot = None
+                        else:
+                            in_place_target = target.name
                 else:
                     in_place_target = None
                     in_place_spot = None

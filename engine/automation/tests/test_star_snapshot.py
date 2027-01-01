@@ -213,8 +213,9 @@ def test_egg_waits_briefly_for_position_and_persists_each_icon(tmp_path):
     hook(SimpleNamespace(pose=None))
     assert captures == []
     now[0] = 10.5
-    hook(SimpleNamespace(pose=SimpleNamespace(x=1024., y=2048.)))
-    assert [m["routeId"] for m in captures] == ["egg:test", "egg:2:test"]
+    # Position beside adjacent real fls nests 1301247 (3224, 6447.6) & video_114 (3175, 6429.0)
+    hook(SimpleNamespace(pose=SimpleNamespace(x=3200., y=6440.)))
+    assert {m["routeId"] for m in captures} == {"egg:nest:1301247", "egg:nest:video_114"}
     assert captures[0]["detectedAt"] == captures[1]["detectedAt"]
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("SELECT count(*) FROM star_map_markers").fetchone() == (2,)

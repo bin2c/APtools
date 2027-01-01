@@ -1,3 +1,6 @@
+import { starSnapshotBridge } from "@/services/starSnapshotBridge";
+import { getGameDayBjt } from "@/utils/gameTime";
+import { emit } from "@tauri-apps/api/event";
 import { EggClicks, readTracking, writeTracking, trackingKey } from "./eggClicks";
 import { invoke } from "@tauri-apps/api/core";
 import { MAP_SCALE, type MapOverlayPayload, type RegionId } from "@/types/map";
@@ -24,6 +27,11 @@ export class DiscoveryControls {
   private posted = "";
   private warning = "";
   private keys?: MapOverlayPayload["discoveryKeys"];
+  private recording?: boolean;
+  private pending = false;
+  private confirmUntil = 0;
+  private result = "";
+  private feedbackTimer?: number;
   private points: Marker[] = [];
   private anchor?: { m: Marker; x: number; y: number };
 
@@ -52,6 +60,13 @@ export class DiscoveryControls {
   };
 
   start(canvas: HTMLCanvasElement) {
+    let active = true;
+    const off = starSnapshotBridge.subscribeAutoRecordChanged(enabled => {
+      if (active) { this.recording = enabled; this.dirty(); }
+    }).catch(() => undefined);
+    void starSnapshotBridge.getStarAutoRecord().then(enabled => {
+      if (active && this.recording === undefined) { this.recording = enabled; this.dirty(); }
+    }).catch(() => {});
     const sync = (e: StorageEvent) => {
       if (this.keys && e.key === trackingKey(this.keys.eggs)) {
         this.tracking = readTracking(this.keys.eggs);
@@ -67,6 +82,9 @@ export class DiscoveryControls {
     canvas.addEventListener("click", click);
     this.timer = window.setInterval(() => { if (this.hits.length) this.send(); }, 500);
     return () => {
+      active = false;
+      void off.then(fn => fn?.());
+      window.clearTimeout(this.feedbackTimer);
       window.clearInterval(this.timer);
       canvas.removeEventListener("click", click);
       window.removeEventListener("storage", sync);
@@ -79,7 +97,7 @@ export class DiscoveryControls {
   reset(big: boolean) {
     this.hits = [];
     this.anchor = undefined;
-    if (!big) { this.clicks.cancel(); this.menu = null; this.send(); }
+    if (!big) { this.confirmUntil = 0; this.clicks.cancel(); this.menu = null; this.send(); }
   }
 
   marker(ctx: CanvasRenderingContext2D, m: Marker, x: number, y: number) {
@@ -162,7 +180,56 @@ export class DiscoveryControls {
     } catch { this.warning = "保存失败，请重试"; }
   }
 
+  private async changeRecording(clear: boolean) {
+    if (this.pending) return;
+    window.clearTimeout(this.feedbackTimer);
+    this.result = "";
+    if (clear && performance.now() >= this.confirmUntil) {
+      this.confirmUntil = performance.now() + 3500;
+      this.feedbackTimer = window.setTimeout(() => { this.confirmUntil = 0; this.dirty(); }, 3500);
+      return;
+    }
+    this.confirmUntil = 0;
+    this.pending = true;
+    try {
+      if (clear) {
+        const count = await starSnapshotBridge.clearStarMapMarkers(getGameDayBjt(Date.now()));
+        this.points.splice(0);
+        this.menu = this.tracking = null;
+        if (this.keys) writeTracking(this.keys.eggs, null);
+        this.result = "已清除 " + count + " 处";
+        await emit("star-map-markers-updated", { removed: count });
+      } else {
+        const current = this.recording ?? await starSnapshotBridge.getStarAutoRecord();
+        this.recording = await starSnapshotBridge.setStarAutoRecord(!current);
+      }
+    } catch { this.result = "操作失败"; }
+    finally {
+      this.pending = false;
+      this.dirty();
+      this.feedbackTimer = window.setTimeout(() => { this.result = ""; this.dirty(); }, 2200);
+    }
+  }
+
   finish(ctx: CanvasRenderingContext2D, width: number, height: number) {
+    if (this.keys) {
+      ctx.save();
+      ctx.font = "bold 13px Microsoft YaHei, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const y = height - 74;
+      for (const clear of [false, true]) {
+        const x = Math.round(width / 2) + (clear ? 5 : -139);
+        const confirm = clear && performance.now() < this.confirmUntil;
+        ctx.fillStyle = clear ? (confirm ? "#b43535" : "#522837ee") : this.recording ? "#12644eee" : "#172337ee";
+        ctx.beginPath(); ctx.roundRect(x,y,134,36,10); ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.fillText(clear ? (this.result || (confirm ? "确认清除今日？" : "清除今日记录")) :
+          "自动记录 · " + (this.recording === undefined ? "…" : this.recording ? "开" : "关"), x+67,y+18);
+        this.hits.unshift({box:[x,y,x+134,y+36],run:detail => { if (detail <= 1) void this.changeRecording(clear); }});
+      }
+      ctx.restore();
+    }
     if (this.anchor) {
       const {m,x,y} = this.anchor;
       const left = Math.max(6, Math.min(width-218,x-106));

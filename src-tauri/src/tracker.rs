@@ -145,6 +145,12 @@ impl TrackerManager {
                     continue;
                 };
                 let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if msg_type == "minimap_egg" {
+                    if let Some(state) = app.try_state::<AppState>() {
+                        crate::star_snapshots::handle_shiny_alert(&app, state.inner(), &val);
+                    }
+                    continue;
+                }
                 if msg_type == "fix" || msg_type == "status" || msg_type == "error" {
                     let mut snap = latest_ref
                         .lock()

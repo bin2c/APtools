@@ -694,7 +694,7 @@ if (-not $SkipCnbRelease) {
           $uploadInfo.upload_url
         if ($LASTEXITCODE -ne 0) { throw "CNB asset upload failed for $($cAsset.Name) (curl exit $LASTEXITCODE)" }
         if ($uploadInfo.verify_url) {
-          try { Invoke-RestMethod -Uri $uploadInfo.verify_url -Headers $cnbHeaders -TimeoutSec 120 | Out-Null } catch { }
+          Invoke-RestMethod -Uri $uploadInfo.verify_url -Method Post -Headers $cnbHeaders -TimeoutSec 120 | Out-Null
         }
       }
       Write-Host "    CNB release ready: https://cnb.cool/$CnbRepo/-/releases" -ForegroundColor Green

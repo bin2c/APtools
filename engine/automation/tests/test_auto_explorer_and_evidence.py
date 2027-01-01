@@ -259,70 +259,67 @@ def test_egg_dedup_prevents_single_egg_flyby_spam_but_allows_dual_onscreen(tmp_p
     import sqlite3
     db_path = tmp_path / "aptools.db"
 
-    # 1) Fly past ONE single egg (screenCount=1) over 12s (4 consecutive reports every 4s across ~540 canvas units):
-    #    ONLY the first must be saved; the remaining 3 must all be flagged duplicate=True!
-    first = prepare_star_payload(
+    # 0) Empty ground far from any known fixed nest -> strictly dropped!
+    empty = prepare_star_payload(
         {"kind": "egg", "score": 0.93, "screenCount": 1},
         pose=("fls", 2000.0, 4000.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
+        db_path=db_path, detected_at="2026-12-24T14:18:55.000Z",
+    )
+    assert empty.get("duplicate") is True and empty.get("dropped") is True
+
+    # 1) Fly past ONE real fixed egg nest 150209 (3233.4, 2208.1) over 12s:
+    #    ONLY the first must be saved (snapped to exact nest coords); remaining must be duplicate=True!
+    first = prepare_star_payload(
+        {"kind": "egg", "score": 0.93, "screenCount": 1},
+        pose=("fls", 3150.0, 2208.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
         db_path=db_path, detected_at="2026-12-24T14:19:00.000Z",
     )
     assert not first.get("duplicate")
+    assert first["routeId"] == "egg:nest:150209"
 
-    for dt_s, dx in [(4, 180.0), (8, 360.0), (12, 540.0)]:
+    for dt_s, px in [(4, 3220.0), (8, 3290.0), (12, 3360.0)]:
         dup = prepare_star_payload(
             {"kind": "egg", "score": 0.92, "screenCount": 1},
-            pose=("fls", 2000.0 + dx, 4000.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
+            pose=("fls", px, 2208.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
             db_path=db_path, detected_at=f"2026-12-24T14:19:{dt_s:02d}.000Z",
         )
         assert dup.get("duplicate") is True
 
-    # 2) Two eggs genuinely visible simultaneously on the same frame (screenCount=2, slot 2 -> "egg:2:"): MUST BE SAVED!
-    second_on_screen = prepare_star_payload(
+    # 2) Two eggs genuinely visible simultaneously near adjacent pair 1301247 & video_114: BOTH saved once!
+    reserved = set()
+    p1 = prepare_star_payload(
+        {"kind": "egg", "score": 0.93, "screenCount": 2},
+        pose=("fls", 3200.0, 6440.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
+        db_path=db_path, detected_at="2026-12-24T14:19:25.000Z", egg_reserved=reserved,
+    )
+    p2 = prepare_star_payload(
         {"kind": "egg", "score": 0.91, "screenCount": 2},
-        pose=("fls", 2010.0, 4005.0), route_id="egg:2:hzr_fls_full3", route_name="弗利斯",
-        db_path=db_path, detected_at="2026-12-24T14:19:01.000Z",
+        pose=("fls", 3200.0, 6440.0), route_id="egg:2:hzr_fls_full3", route_name="弗利斯",
+        db_path=db_path, detected_at="2026-12-24T14:19:25.000Z", egg_reserved=reserved,
     )
-    assert not second_on_screen.get("duplicate")
+    assert not p1.get("duplicate") and not p2.get("duplicate")
+    assert {p1["routeId"], p2["routeId"]} == {"egg:nest:1301247", "egg:nest:video_114"}
 
-    # 3) Distinct single egg far away (> 650 canvas units): MUST BE SAVED!
-    far_egg = prepare_star_payload(
-        {"kind": "egg", "score": 0.94, "screenCount": 1},
-        pose=("fls", 2850.0, 4000.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
-        db_path=db_path, detected_at="2026-12-24T14:19:25.000Z",
+    # 3) Revisit the same dual nest 5 minutes later -> both locked & deduped!
+    revisit_res = set()
+    r1 = prepare_star_payload(
+        {"kind": "egg", "score": 0.94, "screenCount": 2},
+        pose=("fls", 3210.0, 6450.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
+        db_path=db_path, detected_at="2026-12-24T14:25:00.000Z", egg_reserved=revisit_res,
     )
-    assert not far_egg.get("duplicate")
+    r2 = prepare_star_payload(
+        {"kind": "egg", "score": 0.92, "screenCount": 2},
+        pose=("fls", 3210.0, 6450.0), route_id="egg:2:hzr_fls_full3", route_name="弗利斯",
+        db_path=db_path, detected_at="2026-12-24T14:25:00.000Z", egg_reserved=revisit_res,
+    )
+    assert r1.get("duplicate") is True and r2.get("duplicate") is True
 
     conn = sqlite3.connect(str(db_path))
     try:
         rows = conn.execute("SELECT route_id, x FROM star_map_markers ORDER BY id").fetchall()
     finally:
         conn.close()
-    assert len(rows) == 3  # first + dual on-screen slot 2 + far egg (0 flyby duplicates!)
-
-    # 4) Fly past a 2-egg nest (screenCount=2) over 12s across 150u/step -> MUST NOT multiply into 8 rows!
-    for dt_s, dx in [(0, 0.0), (4, 145.0), (8, 290.0), (12, 435.0)]:
-        r1 = prepare_star_payload(
-            {"kind": "egg", "score": 0.93, "screenCount": 2},
-            pose=("fls", 5000.0 + dx, 3000.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
-            db_path=db_path, detected_at=f"2026-12-24T14:25:{dt_s:02d}.000Z",
-        )
-        r2 = prepare_star_payload(
-            {"kind": "egg", "score": 0.91, "screenCount": 2},
-            pose=("fls", 5000.0 + dx, 3000.0), route_id="egg:2:hzr_fls_full3", route_name="弗利斯",
-            db_path=db_path, detected_at=f"2026-12-24T14:25:{dt_s:02d}.000Z",
-        )
-        if dt_s == 0:
-            assert not r1.get("duplicate") and not r2.get("duplicate")
-        else:
-            assert r1.get("duplicate") is True and r2.get("duplicate") is True
-
-    # 5) Revisit the same nest 5 minutes later in the same game_day (within 450u) -> still deduped!
-    revisit = prepare_star_payload(
-        {"kind": "egg", "score": 0.94, "screenCount": 2},
-        pose=("fls", 5035.0, 3020.0), route_id="egg:hzr_fls_full3", route_name="弗利斯",
-        db_path=db_path, detected_at="2026-12-24T14:30:10.000Z",
-    )
-    assert revisit.get("duplicate") is True
+    assert len(rows) == 3
 
 
 

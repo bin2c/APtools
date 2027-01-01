@@ -498,7 +498,7 @@ def prepare_star_payload(
     egg_point=None, egg_reserved=None,
 ) -> dict:
     payload = enrich_star_payload(base, pose=pose, route_id=route_id, route_name=route_name, detected_at=detected_at)
-    if egg_reserved is not None and payload["routeId"].startswith("egg:"):
+    if payload["routeId"].startswith("egg:"):
         from .egg_fixes import record_egg
         return record_egg(db_path, payload, pose, egg_point, egg_reserved)
     if not payload["routeId"].startswith("egg:") and is_minimap_copy(frame, payload.get("x"), payload.get("y")):
