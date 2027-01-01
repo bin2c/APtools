@@ -1,25 +1,25 @@
 {
-  "version": "1.1.2",
+  "version": "1.1.3",
   "channel": "stable",
-  "notes": "## APtools v1.1.2\n\n### 奇波蛋\n- 实时定位时识别小地图蛋标，根据相对位置匹配附近蛋窝，减少重复标记。\n- 游戏前台且定位有效时常驻监听 F 键，识别领取画面后向外置地图和覆盖层同步「已捡」。支持多种界面缩放，快速关闭弹窗时仍可能漏判。\n- 新芽山谷、弗利斯新增第 4 条蛋点补漏路线。\n\n### 自动 Boss\n- 连刷时记录接战位置，击杀后按实际位移调整方向，遇阻侧移，刷新前复查距离。\n- 猎燃狂鲨身份暂未确认时原地复核一次，预设路线卡住时改用首领追踪接近。\n\n### 地图覆盖\n- M 大地图恢复自动记录开关与清除今日记录按钮，清除当前账号今日星彩和奇波蛋记录前需再次确认。",
-  "url": "https://github.com/bin2c/APtools/releases/download/v1.1.2/APtools-v1.1.2-win64-lite.zip",
-  "size": 219189543,
-  "sha256": "6050fea6a5d11c6482acb668576176e8abbf1f1ae34a666b1d7a2aa5bc7cff96",
+  "notes": "## APtools v1.1.3\r\n\r\n- 抽卡分析的两个导入入口改用 Windows 文件选择框，支持 JSON 和 TXT，兼容 UTF-8 BOM，增加读取与错误提示。\r\n- 设置新增磁盘管理，可查看占用、手动清理旧日志与更新包。默认自动清理已注销子会话的浏览器缓存，保留断开会话、登录数据与设置。",
+  "url": "https://github.com/bin2c/APtools/releases/download/v1.1.3/APtools-v1.1.3-win64-lite.zip",
+  "size": 219209532,
+  "sha256": "5b659afd31a77b3bac371d2d892a8f743605752413151ad366991ebcf5106bf5",
   "minVersion": "0.1.0",
-  "publishedAt": "2027-01-01T12:41:13.3380867+08:00",
+  "publishedAt": "2027-01-01T13:28:28.1343702+08:00",
   "dataPackVersion": "2027.01.01",
   "patch": {
-    "fromVersion": "1.1.1",
-    "url": "https://github.com/bin2c/APtools/releases/download/v1.1.2/APtools-v1.1.2-patch-from-v1.1.1.zip",
-    "size": 65595868,
-    "sha256": "78b0f405f884c62e59a8845a5a652b0f8bad61257c77b976f806445cf2719396"
+    "fromVersion": "1.1.2",
+    "url": "https://github.com/bin2c/APtools/releases/download/v1.1.3/APtools-v1.1.3-patch-from-v1.1.2.zip",
+    "size": 65306242,
+    "sha256": "05c347ec051fb6cd62ef1ca7c2562e96ebc6afe15c902f5cae7bcbad2cf5df66"
   },
   "deltas": [
     {
-      "fromVersion": "1.1.1",
-      "url": "https://github.com/bin2c/APtools/releases/download/v1.1.2/APtools-v1.1.2-from-v1.1.1.apdelta.zip",
-      "size": 1636803,
-      "sha256": "5f9171c8a0cd6e63ea151bb08263de223162c0a06589c076c74fb9d49e527853"
+      "fromVersion": "1.1.2",
+      "url": "https://github.com/bin2c/APtools/releases/download/v1.1.3/APtools-v1.1.3-from-v1.1.2.apdelta.zip",
+      "size": 1380420,
+      "sha256": "f502e8866522fb495e5faf7fe8b109909eaa4b2054560648342df92ebab0a709"
     }
   ]
 }
